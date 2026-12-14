@@ -301,10 +301,23 @@ describe('deployments listing', () => {
         expect(urls).toContain(`${base}?sharedFlows=true`);
       }
       expect(result.snapshot.deployments).toEqual(expectedSnapshot.deployments);
-      expect(result.snapshot).toEqual(expectedSnapshot);
-      expect(result.warnings.map(w => w.code)).toContain(
-        'deployments-truncated',
+      // A truncated proxy listing is never reported complete (coverage.truncated-listing, ADR 0003 decision 2).
+      expect(result.snapshot).toEqual({
+        ...expectedSnapshot,
+        coverage: 'partial',
+      });
+      expect(result.warnings.map(w => w.code)).toEqual(
+        expect.arrayContaining(['deployments-truncated', 'inventory-partial']),
       );
+    });
+
+    it('reports partial coverage when a proxy deployed only in an unconfigured environment is beyond the cut', async () => {
+      const fixtures = truncatedOrganizationLevel();
+      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+      expect(result.snapshot.unlisted).toEqual([]);
+      expect(result.snapshot.coverage).toBe('partial');
+      const partial = result.warnings.find(w => w.code === 'inventory-partial');
+      expect(partial?.message).toContain('truncated');
     });
 
     it('says so, and still does not follow a token, when the per-environment answer carries one too', async () => {
@@ -414,7 +427,10 @@ describe('deployments listing', () => {
           `${base}/environments/${env}/deployments?sharedFlows=true`,
         );
       }
-      expect(result.snapshot).toEqual(expectedSnapshot);
+      expect(result.snapshot).toEqual({
+        ...expectedSnapshot,
+        coverage: 'partial',
+      });
     });
   });
 

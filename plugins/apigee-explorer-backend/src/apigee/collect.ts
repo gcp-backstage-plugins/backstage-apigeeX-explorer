@@ -165,6 +165,8 @@ export async function collectInventory(
       ...(proxyListing.unfollowedPageToken ? [false] : []),
       ...(flowListing.unfollowedPageToken ? [true] : []),
     ];
+    // coverage.truncated-listing (operator, 2026-12-14): a truncated proxy listing is never reported complete.
+    const proxyListingTruncated = truncatedKinds.includes(false);
     if (truncatedKinds.length) {
       // The list may be truncated and its token is not documented, so it is not followed.
       warnings.push({
@@ -419,8 +421,16 @@ export async function collectInventory(
     const snapshot: ObservedSnapshot = {
       ...base,
       unlisted,
-      coverage: unlisted.length ? 'partial' : 'complete',
+      coverage:
+        unlisted.length || proxyListingTruncated ? 'partial' : 'complete',
     };
+    if (!unlisted.length && proxyListingTruncated) {
+      warnings.unshift({
+        code: 'inventory-partial',
+        message:
+          'The inventory is partial: the organization-level API proxy deployment listing was truncated and is read only for the configured environments, so a proxy deployed only in another environment, and absent from apis.list, may be missing (ADR 0003, section 9 and decision 2).',
+      });
+    }
     if (unlisted.length) {
       warnings.unshift({
         code: 'inventory-partial',
