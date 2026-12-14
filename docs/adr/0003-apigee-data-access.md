@@ -15,18 +15,18 @@ Facts (all read 2026-11-28).
 [organizations.deployments.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.deployments/list)).
 Methods the plugin uses, all `GET`:
 
-| Need | Method | Path |
-|---|---|---|
-| Environments | `organizations.environments.list` | `/v1/{parent=organizations/*}/environments` |
-| Proxies (+ revisions, metadata, `space`) | `organizations.apis.list` (`includeRevisions`, `includeMetaData`, `space`) | `/v1/{parent=organizations/*}/apis` |
-| Proxy revision metadata (`basepaths`, `sharedFlows`, `targetServers`, `targets`) | `organizations.apis.revisions.get` | `/v1/{name=organizations/*/apis/*/revisions/*}` |
-| Deployments, whole organisation | `organizations.deployments.list` (`sharedFlows=true` for shared flows) | `/v1/{parent=organizations/*}/deployments` |
-| Deployments, one environment | `organizations.environments.deployments.list` (`sharedFlows`) | `/v1/{parent=organizations/*/environments/*}/deployments` |
-| Shared flows | `organizations.sharedflows.list` | `/v1/{parent=organizations/*}/sharedflows` |
-| Target servers (`host`, `port`, `isEnabled`, `protocol`, `sSLInfo`) | `organizations.environments.targetservers.list` / `.get` | `/v1/{parent=organizations/*/environments/*}/targetservers` |
-| Flow hooks (`flowHookPoint`, `sharedFlow`) | `organizations.environments.flowhooks.list`, then `.get` per hook point | `/v1/{parent=organizations/*/environments/*}/flowhooks` (names only), `/v1/{name=organizations/*/environments/*/flowhooks/*}` (amended 2026-11-30, observed) |
-| KVM **names** (organisation, environment and proxy scope) | `organizations.keyvaluemaps.list`, `organizations.environments.keyvaluemaps.list`, `organizations.apis.keyvaluemaps.list` | `/v1/{parent=organizations/*}/keyvaluemaps`, `/v1/{parent=organizations/*/environments/*}/keyvaluemaps`, `/v1/{parent=organizations/*/apis/*}/keyvaluemaps` |
-| Native Apigee Spaces (optional, ADR 0005) | `organizations.spaces.list` | `/v1/{parent=organizations/*}/spaces` |
+| Need                                                                             | Method                                                                                                                    | Path                                                                                                                                                         |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Environments                                                                     | `organizations.environments.list`                                                                                         | `/v1/{parent=organizations/*}/environments`                                                                                                                  |
+| Proxies (+ revisions, metadata, `space`)                                         | `organizations.apis.list` (`includeRevisions`, `includeMetaData`, `space`)                                                | `/v1/{parent=organizations/*}/apis`                                                                                                                          |
+| Proxy revision metadata (`basepaths`, `sharedFlows`, `targetServers`, `targets`) | `organizations.apis.revisions.get`                                                                                        | `/v1/{name=organizations/*/apis/*/revisions/*}`                                                                                                              |
+| Deployments, whole organisation                                                  | `organizations.deployments.list` (`sharedFlows=true` for shared flows)                                                    | `/v1/{parent=organizations/*}/deployments`                                                                                                                   |
+| Deployments, one environment                                                     | `organizations.environments.deployments.list` (`sharedFlows`)                                                             | `/v1/{parent=organizations/*/environments/*}/deployments`                                                                                                    |
+| Shared flows                                                                     | `organizations.sharedflows.list`                                                                                          | `/v1/{parent=organizations/*}/sharedflows`                                                                                                                   |
+| Target servers (`host`, `port`, `isEnabled`, `protocol`, `sSLInfo`)              | `organizations.environments.targetservers.list` / `.get`                                                                  | `/v1/{parent=organizations/*/environments/*}/targetservers`                                                                                                  |
+| Flow hooks (`flowHookPoint`, `sharedFlow`)                                       | `organizations.environments.flowhooks.list`, then `.get` per hook point                                                   | `/v1/{parent=organizations/*/environments/*}/flowhooks` (names only), `/v1/{name=organizations/*/environments/*/flowhooks/*}` (amended 2026-11-30, observed) |
+| KVM **names** (organisation, environment and proxy scope)                        | `organizations.keyvaluemaps.list`, `organizations.environments.keyvaluemaps.list`, `organizations.apis.keyvaluemaps.list` | `/v1/{parent=organizations/*}/keyvaluemaps`, `/v1/{parent=organizations/*/environments/*}/keyvaluemaps`, `/v1/{parent=organizations/*/apis/*}/keyvaluemaps`  |
+| Native Apigee Spaces (optional, ADR 0005)                                        | `organizations.spaces.list`                                                                                               | `/v1/{parent=organizations/*}/spaces`                                                                                                                        |
 
 Sources: the REST reference above;
 [organizations.apis.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apis/list)
@@ -176,7 +176,7 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
    (`inventory-incomplete`) where they would otherwise say `missing`, and the UI and `/status` show the warning
    (ADR 0004).
 10. **Scope of 0.1.0**: Apigee X. Apigee hybrid is not a target (its synchronous Analytics range is 14 days); the
-   client does not refuse it, the dormancy windows are simply capped by what the API returns.
+    client does not refuse it, the dormancy windows are simply capped by what the API returns.
 11. **Refresh now** (operator decision `refresh.trigger`; LOT-037, LOT-038). The scheduled pull stays the
     baseline; a refresh only brings the next pull forward.
     - `POST /api/apigee-explorer/refresh?scope=<inventory|spaces|desired-state|usage>[&environment=<name>]`.
@@ -184,16 +184,16 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
       re-read from the configured sources. Towards Apigee it runs the same `GET`-only collectors under the same
       rate limiter.
     - Authentication is Backstage's, with **short-lived federated tokens, no static secret on the primary path**:
-      1. *Users* (button in the Space tab): the Backstage session of the Google OAuth sign-in.
-      2. *CI, primary*: the job's **GitHub Actions OIDC token presented directly to the backend**, validated by a
+      1. _Users_ (button in the Space tab): the Backstage session of the Google OAuth sign-in.
+      2. _CI, primary_: the job's **GitHub Actions OIDC token presented directly to the backend**, validated by a
          `backend.auth.externalAccess` entry of `type: jwks` in the adopter's Backstage configuration (GitHub's
          issuer and JWKS URL, an adopter-specific `audience`, a `subjectPrefix`), with `accessRestrictions` to
          plugin `apigee-explorer` and permission `apigee-explorer.refresh`.
-      3. *CI, documented alternative*: a Google-signed ID token obtained through Workload Identity Federation and
+      3. _CI, documented alternative_: a Google-signed ID token obtained through Workload Identity Federation and
          service-account impersonation, validated by a second `jwks` entry (Google's issuer, configurable audience).
-      4. *Fallback only*: a `static` external access token, documented with its drawbacks (long-lived secret,
+      4. _Fallback only_: a `static` external access token, documented with its drawbacks (long-lived secret,
          rotation), never the default of a template.
-      5. *Behind Identity-Aware Proxy* (not the reference, not tested): the request must first pass IAP with a
+      5. _Behind Identity-Aware Proxy_ (not the reference, not tested): the request must first pass IAP with a
          Google ID token for the IAP audience; a short note in the integration guide, no lot.
     - Authorisation, checked server-side on every call:
       - users: the permission `apigee-explorer.refresh`, distinct from `apigee-explorer.read`, decided by the
@@ -234,11 +234,11 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
 
 ## Open questions
 
-- *Closed 2026-11-30:* fields of the `Deployment` object (`environment`, `apiProxy`, `revision`, `deployStartTime`,
+- _Closed 2026-11-30:_ fields of the `Deployment` object (`environment`, `apiProxy`, `revision`, `deployStartTime`,
   `state`) → observed on `organizations.deployments.list`: `environment`, `apiProxy`, `revision`, `deployStartTime`
   (an epoch-milliseconds string) and `proxyDeploymentType`; `state` was not among them. LOT-005 builds the fixtures
   on this shape, with synthetic names, and checks it against the reference page.
-- *Closed 2026-11-30 (LOT-005, amendment):* **fields of `Deployment` and of the `stats` response.** The method pages
+- _Closed 2026-11-30 (LOT-005, amendment):_ **fields of `Deployment` and of the `stats` response.** The method pages
   ([deployments.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.deployments/list),
   [stats.get](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.stats/get))
   name the response types (`ListDeploymentsResponse`, `Stats`) but do not list their fields; the
@@ -256,14 +256,14 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
   empty Analytics buckets, error bodies); `fixtures/apigee/` records them with synthetic names and the strict schemas of
   `plugins/apigee-explorer-common/src/model/rawSchemas.ts` reject any other field.
 - Per-method permission for the methods not listed as verified above, and whether every one of those permissions is
-  supported in a custom role: LOT-027. *Partly closed 2026-11-30:* the per-method permissions are listed under
+  supported in a custom role: LOT-027. _Partly closed 2026-11-30:_ the per-method permissions are listed under
   "Measurements of the first use case" below; that every one of them is accepted in a custom role is still to be
   tested live (LOT-027).
 - Whether `organizations.deployments.list` is subject to the same Spaces caveat as `apis.list` (its page does not
-  say): LOT-007 treats it as possibly partial too and LOT-027 documents what was observed. *Closed 2026-11-30 for an
-  organisation-level identity:* no deployed proxy was missing from `apis.list` (gap 0); the caveat stays for an
+  say): LOT-007 treats it as possibly partial too and LOT-027 documents what was observed. _Closed 2026-11-30 for an
+  organisation-level identity:_ no deployed proxy was missing from `apis.list` (gap 0); the caveat stays for an
   identity granted per Space, hence the rule of §9.
-- *Closed 2026-11-30:* HTTP path, response shape and permission of `organizations.environments.flowhooks.list` →
+- _Closed 2026-11-30:_ HTTP path, response shape and permission of `organizations.environments.flowhooks.list` →
   `GET /v1/organizations/{org}/environments/{env}/flowhooks` returns a JSON array of hook-point names (strings),
   permission `apigee.flowhooks.list`; the attachment is read with `GET …/flowhooks/{flowhook}`, which returns
   `{flowHookPoint, continueOnError, sharedFlow?}`, permission `apigee.flowhooks.getSharedFlow` (note the name).
@@ -273,17 +273,17 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
   the lot stops and the alternative (Google ID token) or an in-plugin verification is decided in a superseding ADR.
 - GitHub's JWKS URL and the lifetime of its OIDC tokens are not on the page read; LOT-037 cites them from GitHub's
   OpenID configuration document.
-- *Closed 2026-11-28 by the operator:* Identity-Aware Proxy versus Google OAuth provider for the reference
+- _Closed 2026-11-28 by the operator:_ Identity-Aware Proxy versus Google OAuth provider for the reference
   deployment → Google OAuth provider, no IAP.
 - Whether a plugin can start one of its own scheduled tasks immediately through the scheduler service (the page
   shows `triggerTask` only on the test mock) or must call the documented trigger endpoint: LOT-037.
 - Whether `organizations.deployments.list` alone is reliable at 6,000 deployments (no pagination documented) or the
-  per-environment variant is safer: LOT-007 decides with a recorded response. *Answered 2026-11-30 for the size
-  measured only* (about 600 deployments: one response, no `nextPageToken`, with the per-environment call too): the
+  per-environment variant is safer: LOT-007 decides with a recorded response. _Answered 2026-11-30 for the size
+  measured only_ (about 600 deployments: one response, no `nextPageToken`, with the per-environment call too): the
   organisation-level call is the default, the per-environment call the fallback if a later adopter shows a
   truncated or incomplete list. No pagination is documented, and none was observed at this size. 6,000 deployments
-  stays unmeasured and this question stays open for that size. *Amended 2026-11-30 (LOT-007): the
-  behaviour at that limit is decided, see "Amendment 2026-11-30 (LOT-007)" at the end; the size stays unmeasured.*
+  stays unmeasured and this question stays open for that size. _Amended 2026-11-30 (LOT-007): the
+  behaviour at that limit is decided, see "Amendment 2026-11-30 (LOT-007)" at the end; the size stays unmeasured._
 - Cloud Monitoring metrics for Apigee X (stage, labels, retention) if a second `UsageSource` is wanted.
 - Deep-link URL patterns of the Apigee pages in the Google Cloud console: no documented pattern was found (the
   [UI overview](https://docs.cloud.google.com/apigee/docs/api-platform/fundamentals/ui-overview) describes menus,
@@ -337,21 +337,21 @@ permission needed, **but** also grants `apigee.keyvaluemapentries.get` and `apig
 read KVM values. The plugin shows KVM names only (§1). Recommendation (§8 amended): a **custom role** with only
 these permissions:
 
-| Permission | Used by |
-|---|---|
-| `apigee.organizations.list`, `apigee.organizations.get` | organisation discovery and check |
-| `apigee.environments.list` | environments |
-| `apigee.proxies.list` | `apis.list` |
-| *to verify, LOT-027* | `organizations.apis.revisions.get` (revision metadata); the permission name is not established |
-| *to verify, LOT-027* | `organizations.apis.keyvaluemaps.list` and `organizations.environments.keyvaluemaps.list`, if their permission differs from the one listed below for `keyvaluemaps.list` (only the proxy-scope page states `apigee.keyvaluemaps.list`) |
-| `apigee.sharedflows.list` | `sharedflows.list` |
-| `apigee.deployments.list` | `deployments.list` (organisation and environment level) |
-| `apigee.spaces.list` | native Apigee Spaces, only if that optional source is enabled (ADR 0005) |
-| `apigee.targetservers.list`, `apigee.targetservers.get` | target servers |
-| `apigee.flowhooks.list`, `apigee.flowhooks.getSharedFlow` | flow hooks |
-| `apigee.keyvaluemaps.list` | KVM names (never entries) |
-| `apigee.environments.getStats` | Analytics `stats` |
-| `serviceusage.services.use` (`roles/serviceusage.serviceUsageConsumer`) | only when a quota project header is sent |
+| Permission                                                              | Used by                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apigee.organizations.list`, `apigee.organizations.get`                 | organisation discovery and check                                                                                                                                                                                                       |
+| `apigee.environments.list`                                              | environments                                                                                                                                                                                                                           |
+| `apigee.proxies.list`                                                   | `apis.list`                                                                                                                                                                                                                            |
+| _to verify, LOT-027_                                                    | `organizations.apis.revisions.get` (revision metadata); the permission name is not established                                                                                                                                         |
+| _to verify, LOT-027_                                                    | `organizations.apis.keyvaluemaps.list` and `organizations.environments.keyvaluemaps.list`, if their permission differs from the one listed below for `keyvaluemaps.list` (only the proxy-scope page states `apigee.keyvaluemaps.list`) |
+| `apigee.sharedflows.list`                                               | `sharedflows.list`                                                                                                                                                                                                                     |
+| `apigee.deployments.list`                                               | `deployments.list` (organisation and environment level)                                                                                                                                                                                |
+| `apigee.spaces.list`                                                    | native Apigee Spaces, only if that optional source is enabled (ADR 0005)                                                                                                                                                               |
+| `apigee.targetservers.list`, `apigee.targetservers.get`                 | target servers                                                                                                                                                                                                                         |
+| `apigee.flowhooks.list`, `apigee.flowhooks.getSharedFlow`               | flow hooks                                                                                                                                                                                                                             |
+| `apigee.keyvaluemaps.list`                                              | KVM names (never entries)                                                                                                                                                                                                              |
+| `apigee.environments.getStats`                                          | Analytics `stats`                                                                                                                                                                                                                      |
+| `serviceusage.services.use` (`roles/serviceusage.serviceUsageConsumer`) | only when a quota project header is sent                                                                                                                                                                                               |
 
 The measurement ran under an operator identity, not under this custom role: that every permission above is accepted
 in a custom role, and that nothing else is needed, is **still to be tested live** (LOT-027). Until then the list is
@@ -379,6 +379,12 @@ injected transport (no network in CI).
    its complete organisation-level rows. The run carries the warning
    `deployments-truncated`. If a per-environment answer carries a token too, the warning says which environment and
    the token is still not followed.
+   **Coverage (operator decision 2026-12-14, `coverage.truncated-listing`, issue #91).** When the proxy listing was
+   truncated, the snapshot is `coverage: partial`, never `complete`, and the run carries an `inventory-partial` warning
+   that says so: the fallback reads the configured environments only, so a proxy deployed only in another environment
+   and absent from `apis.list` may be missing. A truncated shared flow listing does not change the coverage (it does
+   not bear on the proxy inventory). Residual risk: the result stays `partial` even when nothing is in fact missing,
+   because truncation cannot be ruled out; this is the intended direction (an incomplete inventory is shown, not hidden).
 3. The deployments are limited to the configured environments before the snapshot is built, so an environment that is
    not a matrix column does not make a proxy look deployed or listed.
 4. Whether the organisation-level call stays complete at about 6,000 deployments (the size the open question names)
