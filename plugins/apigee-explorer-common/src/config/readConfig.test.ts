@@ -544,7 +544,24 @@ describe('readApigeeExplorerConfig', () => {
     });
 
     it.each([
+      ['https://apigee.example.com?x=1', 'query'],
+      ['https://apigee.example.com#f', 'fragment'],
+      ['https://user:pw@apigee.example.com', 'credentials'],
+      ['https://apigee.example.com/a%2Fb', 'percent-encoded'],
+      ['https://apigee.example.com/a//b', 'plain path'],
+      ['https://apigee.example.com/a;x', 'plain path'],
+    ])('rejects a base URL the client refuses: %s (#106)', (baseUrl, why) => {
+      expectIssue(
+        valid({ apigee: { baseUrl } }),
+        `${ROOT}.apigee.baseUrl`,
+        why,
+      );
+    });
+
+    it.each([
       'https://apigee.example.com',
+      'https://apigee.example.com/',
+      'https://gateway.example.com/apigee//',
       'http://localhost:9999',
       'http://127.0.0.1:8123',
       'http://[::1]:9999',

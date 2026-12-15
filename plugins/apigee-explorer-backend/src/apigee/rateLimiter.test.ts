@@ -70,7 +70,7 @@ describe('RateLimiter', () => {
     controller.abort(new Error('stop'));
     await expect(outcome).resolves.toEqual(new Error('stop'));
     await jest.advanceTimersByTimeAsync(MINUTE + 10);
-    await expect(behind).resolves.toBeUndefined();
+    await expect(behind).resolves.toEqual(expect.any(Object));
   });
 
   it('a queued wait rejects as soon as its own signal aborts, while an earlier wait still sleeps', async () => {
@@ -87,8 +87,8 @@ describe('RateLimiter', () => {
     // far less than the minute the head still has to wait
     await expect(outcome).resolves.toEqual(new Error('queued caller left'));
     await jest.advanceTimersByTimeAsync(2 * MINUTE + 10);
-    await expect(head).resolves.toBeUndefined();
-    await expect(behind).resolves.toBeUndefined();
+    await expect(head).resolves.toEqual(expect.any(Object));
+    await expect(behind).resolves.toEqual(expect.any(Object));
   });
 
   it('an acquisition aborted before it starts rejects at once and takes no slot', async () => {
@@ -96,6 +96,24 @@ describe('RateLimiter', () => {
     const controller = new AbortController();
     controller.abort(new Error('already'));
     await expect(limiter.acquire(controller.signal)).rejects.toThrow('already');
-    await expect(limiter.acquire()).resolves.toBeUndefined();
+    await expect(limiter.acquire()).resolves.toEqual(expect.any(Object));
+  });
+
+  it('gives a slot back: the next acquisition does not wait for it (#106)', async () => {
+    const limiter = new RateLimiter(1);
+    const slot = await limiter.acquire();
+    limiter.release(slot);
+    // no timer to advance: the window holds no start any more
+    await expect(limiter.acquire()).resolves.toEqual(expect.any(Object));
+    // a slot given back twice, or one never taken, frees nothing else
+    limiter.release(slot);
+    limiter.release(slot);
+    const blocked = limiter.acquire();
+    let granted = false;
+    void blocked.then(() => (granted = true));
+    await jest.advanceTimersByTimeAsync(MINUTE / 2);
+    expect(granted).toBe(false);
+    await jest.advanceTimersByTimeAsync(MINUTE);
+    expect(granted).toBe(true);
   });
 });

@@ -172,7 +172,9 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
    Apigee Space when the identity is not granted at organisation level, the identity **must** be granted at
    project/organisation level (documented in `docs/iam-permissions.md`), and the collector cross-checks: a proxy
    named by a deployment, by `spaces.json` or by the desired state but absent from `apis.list` marks the snapshot
-   `coverage: partial` with the list of such proxies. With a partial snapshot the engines answer `unknown`
+   `coverage: partial` with the list of such proxies. The snapshot is also `partial`, with that list possibly empty,
+   when the organisation-level proxy deployment listing was truncated (decision 2, `coverage.truncated-listing`).
+   With a partial snapshot the engines answer `unknown`
    (`inventory-incomplete`) where they would otherwise say `missing`, and the UI and `/status` show the warning
    (ADR 0004).
 10. **Scope of 0.1.0**: Apigee X. Apigee hybrid is not a target (its synchronous Analytics range is 14 days); the
@@ -422,11 +424,14 @@ request when the answer omits them.
   library is already in the lockfile through Backstage's own packages (9.15.1); the transport is the global `fetch`,
   so no HTTP library is added. A redirect is an error, never followed, so the bearer token cannot go to another
   host. The base URL must be `https`, or `http` for a loopback host (a local stub): the client refuses any other
-  when it is built, before a token is asked for, so the token never travels in clear text to a named host. The token
+  when it is built, before a token is asked for, so the token never travels in clear text to a named host. One check
+  of `-common` (`checkApigeeBaseUrl`), called by the client and by the configuration reader, also refuses a query, a
+  fragment, credentials, a percent-encoded path and a path that is not in plain form. The token
   is looked up before a slot of the limiter is taken (a slot reserved before a slow lookup would not be the moment of
   the send), then read again once the slot is granted, so that a token which expired during the wait is not the one
   that is sent (the library caches and refreshes it: an unexpired token costs nothing); both waits end when the caller's
-  own signal aborts. An answer whose body cannot be read keeps its
+  own signal aborts. A credentials error of the first read takes no slot; one of the second read, like an abort after
+  the grant, gives the slot back (nothing was sent, so no quota is spent). An answer whose body cannot be read keeps its
   status unless it is a 2xx (a 401, 403, 404 or 5xx is mapped and retried as such; a 2xx is retried).
 - Requests: only the thirteen allow-listed `GET` methods, each built by one function; the HTTP layer checks the
   method name, the path pattern, the query parameters and the absence of `/entries` again before sending. A name that

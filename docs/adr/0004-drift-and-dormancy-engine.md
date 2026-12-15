@@ -283,7 +283,7 @@ None changes the policy or the compared list; each is additive and can be revisi
   (`GENERATED_AT_FUTURE_SKEW_MS`, 5 minutes inclusive, a fixed constant and not a configuration key) the clock of the
   CI runner may run ahead of the plugin's, and the age is taken as 0. A document exactly `maxDesiredAgeHours` old is
   not stale.
-- **Incomplete inventory.** `coverage: partial` (from `apis.list`, ADR 0003 §9) is global: every declared item that is
+- **Incomplete inventory.** `coverage: partial` (a deployed proxy absent from `apis.list`, or a truncated proxy deployment listing: ADR 0003 §9) is global: every declared item that is
   not observed is `unknown` (`inventory-incomplete`), whatever its resource kind or environment. A declared
   environment the snapshot did not observe makes only the items of that environment `unknown`; `missing` elsewhere
   stays `missing`. Both add the report-level deviation `inventory-incomplete`.

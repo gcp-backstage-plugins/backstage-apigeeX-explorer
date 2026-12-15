@@ -233,7 +233,7 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
-`apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment, credentials or percent-encoded path; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A non-loopback `http://` value is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default), as the client already refused it.
+`apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment, credentials or percent-encoded path, and a plain path (no empty segment, no path parameter; trailing slashes are ignored); plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, a plain-path violation, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. Every value that worked before stays accepted.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): package names, install commands and the frontend route are defined by
 > the scaffold and feature lots; none is documented here until it exists.
