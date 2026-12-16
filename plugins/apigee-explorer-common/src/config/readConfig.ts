@@ -599,9 +599,8 @@ export function readApigeeExplorerConfig(
       if (s !== undefined) {
         // The check of the client, so that the two cannot disagree.
         const checked = checkApigeeBaseUrl(s);
-        const problem = checked.ok ? undefined : checked.problem;
-        if (problem === undefined) out.baseUrl = s;
-        else r.add(`${p}.baseUrl`, problem);
+        if (checked.ok) out.baseUrl = checked.value;
+        else r.add(`${p}.baseUrl`, checked.problem);
       }
     }
     if (o.rateLimits !== undefined) {

@@ -415,10 +415,43 @@ describe('deployments listing', () => {
         expect(urls).not.toContain(`${base}/environments/${env}/deployments`);
       }
       expect(result.snapshot.deployments).toEqual(expectedSnapshot.deployments);
-      expect(result.snapshot).toEqual(expectedSnapshot);
-      expect(result.warnings.map(w => w.code)).toContain(
-        'deployments-truncated',
+      // A truncated shared flow listing is never reported complete either (coverage.truncated-listing, 2026-12-16).
+      expect(result.snapshot).toEqual({
+        ...expectedSnapshot,
+        coverage: 'partial',
+      });
+      expect(result.warnings.map(w => w.code)).toEqual(
+        expect.arrayContaining(['deployments-truncated', 'inventory-partial']),
       );
+      expect(
+        result.warnings.find(w => w.code === 'inventory-partial')?.message,
+      ).toContain('shared flow');
+    });
+
+    it('is partial when the per-environment shared flow answer carries a token too', async () => {
+      const fixtures = fixtureTransport({
+        respond: (_request, key) => {
+          if (key === `/v1/organizations/${ORG}/deployments?sharedFlows=true`) {
+            return json(200, {
+              deployments: [],
+              nextPageToken: 'opaque-page-token',
+            });
+          }
+          const match = perEnvironmentKey.exec(key);
+          if (match?.[2]) {
+            return json(200, {
+              deployments: [],
+              nextPageToken: 'opaque-env-token',
+            });
+          }
+          return undefined;
+        },
+      });
+      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+      expect(result.snapshot.coverage).toBe('partial');
+      expect(
+        result.warnings.filter(w => w.code === 'deployments-truncated').length,
+      ).toBeGreaterThanOrEqual(2);
     });
 
     it('does the same the other way round: only the proxy listing truncated', async () => {

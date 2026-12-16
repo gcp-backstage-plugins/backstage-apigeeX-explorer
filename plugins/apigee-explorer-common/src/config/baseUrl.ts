@@ -23,7 +23,7 @@ export type ApigeeBaseUrlCheck =
  * or leak a secret into it is refused too: a query, a fragment, credentials, a percent-encoded path, and a path that
  * is not in plain form (an empty segment or a path parameter, which a server or a gateway in front of it may read
  * differently from the client, past the guard on the URL that is sent). Trailing slashes are not part of the path
- * (they are dropped from `value`). The problem never carries the value: it may hold a secret.
+ * (they are dropped from `value`). `value` is rebuilt from the parsed URL (origin and checked path), so the URL that is sent is the one that was checked. The problem never carries the value: it may hold a secret.
  */
 export function checkApigeeBaseUrl(baseUrl: string): ApigeeBaseUrlCheck {
   let url: URL;
@@ -59,5 +59,8 @@ export function checkApigeeBaseUrl(baseUrl: string): ApigeeBaseUrlCheck {
         'must use https (http is accepted for a loopback host only): the OAuth token is sent to it',
     };
   }
-  return { ok: true, value: baseUrl.replace(/\/+$/, '') };
+  // The value is built from the parsed URL, never from the raw text: the parser drops what surrounds a lone base (a
+  // trailing space or control character, a dot segment, the default port), so the text that is sent is exactly the one
+  // that was checked.
+  return { ok: true, value: `${url.origin}${path}` };
 }

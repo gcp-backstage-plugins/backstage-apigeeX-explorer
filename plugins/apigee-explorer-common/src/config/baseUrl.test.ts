@@ -70,3 +70,40 @@ describe('isLoopbackHostname', () => {
     expect(isLoopbackHostname('127.0.0.1.example.com')).toBe(false);
   });
 });
+
+describe('checkApigeeBaseUrl: the value returned is the URL that was checked', () => {
+  // The parser drops leading and trailing control characters and spaces of a lone base, but once a request path is
+  // appended they would sit mid-path and be percent-encoded: the returned value must not carry them.
+  it.each([
+    ['https://h/a/b/ ', 'https://h/a/b'],
+    ['https://h/a/b/\u0000', 'https://h/a/b'],
+    ['\u0001https://h/a/b', 'https://h/a/b'],
+    [
+      'https://h/organizations/o/keyvaluemaps/m/entries\u0000',
+      'https://h/organizations/o/keyvaluemaps/m/entries',
+    ],
+    ['https://h/%2e', 'https://h'],
+    ['HTTPS://H:443/a/', 'https://h/a'],
+    ['https://h/a/b///', 'https://h/a/b'],
+  ])('%j gives %s', (input, expected) => {
+    const r = checkApigeeBaseUrl(input);
+    expect(r.ok && r.value).toBe(expected);
+  });
+
+  it.each([
+    'https://h/a/b/ ',
+    'https://h/organizations/o/keyvaluemaps/m/entries\u0000',
+    'https://h/%2e',
+    'https://h/a//b',
+  ])(
+    'appending a request path to the value of %j adds no encoded character',
+    input => {
+      const r = checkApigeeBaseUrl(input);
+      if (!r.ok) return;
+      const sent = new URL(`${r.value}/v1/organizations/demo-org/apis`)
+        .pathname;
+      expect(sent).not.toMatch(/%/);
+      expect(sent).not.toContain('//');
+    },
+  );
+});

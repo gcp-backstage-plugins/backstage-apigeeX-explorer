@@ -200,6 +200,8 @@ Two rules already hold, whatever the final document says:
   without a Space filter returns the resources that sit in no Space and those in the Spaces the identity can access,
   so a per-Space grant gives partial coverage
   ([manage Space resources](https://docs.cloud.google.com/apigee/docs/api-platform/system-administration/spaces/manage-space-resources)).
+  Coverage is also `partial` when a proxy or a shared flow deployment listing comes back with a page token (a truncated
+  list, organization or environment level), which the client does not follow.
 - Use a **custom role** limited to the read permissions the plugin calls. **Never `roles/apigee.readOnlyAdmin`**: it
   covers them but also reads the values of key value maps (`apigee.keyvaluemapentries.get` and `.list`, listed under
   that role in the
@@ -233,7 +235,7 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
-`apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment, credentials or percent-encoded path, and a plain path (no empty segment, no path parameter; trailing slashes are ignored); plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, a plain-path violation, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. Every value that worked before stays accepted.
+`apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment, credentials or percent-encoded path, and a plain path (no empty segment, no path parameter; trailing slashes are ignored); plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, a plain-path violation, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **Breaking change of the config contract**: a path with an empty segment (`//` inside the path) or a path parameter (`;`), which earlier versions accepted, is now refused (hardening); the migration is to use a plain path (`https://gateway.example.com/apigee`). Trailing slashes are still ignored, and the URL used is the checked one, rebuilt from its parsed form.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): package names, install commands and the frontend route are defined by
 > the scaffold and feature lots; none is documented here until it exists.

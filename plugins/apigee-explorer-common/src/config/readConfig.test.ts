@@ -569,6 +569,13 @@ describe('readApigeeExplorerConfig', () => {
       expect(issuesOf(valid({ apigee: { baseUrl } }))).toEqual([]);
     });
 
+    it('keeps the base URL that was checked, not the raw text (what the client sends is what was checked)', () => {
+      expect(
+        read(valid({ apigee: { baseUrl: 'https://apigee.example.com/a/b/ ' } }))
+          .config.apigee.baseUrl,
+      ).toBe('https://apigee.example.com/a/b');
+    });
+
     it('rejects an invalid API base URL', () => {
       expectIssue(
         valid({ apigee: { baseUrl: 'not a url' } }),

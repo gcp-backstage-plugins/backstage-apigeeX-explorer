@@ -173,7 +173,8 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
    project/organisation level (documented in `docs/iam-permissions.md`), and the collector cross-checks: a proxy
    named by a deployment, by `spaces.json` or by the desired state but absent from `apis.list` marks the snapshot
    `coverage: partial` with the list of such proxies. The snapshot is also `partial`, with that list possibly empty,
-   when the organisation-level proxy deployment listing was truncated (decision 2, `coverage.truncated-listing`).
+   when a proxy or a shared flow deployment listing, at organisation or environment level, was truncated (decision 2,
+   `coverage.truncated-listing`).
    With a partial snapshot the engines answer `unknown`
    (`inventory-incomplete`) where they would otherwise say `missing`, and the UI and `/status` show the warning
    (ADR 0004).
@@ -384,8 +385,10 @@ injected transport (no network in CI).
    **Coverage (operator decision 2026-12-14, `coverage.truncated-listing`, issue #91).** When the proxy listing was
    truncated, the snapshot is `coverage: partial`, never `complete`, and the run carries an `inventory-partial` warning
    that says so: the fallback reads the configured environments only, so a proxy deployed only in another environment
-   and absent from `apis.list` may be missing. A truncated shared flow listing does not change the coverage (it does
-   not bear on the proxy inventory). Residual risk: the result stays `partial` even when nothing is in fact missing,
+   and absent from `apis.list` may be missing. *Amended 2026-12-16 (operator, issue #106):* a truncated shared flow
+   listing, at organisation or environment level, makes the snapshot `partial` too, with an `inventory-partial`
+   warning, on the same rule as the proxy listings (a shared flow deployed only in another environment may be missing).
+   Residual risk: the result stays `partial` even when nothing is in fact missing,
    because truncation cannot be ruled out; this is the intended direction (an incomplete inventory is shown, not hidden).
 3. The deployments are limited to the configured environments before the snapshot is built, so an environment that is
    not a matrix column does not make a proxy look deployed or listed.
