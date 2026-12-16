@@ -299,6 +299,31 @@ describe('assertReadOnly', () => {
     );
   });
 
+  it('refuses a sent URL whose prefix reaches an entries path once a server reads away its empty segments and path parameters (#106)', () => {
+    const path = '/v1/organizations/my-org/apis';
+    for (const prefix of [
+      '/organizations/x/keyvaluemaps/m//entries',
+      '/organizations/x//keyvaluemaps/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries;x',
+      '/organizations/x/keyvaluemaps;a=b/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries/;',
+      '/organizations/x/keyvaluemaps/m/y/..;/entries',
+      '/organizations/x/keyvaluemaps/m/y/../entries',
+      '/organizations/x/keyvaluemaps/m/./entries',
+      '//organizations/x/keyvaluemaps/m/ENTRIES;v=1//',
+    ]) {
+      expect(() =>
+        assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
+      ).toThrow(ApigeeReadOnlyViolation);
+    }
+    // an ordinary prefix with an empty segment or a path parameter is not refused
+    for (const prefix of ['/a//b', '/a;x/b', '//v1', '/gw;v=1']) {
+      expect(() =>
+        assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
+      ).not.toThrow();
+    }
+  });
+
   it('refuses a path that is not the one of its method', () => {
     expect(() =>
       assertReadOnly({ ...base, path: '/v1/organizations/my-org/developers' }),

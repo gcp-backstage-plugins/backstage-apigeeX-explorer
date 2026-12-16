@@ -171,6 +171,30 @@ const ENTRIES_REQUEST_PATH = new RegExp(`^/v1/${ENTRIES_SCOPE}`, 'i');
 /** The prefix a base URL puts before `/v1/...`: any `/organizations/...` inside it that reaches an entries path. */
 const ENTRIES_ANYWHERE = new RegExp(`/${ENTRIES_SCOPE}`, 'i');
 
+/**
+ * The ways a server or a gateway might read the prefix a base URL puts before the request path: as written, without
+ * its empty segments and path parameters (`/a//b;x/c` is `/a/b/c` for many servers), and with its dot segments
+ * resolved as well (`/a/..;/b`). The client sends the prefix as written; the guard refuses it if any reading reaches an
+ * entries path, so a base URL that master accepted stays accepted unless it spells one (#106).
+ */
+function readingsOf(prefix: string): string[] {
+  const segments = prefix
+    .split('/')
+    .map(part => part.replace(/;.*$/, ''))
+    .filter(part => part !== '');
+  const resolved: string[] = [];
+  for (const part of segments) {
+    if (part === '..') resolved.pop();
+    else if (part !== '.') resolved.push(part);
+  }
+  return [
+    prefix,
+    `/${segments.join('/')}`,
+    `/${segments.filter(part => part !== '.').join('/')}`,
+    `/${resolved.join('/')}`,
+  ];
+}
+
 /** Refuses the path of a request that reaches a key value map entry. */
 export function assertNoKeyValueMapEntries(
   pathname: string,
@@ -187,8 +211,8 @@ export function assertNoKeyValueMapEntries(
  * Refuses a URL that is sent when the path the base URL adds in front of the request path reaches a key value map
  * entry, or when the URL does not end with the request path (it was changed on the way). The request path is
  * guarded on its own, anchored ({@link assertNoKeyValueMapEntries}); the prefix is the operator's, so it is looked at
- * wherever an entries path could start in it. A `%` in the base URL path is refused when the client is created, so
- * no encoded form of `entries` reaches this test.
+ * wherever an entries path could start in it, as written and as {@link readingsOf} reads it. A `%` in the base URL
+ * path is refused when the client is created, so no encoded form of `entries` reaches this test.
  */
 export function assertSentUrlReachesNoEntries(
   pathname: string,
@@ -202,7 +226,9 @@ export function assertSentUrlReachesNoEntries(
   }
   const prefix = pathname.slice(0, pathname.length - requestPath.length);
   assertNoKeyValueMapEntries(requestPath, method);
-  if (ENTRIES_ANYWHERE.test(`${prefix}/`)) {
+  if (
+    readingsOf(prefix).some(reading => ENTRIES_ANYWHERE.test(`${reading}/`))
+  ) {
     throw new ApigeeReadOnlyViolation(
       `${method}: key value map entries are never read (the plugin shows names only)`,
     );

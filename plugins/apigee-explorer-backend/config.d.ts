@@ -22,7 +22,7 @@ export interface Config {
       /**
        * Base URL of the Apigee API. `https`; plain `http` is accepted for a loopback host only (the OAuth token is
        * sent to it): any other `http` URL is a configuration error. No query, fragment or credentials, no
-       * percent-encoded path, and a plain path (no empty segment, no path parameter; trailing slashes are ignored).
+       * percent-encoded path; trailing slashes are ignored. A path with an empty segment or a path parameter is accepted.
        * Documented here; the check itself is `checkApigeeBaseUrl`'s (`-common`), called by `readApigeeExplorerConfig` and by the client.
        * @default "https://apigee.googleapis.com"
        */

@@ -568,9 +568,6 @@ describe('ApigeeHttp', () => {
       'https://apigee.example.com/organizations/x/keyvaluemaps/m/%65ntries',
       'https://apigee.example.com/organizations/x/keyvaluemaps/m%2Fentries',
       'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries%3F',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m//entries',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries;x',
-      'https://apigee.example.com//v1',
       'not a url',
     ])('is refused: %s', baseUrl => {
       expect(() =>
@@ -581,6 +578,12 @@ describe('ApigeeHttp', () => {
     it.each([
       'https://apigee.example.com',
       'https://apigee.example.com//',
+      // accepted on master, so still accepted (operator decision 2026-12-16: no breaking change of the contract)
+      'https://apigee.example.com//v1',
+      'https://gateway.example.com/a//b',
+      'https://gateway.example.com/a;x/b',
+      'https://gateway.example.com/a/b;',
+      'https://gateway.example.com/a/b/ ',
       'http://127.0.0.1:8123',
       'http://localhost:9999',
       'http://[::1]:9999',
@@ -600,6 +603,44 @@ describe('ApigeeHttp', () => {
       expect(error).toBeInstanceOf(ApigeeReadOnlyViolation);
       expect(calls).toHaveLength(0);
     });
+
+    it.each([
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m//entries',
+      'https://apigee.example.com/organizations/x//keyvaluemaps/m/entries',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries;x',
+      'https://apigee.example.com/organizations/x/keyvaluemaps;a=b/m/entries',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries//',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries/;',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/y/..;/entries',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries\u0000',
+    ])(
+      'accepted on master, and still harmless: %j reaches no entries path, nothing is sent',
+      async baseUrl => {
+        const { transport, calls } = scripted(json(200, {}));
+        const { http } = makeHttp(transport, { baseUrl });
+        const error: any = await http.getJson(apis).catch((e): any => e);
+        expect(error).toBeInstanceOf(ApigeeReadOnlyViolation);
+        expect(calls).toHaveLength(0);
+      },
+    );
+
+    it.each([
+      ['https://gateway.example.com/a//b', '/a//b'],
+      ['https://gateway.example.com/a;x/b/', '/a;x/b'],
+      ['https://gateway.example.com//v1', '//v1'],
+      ['https://gateway.example.com/a/b/ ', '/a/b'],
+    ])(
+      'sends %s as written, and the URL it sends is the one it checked',
+      async (baseUrl, sentPrefix) => {
+        const { transport, calls } = scripted(json(200, {}));
+        const { http } = makeHttp(transport, { baseUrl });
+        await http.getJson(apis);
+        expect(new URL(calls[0].url).pathname).toBe(
+          `${sentPrefix}/v1/organizations/my-org/apis`,
+        );
+        expect(calls[0].url).not.toMatch(/%/);
+      },
+    );
 
     it('is refused when its path leads to the entries of a key value map, whatever the case (#93)', async () => {
       const { transport, calls } = scripted(json(200, {}));

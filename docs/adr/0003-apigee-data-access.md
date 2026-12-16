@@ -174,7 +174,7 @@ The database service gives each plugin a Knex client, "scoped per plugin", with 
    named by a deployment, by `spaces.json` or by the desired state but absent from `apis.list` marks the snapshot
    `coverage: partial` with the list of such proxies. The snapshot is also `partial`, with that list possibly empty,
    when a proxy or a shared flow deployment listing, at organisation or environment level, was truncated (decision 2,
-   `coverage.truncated-listing`).
+   `coverage.truncated-listing` for proxies, `coverage.truncated-shared-flow-listing` for shared flows).
    With a partial snapshot the engines answer `unknown`
    (`inventory-incomplete`) where they would otherwise say `missing`, and the UI and `/status` show the warning
    (ADR 0004).
@@ -385,7 +385,7 @@ injected transport (no network in CI).
    **Coverage (operator decision 2026-12-14, `coverage.truncated-listing`, issue #91).** When the proxy listing was
    truncated, the snapshot is `coverage: partial`, never `complete`, and the run carries an `inventory-partial` warning
    that says so: the fallback reads the configured environments only, so a proxy deployed only in another environment
-   and absent from `apis.list` may be missing. *Amended 2026-12-16 (operator, issue #106):* a truncated shared flow
+   and absent from `apis.list` may be missing. *Amended 2026-12-16 (operator, issue #106, `coverage.truncated-shared-flow-listing`):* a truncated shared flow
    listing, at organisation or environment level, makes the snapshot `partial` too, with an `inventory-partial`
    warning, on the same rule as the proxy listings (a shared flow deployed only in another environment may be missing).
    Residual risk: the result stays `partial` even when nothing is in fact missing,
@@ -429,7 +429,10 @@ request when the answer omits them.
   host. The base URL must be `https`, or `http` for a loopback host (a local stub): the client refuses any other
   when it is built, before a token is asked for, so the token never travels in clear text to a named host. One check
   of `-common` (`checkApigeeBaseUrl`), called by the client and by the configuration reader, also refuses a query, a
-  fragment, credentials, a percent-encoded path and a path that is not in plain form. The token
+  fragment, credentials and a percent-encoded path. A path with an empty segment (`//`) or a path parameter (`;`) stays
+  accepted (no breaking change of the configuration contract, operator decision 2026-12-16): it is sent as written (the
+  URL parser and `fetch` keep both), and the guard on the URL that is sent refuses it when the prefix reaches an entries
+  path as written or as a server might read it (empty segments and `;` parameters dropped, dot segments resolved). The token
   is looked up before a slot of the limiter is taken (a slot reserved before a slow lookup would not be the moment of
   the send), then read again once the slot is granted, so that a token which expired during the wait is not the one
   that is sent (the library caches and refreshes it: an unexpired token costs nothing); both waits end when the caller's

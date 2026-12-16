@@ -454,6 +454,23 @@ describe('deployments listing', () => {
       ).toBeGreaterThanOrEqual(2);
     });
 
+    it('names both kinds in the inventory-partial warning when both listings are truncated (#106)', async () => {
+      const fixtures = fixtureTransport({
+        respond: (_request, key) =>
+          key === `/v1/organizations/${ORG}/deployments` ||
+          key === `/v1/organizations/${ORG}/deployments?sharedFlows=true`
+            ? json(200, { deployments: [], nextPageToken: 'opaque-page-token' })
+            : undefined,
+      });
+      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+      expect(result.snapshot.coverage).toBe('partial');
+      const message =
+        result.warnings.find(w => w.code === 'inventory-partial')?.message ??
+        '';
+      expect(message).toMatch(/API proxy/);
+      expect(message).toMatch(/shared flow/);
+    });
+
     it('does the same the other way round: only the proxy listing truncated', async () => {
       const fixtures = fixtureTransport({
         respond: (_request, key) => {
