@@ -165,8 +165,11 @@ export async function collectInventory(
       ...(proxyListing.unfollowedPageToken ? [false] : []),
       ...(flowListing.unfollowedPageToken ? [true] : []),
     ];
-    // coverage.truncated-listing (operator, 2026-12-14): a truncated proxy listing is never reported complete.
+    // coverage.truncated-listing (operator, 2026-12-14) for the proxy listing and coverage.truncated-shared-flow-listing
+    // (operator, 2026-12-16) for the shared flow listings: a truncated listing of either kind, at organisation or
+    // environment level, is never reported complete.
     const proxyListingTruncated = truncatedKinds.includes(false);
+    const listingTruncated = truncatedKinds.length > 0;
     if (truncatedKinds.length) {
       // The list may be truncated and its token is not documented, so it is not followed.
       warnings.push({
@@ -421,14 +424,31 @@ export async function collectInventory(
     const snapshot: ObservedSnapshot = {
       ...base,
       unlisted,
-      coverage:
-        unlisted.length || proxyListingTruncated ? 'partial' : 'complete',
+      coverage: unlisted.length || listingTruncated ? 'partial' : 'complete',
     };
-    if (!unlisted.length && proxyListingTruncated) {
+    if (!unlisted.length && listingTruncated) {
+      const flowsTruncated = truncatedKinds.includes(true);
+      const kinds = [
+        ...(proxyListingTruncated ? ['API proxy'] : []),
+        ...(flowsTruncated ? ['shared flow'] : []),
+      ];
       warnings.unshift({
         code: 'inventory-partial',
-        message:
-          'The inventory is partial: the organization-level API proxy deployment listing was truncated and is read only for the configured environments, so a proxy deployed only in another environment, and absent from apis.list, may be missing (ADR 0003, section 9 and decision 2).',
+        message: `The inventory is partial: the organization-level ${kinds.join(
+          ' and ',
+        )} deployment listing${
+          kinds.length > 1 ? 's were' : ' was'
+        } truncated and read only for the configured environments, so ${
+          proxyListingTruncated
+            ? 'a proxy deployed only in another environment, and absent from apis.list'
+            : ''
+        }${proxyListingTruncated && flowsTruncated ? ', or ' : ''}${
+          flowsTruncated
+            ? 'a shared flow deployed only in another environment'
+            : ''
+        }, may be missing (ADR 0003, section 9${
+          proxyListingTruncated ? ' and decision 2' : ''
+        }).`,
       });
     }
     if (unlisted.length) {

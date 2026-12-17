@@ -313,8 +313,38 @@ describe('deployments listing', () => {
 
     it('reports partial coverage when a proxy deployed only in an unconfigured environment is beyond the cut', async () => {
       const fixtures = truncatedOrganizationLevel();
-      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
-      expect(result.snapshot.unlisted).toEqual([]);
+      const configured = [ENVS[0]];
+      const full = JSON.parse(
+        readFixture('raw/organizations/my-org/deployments.json'),
+      ).deployments as Json[];
+      // a proxy that only an unconfigured environment deploys, and that the cut organisation-level page left out
+      const cutPage = new Set(full.slice(0, 2).map(d => d.apiProxy));
+      const onlyElsewhere = full.filter(
+        d =>
+          d.environment !== configured[0] &&
+          !cutPage.has(d.apiProxy) &&
+          !full.some(
+            o => o.apiProxy === d.apiProxy && o.environment === configured[0],
+          ),
+      );
+      expect(onlyElsewhere.length).toBeGreaterThan(0);
+      const result = await makeClient(fixtures).collectInventory(
+        ORG,
+        configured,
+      );
+      // the per-environment calls are made for the configured environment only
+      expect(
+        fixtures.requests
+          .map(r => r.url)
+          .filter(u => /\/environments\/[^/]+\/deployments/.test(u))
+          .every(u => u.includes(`/environments/${configured[0]}/`)),
+      ).toBe(true);
+      // the proxy beyond the cut is not in the snapshot, which says so instead of passing for complete
+      expect(
+        result.snapshot.deployments.some(
+          d => d.name === onlyElsewhere[0].apiProxy,
+        ),
+      ).toBe(false);
       expect(result.snapshot.coverage).toBe('partial');
       const partial = result.warnings.find(w => w.code === 'inventory-partial');
       expect(partial?.message).toContain('truncated');
@@ -385,10 +415,60 @@ describe('deployments listing', () => {
         expect(urls).not.toContain(`${base}/environments/${env}/deployments`);
       }
       expect(result.snapshot.deployments).toEqual(expectedSnapshot.deployments);
-      expect(result.snapshot).toEqual(expectedSnapshot);
-      expect(result.warnings.map(w => w.code)).toContain(
-        'deployments-truncated',
+      // A truncated shared flow listing is never reported complete either (coverage.truncated-listing, 2026-12-16).
+      expect(result.snapshot).toEqual({
+        ...expectedSnapshot,
+        coverage: 'partial',
+      });
+      expect(result.warnings.map(w => w.code)).toEqual(
+        expect.arrayContaining(['deployments-truncated', 'inventory-partial']),
       );
+      expect(
+        result.warnings.find(w => w.code === 'inventory-partial')?.message,
+      ).toContain('shared flow');
+    });
+
+    it('is partial when the per-environment shared flow answer carries a token too', async () => {
+      const fixtures = fixtureTransport({
+        respond: (_request, key) => {
+          if (key === `/v1/organizations/${ORG}/deployments?sharedFlows=true`) {
+            return json(200, {
+              deployments: [],
+              nextPageToken: 'opaque-page-token',
+            });
+          }
+          const match = perEnvironmentKey.exec(key);
+          if (match?.[2]) {
+            return json(200, {
+              deployments: [],
+              nextPageToken: 'opaque-env-token',
+            });
+          }
+          return undefined;
+        },
+      });
+      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+      expect(result.snapshot.coverage).toBe('partial');
+      expect(
+        result.warnings.filter(w => w.code === 'deployments-truncated').length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+
+    it('names both kinds in the inventory-partial warning when both listings are truncated (#106)', async () => {
+      const fixtures = fixtureTransport({
+        respond: (_request, key) =>
+          key === `/v1/organizations/${ORG}/deployments` ||
+          key === `/v1/organizations/${ORG}/deployments?sharedFlows=true`
+            ? json(200, { deployments: [], nextPageToken: 'opaque-page-token' })
+            : undefined,
+      });
+      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+      expect(result.snapshot.coverage).toBe('partial');
+      const message =
+        result.warnings.find(w => w.code === 'inventory-partial')?.message ??
+        '';
+      expect(message).toMatch(/API proxy/);
+      expect(message).toMatch(/shared flow/);
     });
 
     it('does the same the other way round: only the proxy listing truncated', async () => {
