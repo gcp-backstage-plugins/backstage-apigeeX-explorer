@@ -613,6 +613,10 @@ describe('ApigeeHttp', () => {
       'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries/;',
       'https://apigee.example.com/organizations/x/keyvaluemaps/m/y/..;/entries',
       'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries\u0000',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/junk//..;/..;/entries',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/j//..;/..;/ENTRIES/k',
+      'https://apigee.example.com/organizations/x/environments/e/keyvaluemaps/m/j//..;/..;/entries',
+      'https://apigee.example.com/organizations/x/keyvaluemaps/m/a/b///..;/..;/..;/..;/entries',
     ])(
       'accepted on master, and still harmless: %j reaches no entries path, nothing is sent',
       async baseUrl => {

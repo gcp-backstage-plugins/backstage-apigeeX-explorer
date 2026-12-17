@@ -23,8 +23,9 @@ export type ApigeeBaseUrlCheck =
  * or leak a secret into it is refused too: a query, a fragment, credentials and a percent-encoded path. Everything
  * else that was accepted before stays accepted (no breaking change of the configuration contract, operator decision
  * 2026-12-16), among it a path with an empty segment (`//`) or a path parameter (`;`): the parser and the HTTP client
- * keep them as written, so they are sent as written, and the guard on the URL that is sent reads them the way a server
- * or a gateway might (`assertSentUrlReachesNoEntries`). Trailing slashes are not part of the path (they are dropped
+ * keep them as written, so they are sent as written, and the guard on the URL that is sent reads them in the eight ways
+ * listed in `PREFIX_READINGS` and refuses a path that any of them turns into an entries path
+ * (`assertSentUrlReachesNoEntries`). Trailing slashes are not part of the path (they are dropped
  * from `value`). `value` is rebuilt from the parsed URL (origin and path), so the URL that is sent is the one that was
  * checked. The problem never carries the value: it may hold a secret.
  */

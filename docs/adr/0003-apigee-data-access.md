@@ -432,7 +432,12 @@ request when the answer omits them.
   fragment, credentials and a percent-encoded path. A path with an empty segment (`//`) or a path parameter (`;`) stays
   accepted (no breaking change of the configuration contract, operator decision 2026-12-16): it is sent as written (the
   URL parser and `fetch` keep both), and the guard on the URL that is sent refuses it when the prefix reaches an entries
-  path as written or as a server might read it (empty segments and `;` parameters dropped, dot segments resolved). The token
+  path in any of eight readings of it: as written, or with the `;` parameters stripped from each segment, each with the
+  empty segments dropped and the dot segments kept, with only the `.` segments removed, or with the dot segments
+  resolved as RFC 3986 §5.2.4 does (an empty segment counts as a segment there, so `..` removes it), the empty segments
+  being dropped before or after that resolution. A reading in which the empty segments are never dropped is covered by
+  its dropped twin (a match is a run of non-empty segments). Any other way of reading a path is not covered:
+  the guard lists the readings above, it does not prove anything about every server. The token
   is looked up before a slot of the limiter is taken (a slot reserved before a slow lookup would not be the moment of
   the send), then read again once the slot is granted, so that a token which expired during the wait is not the one
   that is sent (the library caches and refreshes it: an unexpired token costs nothing); both waits end when the caller's

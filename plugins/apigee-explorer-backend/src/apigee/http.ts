@@ -78,8 +78,9 @@ function redact(message: string, token: string): string {
 
 /**
  * The base URL without its trailing slashes, after the check shared with the configuration reader
- * (`checkApigeeBaseUrl` of `-common`): https (http for a loopback host only), no query, fragment, credentials,
- * percent-encoding, empty path segment or path parameter.
+ * (`checkApigeeBaseUrl` of `-common`): https (http for a loopback host only), no query, fragment, credentials or
+ * percent-encoded path. An empty path segment (`//`) and a path parameter (`;`) are accepted, as on master, and sent as
+ * written; the guard on the URL that is sent refuses a path that any reading of a server reaches an entries path with.
  */
 function checkedBaseUrl(baseUrl: string): string {
   const checked = checkApigeeBaseUrl(baseUrl);
