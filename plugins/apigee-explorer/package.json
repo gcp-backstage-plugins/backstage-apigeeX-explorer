@@ -33,7 +33,7 @@
     "clean": "backstage-cli package clean"
   },
   "dependencies": {
-    "@backstage/frontend-plugin-api": "^1.0.0",
+    "@backstage/frontend-plugin-api": "^1.1.0",
     "backstage-plugin-apigee-explorer-common": "workspace:^"
   },
   "peerDependencies": {
@@ -42,7 +42,7 @@
     "react-router-dom": "^6.30.2 || ^7.18.3"
   },
   "devDependencies": {
-    "@backstage/cli": "^0.36.8",
+    "@backstage/cli": "^0.37.0",
     "eslint": "^8.57.1",
     "react": "^18.0.2",
     "react-dom": "^18.0.2",
