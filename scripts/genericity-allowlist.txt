@@ -33,7 +33,6 @@ url-host  plugins/apigee-explorer-common/src/contracts/jsonSchema.ts  francoisgn
 url-host  plugins/apigee-explorer-common/src/contracts/jsonSchema.test.ts  francoisgn.github.io  # the test pins that `$id` literally
 url-host  plugins/apigee-explorer-common/src/contracts/jsonSchema.test.ts  json-schema.org  # the test pins the `$schema` draft 2020-12 identifier
 url-host  README.md  img.shields.io  # README technology badges (harness README standard)
-url-host  README.md  buymeacoffee.com  # maintainer sponsorship badge link (suite convention)
 url-host  docs/adr/0001-*  www.pkgstats.com  # source of the download figures compared in ADR 0001
 url-host  LICENSE  www.apache.org  # Apache License 2.0, verbatim text
 url-host  CODE_OF_CONDUCT.md  www.contributor-covenant.org  # Contributor Covenant, the code of conduct's source

@@ -1,20 +1,28 @@
-# backstage-apigeeX-explorer
+<p align="center">
+  <img src="docs/assets/banner.png" width="100%" alt="Apigee X Explorer, open-source plug-in for Backstage, read-only: &quot;What runs where, does it match the code, and is it still used?&quot; Dark banner with a Backstage-style matrix card for space-orders: orders-api has a red rev 39 cell and 1 deviation, invoices-legacy is dormant with 0 calls">
+</p>
 
-![Apigee X Explorer, open-source plug-in for Backstage, read-only: "What runs where, does it match the code, and is it still used?" Dark banner with a Backstage-style matrix card for space-orders: orders-api has a red rev 39 cell and 1 deviation, invoices-legacy is dormant with 0 calls](docs/assets/banner.png)
+<h1 align="center">backstage-apigeeX-explorer</h1>
 
-[![CI](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/actions/workflows/ci.yml)
-![Backstage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgcp-backstage-plugins%2Fbackstage-apigeeX-explorer%2Fmaster%2Fbackstage.json&query=%24.version&label=Backstage&color=9BF0E1&logo=backstage&logoColor=black)
-![TypeScript](https://img.shields.io/badge/TypeScript-plugin_code-3178C6?logo=typescript&logoColor=white)
-![Apigee X](https://img.shields.io/badge/Apigee-X-4285F4?logo=googlecloud&logoColor=white)
-![Status](https://img.shields.io/badge/status-pre--alpha-orange)
-![AGENTS.md](https://img.shields.io/badge/AGENTS.md-any_agent-111111)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-francoisgn-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/francoisgn)
+<p align="center">
+  <strong>A Backstage plugin to explore, audit and clean up Apigee X platforms at scale.</strong><br>
+  <sub>Spaces · cross-environment matrix · IaC drift · dormant endpoints · action links</sub>
+</p>
 
-> **A Backstage plugin to explore, audit and clean up Apigee X platforms at scale.** One cross-environment matrix of
-> your proxies, the drift between your infrastructure-as-code and what really runs, and the endpoints nobody calls any
-> more. Built for platform teams, and ready for a coding agent to integrate in your company.
+<p align="center"><sub>license <a href="LICENSE">Apache-2.0</a></sub></p>
+
+<p align="center">
+  <a href="https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="backstage.json"><img alt="Backstage" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgcp-backstage-plugins%2Fbackstage-apigeeX-explorer%2Fmaster%2Fbackstage.json&amp;query=%24.version&amp;label=Backstage&amp;color=9BF0E1&amp;logo=backstage&amp;logoColor=black"></a>
+  <a href="tsconfig.json"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-plugin_code-3178C6?logo=typescript&amp;logoColor=white"></a>
+  <a href="HOW_TO_INTEGRATE.md"><img alt="Apigee X" src="https://img.shields.io/badge/Apigee-X-4285F4?logo=googlecloud&amp;logoColor=white"></a>
+  <a href="docs/LOTS.md"><img alt="Status" src="https://img.shields.io/badge/status-pre--alpha-orange"></a>
+  <a href="AGENTS.md"><img alt="AGENTS.md" src="https://img.shields.io/badge/AGENTS.md-any_agent-111111"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+</p>
+
+> [!IMPORTANT]
+> Pre-alpha, empty scaffold, no feature yet. See [Progress](#progress).
 
 **TL;DR**: on a large Apigee X platform nobody can answer "what is deployed where, does it match the code, and is it
 still used?" without scripts and spreadsheets. This plugin answers it inside Backstage: proxies grouped into
@@ -34,7 +42,7 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 | Finding the right console page or pipeline to act is tribal knowledge | **Action links** from each row to where the change is made |
 | Integrating a plugin is a week of reading and trial and error | **Agent-ready integration**: a playbook, schemas and CI templates that an agent in your company follows |
 
-## Architecture
+## How it works
 
 ![Planned architecture (target of 0.1.0, not shipped yet), left to right: Apigee X, the source of truth (Management API and Analytics stats), read by the scheduled collectors of the backend plugin, stored in the Backstage database, evaluated by the pure engines (matrix, drift, dormancy) of the common package, shown by the frontend plugin; below, the adopter CI publishes spaces.json and desired-state.json to the backend, and the optional catalog module feeds the Software Catalog whose entity pages host the frontend](docs/diagrams/architecture.svg)
 
@@ -43,38 +51,6 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
      `python3 .harness/scripts/diagrams-render.py --stamp architecture`: after a change, render, export again, stamp.
      Commit the three files together. Banner and social preview: docs/assets/*.html rendered to PNG with Playwright
      (deviceScaleFactor 1, 1280×320 and 1280×640). -->
-
-## Repository structure
-
-The target structure. `[x]` exists today, `[ ]` is planned: the code is built in lots ([docs/LOTS.md](docs/LOTS.md)).
-
-```text
-backstage-apigeeX-explorer/
-├── README.md                              [x] this file
-├── HOW_TO_INTEGRATE.md                    [x] integration playbook for humans and agents (skeleton, filled lot by lot)
-├── AGENTS.md  CLAUDE.md  .cursorrules     [x] rules for coding agents
-├── LICENSE  NOTICE                        [x] Apache-2.0
-├── schemas/                               [x] JSON Schemas (draft 2020-12), generated from Zod, with examples
-│   ├── spaces.schema.json                 [x] Spaces grouping
-│   └── desired-state.schema.json          [x] desired state produced by the adopter's CI
-├── templates/                             [ ] files an adopter copies
-│   ├── github-actions/
-│   │   ├── sync-spaces.yml                [ ] publishes spaces.json
-│   │   └── export-iac-state.yml           [ ] exports the desired state
-│   └── app-config.example.yaml            [x] Backstage configuration (commented, placeholders only)
-├── plugins/
-│   ├── apigee-explorer/                   [x] frontend plugin (empty, new frontend system)
-│   ├── apigee-explorer-backend/           [x] backend plugin (New Backend System, `GET /health`, validated configuration)
-│   ├── apigee-explorer-common/            [x] contracts (Zod, readers, schema generation) and pure engines, shared
-│   └── catalog-backend-module-apigee-explorer/ [x] optional catalog module (empty)
-├── package.json  backstage.json  .yarnrc.yml  tsconfig.json  [x] yarn workspace, Backstage release pinned
-├── docs/
-│   ├── iam-permissions.md                 [ ] least-privilege IAM for Apigee and Analytics
-│   ├── LOTS.md                            [x] the plan, lot by lot
-│   ├── adr/                               [x] architecture decisions
-│   └── diagrams/                          [x] architecture diagram
-└── .harness/  .claude/  scripts/  .github/  [x] Belayline harness, checks and CI
-```
 
 ## Progress
 
@@ -156,6 +132,37 @@ release once a `yarn` launcher starts, it does not install one. Either use Corep
 ```bash
 node .yarn/releases/yarn-4.13.0.cjs install --immutable
 ```
+
+## Source map
+
+What is in the repository today (the plan is [docs/LOTS.md](docs/LOTS.md)).
+
+<!-- readme:begin sitemap -->
+```text
+README.md           — this page
+AGENTS.md           — rules for coding agents, including those integrating the plugin
+HOW_TO_INTEGRATE.md — the adopter playbook, for humans and agents: inspect, configure, wire, verify, report upstream
+CLAUDE.md           — entry point for Claude Code: imports AGENTS.md and the Belayline essentials
+CONTRIBUTING.md     — how to contribute: issue, branch, checks, draft PR, review
+CODE_OF_CONDUCT.md  — participation rules
+SECURITY.md         — how to report a vulnerability privately
+docs/               — plan (LOTS.md), ADRs, operator decisions, first use case, diagrams
+fixtures/           — synthetic Apigee responses for tests, see its README
+plugins/            — the four packages: apigee-explorer (frontend), apigee-explorer-backend, apigee-explorer-common (contracts and pure engines), catalog-backend-module-apigee-explorer
+schemas/            — JSON Schemas (draft 2020-12) of spaces.json and the desired state, generated from Zod, with examples
+templates/          — adopter kit: app-config example, CI jobs
+LICENSE             — Apache-2.0
+NOTICE              — attribution notice
+backstage.json      — the Backstage release the workspace is pinned to
+package.json        — yarn workspace root and its scripts
+tsconfig.json       — shared TypeScript configuration
+yarn.lock           — pinned dependency tree
+scripts/            — local-check.sh (the CI replay), genericity guard, generated-file and import-boundary checks
+.github/            — CI and harness workflows, issue and PR templates, labels, repository settings
+.harness/           — vendored Belayline harness (do not edit)
+.claude/            — agents and skills of the harness for Claude Code
+```
+<!-- readme:end sitemap -->
 
 ## Part of the suite
 
