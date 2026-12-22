@@ -1,3 +1,4 @@
+import { checkApigeeBaseUrl } from 'backstage-plugin-apigee-explorer-common';
 import { ApigeeReadOnlyViolation } from './errors';
 import {
   apigeeRequest,
@@ -5,7 +6,6 @@ import {
   ApigeeRequest,
   assertNoKeyValueMapEntries,
   assertSentUrlReachesNoEntries,
-  PREFIX_READINGS,
   assertReadOnly,
   permissionOf,
   responseKindOf,
@@ -300,199 +300,74 @@ describe('assertReadOnly', () => {
     );
   });
 
-  it('refuses a sent URL whose prefix reaches an entries path once a server reads away its empty segments and path parameters (#106)', () => {
+  // The base URL path is a sequence of plain segments (`checkApigeeBaseUrl`, operator decision `base-url.plain-path`), so
+  // there is one reading of the prefix. This guard stays as defence in depth, and on the plain entries path itself.
+  it('refuses a sent URL whose plain prefix reaches an entries path, in every scope, with and without a key (#106)', () => {
     const path = '/v1/organizations/my-org/apis';
     for (const prefix of [
-      '/organizations/x/keyvaluemaps/m//entries',
-      '/organizations/x//keyvaluemaps/m/entries',
-      '/organizations/x/keyvaluemaps/m/entries;x',
-      '/organizations/x/keyvaluemaps;a=b/m/entries',
-      '/organizations/x/keyvaluemaps/m/entries/;',
-      '/organizations/x/keyvaluemaps/m/y/..;/entries',
-      '/organizations/x/keyvaluemaps/m/y/../entries',
-      '/organizations/x/keyvaluemaps/m/./entries',
-      '//organizations/x/keyvaluemaps/m/ENTRIES;v=1//',
+      '/organizations/x/keyvaluemaps/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries/k',
+      '/organizations/x/environments/e/keyvaluemaps/m/ENTRIES',
+      '/organizations/x/apis/a/keyvaluemaps/m/entries',
+      '/gw/Organizations/x/KeyValueMaps/m/Entries/k',
     ]) {
       expect(() =>
         assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
       ).toThrow(ApigeeReadOnlyViolation);
     }
-    // an ordinary prefix with an empty segment or a path parameter is not refused
-    for (const prefix of ['/a//b', '/a;x/b', '//v1', '/gw;v=1']) {
+  });
+
+  it('does not refuse a plain prefix that does not reach an entries path (#106)', () => {
+    const path = '/v1/organizations/my-org/apis';
+    for (const prefix of [
+      '',
+      '/apigee',
+      '/apigee/v1',
+      '/organizations',
+      '/organizations/o',
+      '/organizations/o/keyvaluemaps',
+      '/organizations/o/keyvaluemaps/m',
+      '/organizations/o/environments/e/keyvaluemaps/m',
+      '/organizations/o/entries',
+      '/organizations/o/environments/entries',
+      '/organizations/o/keyvaluemaps/m/entriess',
+      '/organizations/o/keyvaluemaps/m/xentries',
+      '/organizations/o/keyvaluemaps/entries',
+      '/keyvaluemaps/m/entries',
+      '/entries',
+      '/o/keyvaluemaps/m/entries',
+      '/organizations/keyvaluemaps/m/entries',
+      '/v1/organizations/my-org/apis/a/keyvaluemaps',
+      '/v1/organizations/my-org/targetservers/entries',
+    ]) {
       expect(() =>
         assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
       ).not.toThrow();
     }
   });
 
-  it('refuses the prefixes that only a server which strips parameters and keeps empty segments reads as an entries path (#106, round 4)', () => {
-    const path = '/v1/organizations/my-org/apis';
-    for (const prefix of [
-      '/organizations/x/keyvaluemaps/m/junk//..;/..;/entries',
-      '/organizations/x/keyvaluemaps/m/j//..;/..;/ENTRIES/k',
-      '/organizations/x/environments/e/keyvaluemaps/m/j//..;/..;/entries',
-      '/organizations/x/keyvaluemaps/m/a/b///..;/..;/..;/..;/entries',
-      '/organizations/x/apis/a/keyvaluemaps/m/j//..;/..;/entries',
-    ]) {
-      expect(() =>
-        assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
-      ).toThrow(ApigeeReadOnlyViolation);
-    }
-  });
-
-  describe('each reading of a prefix is needed (#106, round 4)', () => {
-    const REACHES = /\/organizations\/[^/]+(?:\/environments\/[^/]+|\/apis\/[^/]+)?\/keyvaluemaps\/[^/]+\/entries(?:\/|$)/i;
-    /** A prefix that only the named reading turns into an entries path: removing that reading lets it through. */
-    const ONLY_READING: Array<[string, string]> = [
-      [
-        'as-written, dots kept, empty segments dropped-first',
-        '/organizations/;a/keyvaluemaps/./entries',
-      ],
-      [
-        'as-written, dots single-dots-removed, empty segments dropped-first',
-        '/organizations/.;/keyvaluemaps/.././entries',
-      ],
-      [
-        'as-written, dots resolved, empty segments dropped-first',
-        '/organizations/;a/keyvaluemaps/m/x//../entries',
-      ],
-      [
-        'as-written, dots resolved, empty segments dropped-last',
-        '/organizations/;a/keyvaluemaps/m/x//../../entries',
-      ],
-      [
-        'parameters-stripped, dots kept, empty segments dropped-first',
-        '/organizations/o/;a/keyvaluemaps/./entries',
-      ],
-      [
-        'parameters-stripped, dots single-dots-removed, empty segments dropped-first',
-        '/organizations/o/keyvaluemaps/.;/../entries',
-      ],
-      [
-        'parameters-stripped, dots resolved, empty segments dropped-first',
-        '/organizations/o/;a/keyvaluemaps/m/x//../entries',
-      ],
-      [
-        'parameters-stripped, dots resolved, empty segments dropped-last',
-        '/organizations/o/;a/keyvaluemaps/m/x//../../entries',
-      ],
-    ];
-
-    it('lists eight readings, and the table below has a prefix for each', () => {
-      expect(PREFIX_READINGS.map(reading => reading.name)).toEqual(
-        ONLY_READING.map(([name]) => name),
-      );
-    });
-
-    it.each(ONLY_READING)(
-      'the reading "%s" is the only one that reads %s as an entries path, and the guard refuses it',
-      (name, prefix) => {
-        const path = '/v1/organizations/my-org/apis';
-        expect(
-          PREFIX_READINGS.filter(reading =>
-            REACHES.test(`${reading.read(prefix)}/`),
-          ).map(reading => reading.name),
-        ).toEqual([name]);
-        expect(() =>
-          assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
-        ).toThrow(ApigeeReadOnlyViolation);
-      },
-    );
-  });
-
-  /**
-   * An independent reference for the property test: the readings of a whole path by a server, written from RFC 3986
-   * §5.2.4 (`remove_dot_segments`, which counts an empty segment as a segment) and from the way servers strip `;`
-   * parameters per segment, and a test of the entries path written without the module's regular expressions.
-   */
-  function removeDotSegments(path: string): string {
-    let input = path;
-    let out = '';
-    const popLast = () => {
-      out = out.replace(/\/?[^/]*$/, '');
-    };
-    while (input.length > 0) {
-      if (input.startsWith('../')) input = input.slice(3);
-      else if (input.startsWith('./')) input = input.slice(2);
-      else if (input.startsWith('/./')) input = input.slice(2);
-      else if (input === '/.') input = '/';
-      else if (input.startsWith('/../')) {
-        input = input.slice(3);
-        popLast();
-      } else if (input === '/..') {
-        input = '/';
-        popLast();
-      } else if (input === '.' || input === '..') input = '';
-      else {
-        const first = /^\/?[^/]*/.exec(input)![0];
-        out += first;
-        input = input.slice(first.length);
-      }
-    }
-    return out;
-  }
-
-  function dropDotSegmentsOnly(path: string): string {
-    return path
-      .split('/')
-      .filter(part => part !== '.')
-      .join('/');
-  }
-
-  function referenceReadings(path: string): string[] {
-    const readings: string[] = [];
-    for (const strip of [false, true]) {
-      const stripped = strip
-        ? path
-            .split('/')
-            .map(part => part.replace(/;.*$/, ''))
-            .join('/')
-        : path;
-      const collapse = (value: string) => value.replace(/\/{2,}/g, '/');
-      for (const dots of [
-        (v: string) => v,
-        dropDotSegmentsOnly,
-        removeDotSegments,
-      ]) {
-        readings.push(
-          dots(stripped), // empty segments kept
-          dots(collapse(stripped)), // dropped before the dots are resolved
-          collapse(dots(stripped)), // dropped after
-        );
-      }
-    }
-    return readings;
-  }
-
+  /** An independent reference for plain paths: consecutive segment names, written without the module's regular expressions. */
   function referenceReachesEntries(path: string): boolean {
-    return referenceReadings(path).some(reading => {
-      const parts = reading.toLowerCase().split('/');
-      for (let i = 0; i + 4 < parts.length; i++) {
-        if (parts[i] !== 'organizations' || !parts[i + 1]) continue;
-        const scopes = [
-          [i + 2, 0],
-          [i + 4, 2],
-        ];
-        for (const [at, skip] of scopes) {
-          if (
-            skip === 2 &&
-            !(
-              (parts[i + 2] === 'environments' || parts[i + 2] === 'apis') &&
-              parts[i + 3] !== ''
-            )
-          )
-            continue;
-          if (
-            parts[at] === 'keyvaluemaps' &&
-            parts[at + 1] !== undefined &&
-            parts[at + 1] !== '' &&
-            parts[at + 2] === 'entries'
-          )
-            return true;
-        }
+    const parts = path.toLowerCase().split('/');
+    for (let i = 0; i + 4 < parts.length; i++) {
+      if (parts[i] !== 'organizations' || !parts[i + 1]) continue;
+      const at = [i + 2];
+      if (
+        (parts[i + 2] === 'environments' || parts[i + 2] === 'apis') &&
+        parts[i + 3]
+      ) {
+        at.push(i + 4);
       }
-      return false;
-    });
+      for (const k of at) {
+        if (
+          parts[k] === 'keyvaluemaps' &&
+          parts[k + 1] &&
+          parts[k + 2] === 'entries'
+        )
+          return true;
+      }
+    }
+    return false;
   }
 
   /** A small deterministic generator (mulberry32), so a failure is reproducible from the seed. */
@@ -506,126 +381,107 @@ describe('assertReadOnly', () => {
     };
   }
 
-  it('refuses a prefix exactly when one of the readings of a server reaches an entries path: random segment sequences against a reference (#106, round 4)', () => {
-    const alphabet = [
+  it('property: every base URL path of plain segments is accepted, and the guard refuses it exactly when it spells an entries path; any path with an ambiguous segment is refused before anything is sent (#106)', () => {
+    const plain = [
       'organizations',
       'o',
+      'environments',
+      'e',
+      'apis',
+      'a',
       'keyvaluemaps',
       'm',
       'entries',
       'junk',
-      '',
-      '..;',
-      '.;',
-      ';a',
-      '..',
-      '.',
+      'Entries',
     ];
-    const path = '/v1/organizations/my-org/apis';
-    const random = seeded(106_004);
-    let refused = 0;
-    let allowed = 0;
+    const ambiguous = ['', '..;', '.;', ';a', ';', '..', '.', '%2e', 'a\\b'];
+    const requestPath = '/v1/organizations/my-org/apis';
+    const random = seeded(106_005);
+    let refusedByGuard = 0;
+    let passedGuard = 0;
+    let refusedByCheck = 0;
     for (let n = 0; n < 40_000; n++) {
-      const pick = () => alphabet[Math.floor(random() * alphabet.length)];
+      const pickFrom = (list: string[]) =>
+        list[Math.floor(random() * list.length)];
+      const length = 1 + Math.floor(random() * 9);
       let parts: string[];
       if (n % 2 === 0) {
-        parts = Array.from({ length: 3 + Math.floor(random() * 10) }, pick);
-      } else {
-        // a path that is close to an entries path, with a few insertions, deletions and replacements
-        parts = ['organizations', 'o', 'keyvaluemaps', 'm', 'entries'];
-        for (let edits = 1 + Math.floor(random() * 5); edits > 0; edits--) {
-          const at = Math.floor(random() * (parts.length + 1));
-          const kind = Math.floor(random() * 3);
-          if (kind === 0) parts.splice(at, 0, pick());
-          else if (kind === 1 && parts.length > 1) parts.splice(at, 1);
-          else parts[Math.min(at, parts.length - 1)] = pick();
+        parts = Array.from({ length }, () => pickFrom(plain));
+        // half of them are the shape of an entries path with a few edits
+        if (n % 4 === 0) {
+          parts = ['organizations', 'o', 'keyvaluemaps', 'm', 'entries'];
+          for (let edits = Math.floor(random() * 3); edits > 0; edits--) {
+            const at = Math.floor(random() * (parts.length + 1));
+            if (random() < 0.5) parts.splice(at, 0, pickFrom(plain));
+            else parts.splice(at, 1);
+          }
         }
-      }
-      const prefix = `/${parts.join('/')}`.replace(/\/+$/, '');
-      const expected = referenceReachesEntries(`${prefix}${path}`);
-      let actual = false;
-      let refusal: unknown;
-      try {
-        assertSentUrlReachesNoEntries(`${prefix}${path}`, path);
-      } catch (error) {
-        actual = true;
-        refusal = error;
-      }
-      if (actual && !(refusal instanceof ApigeeReadOnlyViolation)) {
-        throw refusal;
-      }
-      if (actual !== expected) {
-        throw new Error(
-          `seed 106004, prefix ${JSON.stringify(prefix)}: guard ${actual ? 'refuses' : 'allows'}, reference ${expected ? 'refuses' : 'allows'}`,
+        const accepted = checkApigeeBaseUrl(
+          `https://apigee.example.com/${parts.join('/')}`,
         );
+        if (!accepted.ok) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(
+              parts,
+            )}: refused although every segment is plain`,
+          );
+        }
+        const sent = new URL(`${accepted.value}${requestPath}`).pathname;
+        if (sent !== `/${parts.join('/')}${requestPath}`) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(
+              parts,
+            )}: the sent path differs from the checked one`,
+          );
+        }
+        let refused = false;
+        try {
+          assertSentUrlReachesNoEntries(sent, requestPath);
+        } catch (error) {
+          if (!(error instanceof ApigeeReadOnlyViolation)) throw error;
+          refused = true;
+        }
+        const expected = referenceReachesEntries(`/${parts.join('/')}/`);
+        if (refused !== expected) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(parts)}: guard ${
+              refused ? 'refuses' : 'allows'
+            }, reference ${expected ? 'refuses' : 'allows'}`,
+          );
+        }
+        if (refused) refusedByGuard++;
+        else passedGuard++;
+      } else {
+        parts = Array.from({ length }, () =>
+          random() < 0.5 ? pickFrom(plain) : pickFrom(ambiguous),
+        );
+        if (!parts.some(part => ambiguous.includes(part))) {
+          parts[Math.floor(random() * parts.length)] = pickFrom(ambiguous);
+        }
+        // a lone empty last segment is a trailing slash, which is trimmed: it is not ambiguous
+        if (
+          parts.filter(part => ambiguous.includes(part)).length === 1 &&
+          parts[parts.length - 1] === ''
+        ) {
+          parts.push('x');
+        }
+        const ambiguousBase = checkApigeeBaseUrl(
+          `https://apigee.example.com/${parts.join('/')}`,
+        );
+        if (ambiguousBase.ok) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(
+              parts,
+            )}: accepted although a segment is ambiguous`,
+          );
+        }
+        refusedByCheck++;
       }
-      if (expected) refused++;
-      else allowed++;
     }
-    // the generator reaches both outcomes, so the comparison is not vacuous
-    expect(refused).toBeGreaterThan(1_000);
-    expect(allowed).toBeGreaterThan(1_000);
-  });
-
-  it('does not refuse a prefix that master accepted and that no reading turns into an entries path: 45 plain forms (#106, round 4)', () => {
-    const path = '/v1/organizations/my-org/apis';
-    const forms = [
-      '',
-      '/apigee',
-      '/apigee/v1',
-      '/a//b',
-      '/a;x/b',
-      '//v1',
-      '/gw;v=1',
-      '/a/b;',
-      '/a/b/ ',
-      '/a/../b/./c',
-      '/organizations',
-      '/organizations/o',
-      '/organizations/o/keyvaluemaps',
-      '/organizations/o/keyvaluemaps/m',
-      '/organizations/o/environments/e/keyvaluemaps',
-      '/organizations/o/environments/e/keyvaluemaps/m',
-      '/organizations/o/entries',
-      '/organizations/o/environments/entries',
-      '/organizations/o//keyvaluemaps/m',
-      '/organizations/o/keyvaluemaps;x/m',
-      '/organizations/o/keyvaluemaps/m;entries',
-      '/organizations/o/keyvaluemaps/m/;entries',
-      '/organizations/o/keyvaluemaps/m/entriess',
-      '/organizations/o/keyvaluemaps/m/xentries',
-      '/organizations/o/keyvaluemaps/entries',
-      '/keyvaluemaps/m/entries',
-      '/keyvaluemaps/entries',
-      '/entries',
-      '/entries/organizations',
-      '/o/keyvaluemaps/m/entries',
-      '/organizations/keyvaluemaps/m/entries',
-      '/organizations//keyvaluemaps/m/entries',
-      '/a/organizations',
-      '/a/organizations/o/keyvaluemaps/m',
-      '/x;/organizations/o',
-      '/..',
-      '/../..',
-      '/.',
-      '/./.',
-      '/;',
-      '/;/;',
-      '/..;',
-      '/.;',
-      '/v1/organizations/my-org/apis/a/keyvaluemaps',
-      '/v1/organizations/my-org/targetservers/entries',
-    ];
-    expect(forms).toHaveLength(45);
-    for (const prefix of forms) {
-      expect([prefix, referenceReachesEntries(`${prefix}${path}`)]).toEqual([
-        prefix,
-        false,
-      ]);
-      expect(() =>
-        assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
-      ).not.toThrow();
-    }
+    expect(refusedByGuard).toBeGreaterThan(500);
+    expect(passedGuard).toBeGreaterThan(500);
+    expect(refusedByCheck).toBeGreaterThan(10_000);
   });
 
   it('refuses a path that is not the one of its method', () => {

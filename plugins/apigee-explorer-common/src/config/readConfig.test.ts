@@ -559,10 +559,8 @@ describe('readApigeeExplorerConfig', () => {
     it.each([
       'https://apigee.example.com',
       'https://apigee.example.com/',
-      'https://gateway.example.com/apigee//',
-      // accepted on master: a path with an empty segment or a path parameter stays accepted (#106, 2026-12-16)
-      'https://gateway.example.com/a//b',
-      'https://gateway.example.com/a;x/b',
+      'https://gateway.example.com/apigee/',
+      'https://gateway.example.com/a/b',
       'http://localhost:9999',
       'http://127.0.0.1:8123',
       'http://[::1]:9999',
@@ -572,9 +570,32 @@ describe('readApigeeExplorerConfig', () => {
 
     it('keeps the base URL that was checked, not the raw text (what the client sends is what was checked)', () => {
       expect(
-        read(valid({ apigee: { baseUrl: 'https://apigee.example.com/a/b/ ' } }))
-          .config.apigee.baseUrl,
+        read(
+          valid({ apigee: { baseUrl: 'HTTPS://Apigee.example.com:443/a/b/' } }),
+        ).config.apigee.baseUrl,
       ).toBe('https://apigee.example.com/a/b');
+    });
+
+    // BREAKING CHANGE (operator decision `base-url.plain-path`, 2026-12-17): the path is a sequence of plain segments.
+    it.each([
+      'https://gateway.example.com/a//b',
+      'https://gateway.example.com/a;x/b',
+      'https://gateway.example.com/apigee//',
+      'https://gateway.example.com/a/../b',
+    ])('reports the base URL %j: the path must be plain', baseUrl => {
+      expectIssue(
+        valid({ apigee: { baseUrl } }),
+        `${ROOT}.apigee.baseUrl`,
+        'path',
+      );
+    });
+
+    it('reports a space in the base URL', () => {
+      expectIssue(
+        valid({ apigee: { baseUrl: 'https://apigee.example.com/a/b/ ' } }),
+        `${ROOT}.apigee.baseUrl`,
+        'space',
+      );
     });
 
     it('rejects an invalid API base URL', () => {

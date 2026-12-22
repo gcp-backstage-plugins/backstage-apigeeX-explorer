@@ -429,15 +429,15 @@ request when the answer omits them.
   host. The base URL must be `https`, or `http` for a loopback host (a local stub): the client refuses any other
   when it is built, before a token is asked for, so the token never travels in clear text to a named host. One check
   of `-common` (`checkApigeeBaseUrl`), called by the client and by the configuration reader, also refuses a query, a
-  fragment, credentials and a percent-encoded path. A path with an empty segment (`//`) or a path parameter (`;`) stays
-  accepted (no breaking change of the configuration contract, operator decision 2026-12-16): it is sent as written (the
-  URL parser and `fetch` keep both), and the guard on the URL that is sent refuses it when the prefix reaches an entries
-  path in any of eight readings of it: as written, or with the `;` parameters stripped from each segment, each with the
-  empty segments dropped and the dot segments kept, with only the `.` segments removed, or with the dot segments
-  resolved as RFC 3986 §5.2.4 does (an empty segment counts as a segment there, so `..` removes it), the empty segments
-  being dropped before or after that resolution. A reading in which the empty segments are never dropped is covered by
-  its dropped twin (a match is a run of non-empty segments). Any other way of reading a path is not covered:
-  the guard lists the readings above, it does not prove anything about every server. The token
+  fragment, credentials and a percent-encoded path. The path of the base URL must be a sequence of plain
+  segments (BREAKING CHANGE of the configuration contract, operator decision `base-url.plain-path`, 2026-12-17: use a
+  plain path): an empty segment (`//`, one trailing slash is trimmed), a `.` or `..` segment, a `;`, a `%`, a backslash,
+  a space and a control character are refused when the client is built and when the configuration is read, so that no
+  server, gateway or chain of them can read the prefix in a way that differs from another (the earlier attempts listed
+  the readings of an ambiguous path one by one, and each round found one more). The value is the origin plus the path as
+  written, which the URL parser leaves untouched: the URL that is sent is the one that was checked. The guard on the URL
+  that is sent stays as defence in depth and refuses a plain prefix that spells an entries path (`.../keyvaluemaps/m/entries`,
+  in any case). The token
   is looked up before a slot of the limiter is taken (a slot reserved before a slow lookup would not be the moment of
   the send), then read again once the slot is granted, so that a token which expired during the wait is not the one
   that is sent (the library caches and refreshes it: an unexpired token costs nothing); both waits end when the caller's

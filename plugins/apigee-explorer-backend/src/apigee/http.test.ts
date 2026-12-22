@@ -577,13 +577,10 @@ describe('ApigeeHttp', () => {
 
     it.each([
       'https://apigee.example.com',
-      'https://apigee.example.com//',
-      // accepted on master, so still accepted (operator decision 2026-12-16: no breaking change of the contract)
-      'https://apigee.example.com//v1',
-      'https://gateway.example.com/a//b',
-      'https://gateway.example.com/a;x/b',
-      'https://gateway.example.com/a/b;',
-      'https://gateway.example.com/a/b/ ',
+      'https://apigee.example.com/',
+      'https://gateway.example.com/a/b',
+      'https://gateway.example.com/a/b/',
+      'https://GATEWAY.example.com:8443/apigee/v2',
       'http://127.0.0.1:8123',
       'http://localhost:9999',
       'http://[::1]:9999',
@@ -591,6 +588,25 @@ describe('ApigeeHttp', () => {
       expect(() =>
         makeHttp(scripted(json(200, {})).transport, { baseUrl }),
       ).not.toThrow();
+    });
+
+    // BREAKING CHANGE (operator decision `base-url.plain-path`, 2026-12-17): only plain segments, so every server
+    // reads the prefix the same way. A base URL master accepted with one of these forms is refused when the client is
+    // created, with nothing sent.
+    it.each([
+      'https://apigee.example.com//v1',
+      'https://apigee.example.com//',
+      'https://gateway.example.com/a//b',
+      'https://gateway.example.com/a;x/b',
+      'https://gateway.example.com/a/b;',
+      'https://gateway.example.com/a/b/ ',
+      'https://gateway.example.com/a/./b',
+      'https://gateway.example.com/a/../b',
+      'https://gateway.example.com/a\\b',
+    ])('master accepted it, a plain path is now required: %j', baseUrl => {
+      const { transport, calls } = scripted(json(200, {}));
+      expect(() => makeHttp(transport, { baseUrl })).toThrow(/base URL/);
+      expect(calls).toHaveLength(0);
     });
 
     it('is refused when its path leads to the entries of a key value map: the guard looks at the URL that is sent', async () => {
@@ -604,35 +620,48 @@ describe('ApigeeHttp', () => {
       expect(calls).toHaveLength(0);
     });
 
+    // Every probe of the review rounds 1 to 4 (details stay in the review files): refused when the client is created.
     it.each([
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m//entries',
-      'https://apigee.example.com/organizations/x//keyvaluemaps/m/entries',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries;x',
-      'https://apigee.example.com/organizations/x/keyvaluemaps;a=b/m/entries',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries//',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries/;',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/y/..;/entries',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/entries\u0000',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/junk//..;/..;/entries',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/j//..;/..;/ENTRIES/k',
-      'https://apigee.example.com/organizations/x/environments/e/keyvaluemaps/m/j//..;/..;/entries',
-      'https://apigee.example.com/organizations/x/keyvaluemaps/m/a/b///..;/..;/..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m//entries',
+      '/organizations/x//keyvaluemaps/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries;x',
+      '/organizations/x/keyvaluemaps;a=b/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries//',
+      '/organizations/x/keyvaluemaps/m/entries/;',
+      '/organizations/x/keyvaluemaps/m/y/..;/entries',
+      '/organizations/x/keyvaluemaps/m/y/../entries',
+      '/organizations/x/keyvaluemaps/m/entries\u0000',
+      '/organizations/x/keyvaluemaps/m/entries ',
+      '/organizations/x/keyvaluemaps/m/junk//..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/j//..;/..;/ENTRIES/k',
+      '/organizations/x/environments/e/keyvaluemaps/m/j//..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/a/b///..;/..;/..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/junk//;/..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/junk//;a/..;/..;/entries',
+      '/organizations/x/environments/e/keyvaluemaps/m/junk//;/..;/..;/entries',
+      '/organizations/x/.;x/..;/keyvaluemaps/m/entries',
+      '/organizations/x/keyvaluemaps/m/junk/.;/..;/..;/entries',
+      '/organizations/;x/keyvaluemaps/m/entries',
     ])(
-      'accepted on master, and still harmless: %j reaches no entries path, nothing is sent',
-      async baseUrl => {
+      'refuses the probe %j when the client is created: nothing is asked of the token provider, nothing is sent',
+      baseUrl => {
         const { transport, calls } = scripted(json(200, {}));
-        const { http } = makeHttp(transport, { baseUrl });
-        const error: any = await http.getJson(apis).catch((e): any => e);
-        expect(error).toBeInstanceOf(ApigeeReadOnlyViolation);
+        const tokenProvider = jest.fn(async () => TOKEN);
+        expect(() =>
+          makeHttp(transport, {
+            baseUrl: `${'https://apigee.example.com'}${baseUrl}`,
+            tokenProvider,
+          }),
+        ).toThrow(/base URL/);
         expect(calls).toHaveLength(0);
+        expect(tokenProvider).not.toHaveBeenCalled();
       },
     );
 
     it.each([
-      ['https://gateway.example.com/a//b', '/a//b'],
-      ['https://gateway.example.com/a;x/b/', '/a;x/b'],
-      ['https://gateway.example.com//v1', '//v1'],
-      ['https://gateway.example.com/a/b/ ', '/a/b'],
+      ['https://gateway.example.com/a/b', '/a/b'],
+      ['https://gateway.example.com/a/b/', '/a/b'],
+      ['https://GATEWAY.example.com:443/apigee/v2/', '/apigee/v2'],
     ])(
       'sends %s as written, and the URL it sends is the one it checked',
       async (baseUrl, sentPrefix) => {

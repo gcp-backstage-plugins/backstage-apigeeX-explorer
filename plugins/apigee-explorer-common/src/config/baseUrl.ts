@@ -11,6 +11,12 @@ export function isLoopbackHostname(hostname: string): boolean {
   );
 }
 
+/** A space, a C0 or C1 control character or DEL: what the URL parser drops or rewrites. */
+function isSpaceOrControl(char: string): boolean {
+  const code = char.charCodeAt(0);
+  return code <= 0x20 || (code >= 0x7f && code <= 0x9f);
+}
+
 /** The outcome of {@link checkApigeeBaseUrl}: the base URL to use, or what is wrong with it (never its value). */
 export type ApigeeBaseUrlCheck =
   | { ok: true; value: string }
@@ -20,14 +26,17 @@ export type ApigeeBaseUrlCheck =
  * The one check of the Apigee base URL, called by the configuration reader (`readApigeeExplorerConfig`) and by the
  * client, so that they cannot disagree. The bearer token must not travel in clear text to a host the configuration
  * names: only `https` is accepted, and `http` only for a loopback host (a local stub). What would change what is sent
- * or leak a secret into it is refused too: a query, a fragment, credentials and a percent-encoded path. Everything
- * else that was accepted before stays accepted (no breaking change of the configuration contract, operator decision
- * 2026-12-16), among it a path with an empty segment (`//`) or a path parameter (`;`): the parser and the HTTP client
- * keep them as written, so they are sent as written, and the guard on the URL that is sent reads them in the eight ways
- * listed in `PREFIX_READINGS` and refuses a path that any of them turns into an entries path
- * (`assertSentUrlReachesNoEntries`). Trailing slashes are not part of the path (they are dropped
- * from `value`). `value` is rebuilt from the parsed URL (origin and path), so the URL that is sent is the one that was
- * checked. The problem never carries the value: it may hold a secret.
+ * or leak a secret into it is refused too: a query, a fragment, credentials.
+ *
+ * The path is a sequence of plain segments (operator decision `base-url.plain-path`, 2026-12-17, a BREAKING CHANGE of
+ * the configuration contract: use a plain path). A server, a gateway or a chain of both may read an empty segment
+ * (`//`), a dot segment (`.`, `..`), a path parameter (`;`) or a percent-encoded character in many ways that differ
+ * from one another, so none of them is accepted; neither is a backslash, a space or a control character, which the URL
+ * parser would drop or turn into something else. With plain segments only, every reading of the prefix is the same one.
+ * One trailing slash is not part of the path (it is dropped from `value`). Scheme, host and port are not restricted
+ * beyond the rules above (an upper-case scheme or host is read as it always was). `value` is the origin plus the path
+ * as written, and the parser leaves that path untouched, so the URL that is sent is the one that was checked.
+ * The problem never carries the value: it may hold a secret.
  */
 export function checkApigeeBaseUrl(baseUrl: string): ApigeeBaseUrlCheck {
   let url: URL;
@@ -43,10 +52,6 @@ export function checkApigeeBaseUrl(baseUrl: string): ApigeeBaseUrlCheck {
       problem: 'must not carry a query, a fragment or credentials',
     };
   }
-  // A percent-encoded path could spell `entries` (`%65ntries`, `m%2Fentries`) past the guard of the URL that is sent.
-  if (url.pathname.includes('%')) {
-    return { ok: false, problem: 'path must not be percent-encoded' };
-  }
   const loopback = isLoopbackHostname(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
     return {
@@ -55,11 +60,41 @@ export function checkApigeeBaseUrl(baseUrl: string): ApigeeBaseUrlCheck {
         'must use https (http is accepted for a loopback host only): the OAuth token is sent to it',
     };
   }
-  // The value is built from the parsed URL, never from the raw text: the parser drops what surrounds a lone base (a
-  // trailing space or control character, a dot segment, the default port), so the text that is sent is exactly the one
-  // that was checked. `//` and `;` stay as the parser keeps them, which is how they are sent.
-  return {
-    ok: true,
-    value: `${url.origin}${url.pathname.replace(/\/+$/, '')}`,
-  };
+  // The parser drops, resolves or rewrites what it finds in a path (tabs and newlines, leading and trailing controls
+  // and spaces, dot segments, backslashes): nothing of the kind may be there, whatever the part of the text.
+  if ([...baseUrl].some(isSpaceOrControl)) {
+    return {
+      ok: false,
+      problem: 'must not contain a space or a control character',
+    };
+  }
+  // The path as written: after the scheme and the slashes (or backslashes) that introduce the host, up to the next one.
+  const afterScheme = baseUrl.replace(/^[A-Za-z][A-Za-z0-9+.-]*:[/\\]*/, '');
+  const slash = afterScheme.search(/[/\\]/);
+  const written = slash === -1 ? '' : afterScheme.slice(slash);
+  if (written.includes('\\')) {
+    return { ok: false, problem: 'path must not contain a backslash' };
+  }
+  if (written.includes('%')) {
+    return { ok: false, problem: 'path must not be percent-encoded' };
+  }
+  const path = written.endsWith('/') ? written.slice(0, -1) : written;
+  const segments = path === '' ? [] : path.slice(1).split('/');
+  if (segments.some(segment => segment === '')) {
+    return {
+      ok: false,
+      problem: 'path must not contain an empty segment (//)',
+    };
+  }
+  if (segments.some(segment => segment === '.' || segment === '..')) {
+    return { ok: false, problem: 'path must not contain a . or .. segment' };
+  }
+  if (path.includes(';')) {
+    return { ok: false, problem: 'path must not contain a ; (path parameter)' };
+  }
+  // The parser must leave the path as it is (a character it would encode, such as `"` or a non-ASCII one, is not plain).
+  if (url.pathname.replace(/\/$/, '') !== path) {
+    return { ok: false, problem: 'path must be made of plain segments' };
+  }
+  return { ok: true, value: `${url.origin}${path}` };
 }

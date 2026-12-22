@@ -168,77 +168,12 @@ const ENTRIES_SCOPE =
  */
 const ENTRIES_REQUEST_PATH = new RegExp(`^/v1/${ENTRIES_SCOPE}`, 'i');
 
-/** The prefix a base URL puts before `/v1/...`: any `/organizations/...` inside it that reaches an entries path. */
-const ENTRIES_ANYWHERE = new RegExp(`/${ENTRIES_SCOPE}`, 'i');
-
-/** What a reading does with the empty segments (`//`) of the prefix, relative to its dot segments being resolved. */
-type EmptySegments = 'dropped-first' | 'dropped-last';
-
-/** What a reading does with the dot segments: keeps them, removes the `.` ones only, or resolves them (RFC 3986 §5.2.4). */
-type DotSegments = 'kept' | 'single-dots-removed' | 'resolved';
-
-/** One way a server or a gateway might read the prefix a base URL puts before the request path. */
-export interface PrefixReading {
-  readonly name: string;
-  /** The path as that reader sees it, always with a leading `/`. */
-  read(prefix: string): string;
-}
-
 /**
- * The readings of a prefix: every combination of {`;` parameters stripped per segment: yes / no} × {empty segments
- * dropped before the dot segments are resolved / after / never} × {dot segments kept / only `.` removed / resolved as
- * RFC 3986 §5.2.4 does, which counts an empty segment as a segment, so that `..` removes it}, so that the order of the
- * normalisation steps cannot reopen a path to the entries (#106). The sent prefix is the one the operator wrote; the
- * guard refuses it if any reading reaches an entries path, so a base URL that master accepted stays accepted unless it
- * spells one.
- *
- * Eight readings are listed, not eighteen: "empty segments never dropped" is dropped from the list because a match is a
- * run of non-empty segments, so dropping empty segments (after the dots are resolved, or at once when there is nothing
- * to resolve) only removes segments that cannot be part of a match: every path the "never" reading refuses is also
- * refused by its "dropped" twin. For the dots that are not resolved, "before" and "after" are the same reading. Each of
- * the eight is needed: `requests.test.ts` holds, for each, a prefix that only that reading refuses. The reference of
- * the property test of that file lists all eighteen.
+ * The prefix a base URL puts before `/v1/...`: any `/organizations/...` inside it that reaches an entries path. The
+ * prefix is a sequence of plain segments (`checkApigeeBaseUrl` refuses `//`, `.`, `..`, `;`, `%`, a backslash, a space
+ * and a control character), so there is one reading of it: the text itself.
  */
-export const PREFIX_READINGS: readonly PrefixReading[] = (() => {
-  const readings: PrefixReading[] = [];
-  const add = (
-    stripParameters: boolean,
-    dots: DotSegments,
-    empty: EmptySegments,
-  ) => {
-    readings.push({
-      name: `${stripParameters ? 'parameters-stripped' : 'as-written'}, dots ${dots}, empty segments ${empty}`,
-      read(prefix: string): string {
-        let segments = prefix.split('/').slice(1);
-        if (stripParameters) {
-          segments = segments.map(part => part.replace(/;.*$/, ''));
-        }
-        const dropEmpty = (list: string[]) =>
-          list.filter(part => part !== '');
-        if (empty === 'dropped-first') segments = dropEmpty(segments);
-        if (dots === 'single-dots-removed') {
-          segments = segments.filter(part => part !== '.');
-        } else if (dots === 'resolved') {
-          const resolved: string[] = [];
-          for (const part of segments) {
-            if (part === '..') resolved.pop();
-            else if (part !== '.') resolved.push(part);
-          }
-          segments = resolved;
-        }
-        if (empty === 'dropped-last') segments = dropEmpty(segments);
-        return `/${segments.join('/')}`;
-      },
-    });
-  };
-  for (const stripParameters of [false, true]) {
-    add(stripParameters, 'kept', 'dropped-first');
-    add(stripParameters, 'single-dots-removed', 'dropped-first');
-    add(stripParameters, 'resolved', 'dropped-first');
-    add(stripParameters, 'resolved', 'dropped-last');
-  }
-  return readings;
-})();
+const ENTRIES_ANYWHERE = new RegExp(`/${ENTRIES_SCOPE}`, 'i');
 
 /** Refuses the path of a request that reaches a key value map entry. */
 export function assertNoKeyValueMapEntries(
@@ -256,8 +191,9 @@ export function assertNoKeyValueMapEntries(
  * Refuses a URL that is sent when the path the base URL adds in front of the request path reaches a key value map
  * entry, or when the URL does not end with the request path (it was changed on the way). The request path is
  * guarded on its own, anchored ({@link assertNoKeyValueMapEntries}); the prefix is the operator's, so it is looked at
- * wherever an entries path could start in it, as written and as {@link PREFIX_READINGS} read it. A `%` in the base URL
- * path is refused when the client is created, so no encoded form of `entries` reaches this test.
+ * wherever an entries path could start in it. It is a defence in depth: the base URL check refuses every path that is not a
+ * sequence of plain segments when the client is created, so what is left to refuse here is a plain path that spells an
+ * entries path (`.../keyvaluemaps/m/entries`, in any case).
  */
 export function assertSentUrlReachesNoEntries(
   pathname: string,
@@ -271,11 +207,7 @@ export function assertSentUrlReachesNoEntries(
   }
   const prefix = pathname.slice(0, pathname.length - requestPath.length);
   assertNoKeyValueMapEntries(requestPath, method);
-  if (
-    PREFIX_READINGS.some(reading =>
-      ENTRIES_ANYWHERE.test(`${reading.read(prefix)}/`),
-    )
-  ) {
+  if (ENTRIES_ANYWHERE.test(`${prefix}/`)) {
     throw new ApigeeReadOnlyViolation(
       `${method}: key value map entries are never read (the plugin shows names only)`,
     );
