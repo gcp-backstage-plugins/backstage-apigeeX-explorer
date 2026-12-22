@@ -92,7 +92,11 @@ export interface ObservedSnapshot {
   organization: string;
   collectedAt: string;
   coverage: SnapshotCoverage;
-  /** Proxies named by a deployment but absent from `apis.list`; non-empty iff `coverage` is `partial`. */
+  /**
+   * Proxies named by a deployment but absent from `apis.list`. Non-empty implies `coverage: partial`; the converse
+   * does not hold: a truncated proxy or shared flow deployment listing makes the snapshot `partial` with this list empty
+   * (ADR 0003 section 9).
+   */
   unlisted: string[];
   proxies: ProxyInfo[];
   sharedFlows: SharedFlowInfo[];

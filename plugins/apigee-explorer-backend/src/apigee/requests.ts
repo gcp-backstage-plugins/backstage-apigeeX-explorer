@@ -168,7 +168,11 @@ const ENTRIES_SCOPE =
  */
 const ENTRIES_REQUEST_PATH = new RegExp(`^/v1/${ENTRIES_SCOPE}`, 'i');
 
-/** The prefix a base URL puts before `/v1/...`: any `/organizations/...` inside it that reaches an entries path. */
+/**
+ * The prefix a base URL puts before `/v1/...`: any `/organizations/...` inside it that reaches an entries path. The
+ * prefix is a sequence of plain segments (`checkApigeeBaseUrl` refuses `//`, `.`, `..`, `;`, `%`, a backslash, a space
+ * and a control character), so there is one reading of it: the text itself.
+ */
 const ENTRIES_ANYWHERE = new RegExp(`/${ENTRIES_SCOPE}`, 'i');
 
 /** Refuses the path of a request that reaches a key value map entry. */
@@ -187,8 +191,9 @@ export function assertNoKeyValueMapEntries(
  * Refuses a URL that is sent when the path the base URL adds in front of the request path reaches a key value map
  * entry, or when the URL does not end with the request path (it was changed on the way). The request path is
  * guarded on its own, anchored ({@link assertNoKeyValueMapEntries}); the prefix is the operator's, so it is looked at
- * wherever an entries path could start in it. A `%` in the base URL path is refused when the client is created, so
- * no encoded form of `entries` reaches this test.
+ * wherever an entries path could start in it. It is a defence in depth: the base URL check refuses every path that is not a
+ * sequence of plain segments when the client is created, so what is left to refuse here is a plain path that spells an
+ * entries path (`.../keyvaluemaps/m/entries`, in any case).
  */
 export function assertSentUrlReachesNoEntries(
   pathname: string,

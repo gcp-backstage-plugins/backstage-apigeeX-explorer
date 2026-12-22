@@ -1,4 +1,4 @@
-import { isLoopbackHostname } from 'backstage-plugin-apigee-explorer-common';
+import { checkApigeeBaseUrl } from 'backstage-plugin-apigee-explorer-common';
 import { raceAbort } from './abort';
 import type { AccessTokenProvider } from './auth';
 import {
@@ -77,34 +77,15 @@ function redact(message: string, token: string): string {
 }
 
 /**
- * The base URL without its trailing slashes. The bearer token must not travel in clear text to a host the
- * configuration names: only `https` is accepted, and `http` only for a loopback host (a local stub). A query, a
- * fragment or credentials in the URL are refused too: they would change what is sent or leak a secret into it.
+ * The base URL without its trailing slash, after the check shared with the configuration reader (`checkApigeeBaseUrl`
+ * of `-common`): https (http for a loopback host only), no query, fragment or credentials, and a path of plain
+ * segments only (no `//`, `.`, `..`, `;`, `%`, backslash, space or control character). The value is the checked URL,
+ * and it is the one that is sent; the guard on the URL that is sent then refuses a plain path that spells an entries path.
  */
 function checkedBaseUrl(baseUrl: string): string {
-  let url: URL;
-  try {
-    url = new URL(baseUrl);
-  } catch {
-    throw new Error('The Apigee base URL is not a valid URL');
-  }
-  // `URL` reports an empty query or fragment (`...#`, `...?`) as empty, so the text is looked at too.
-  if (/[?#]/.test(baseUrl) || url.username || url.password) {
-    throw new Error(
-      'The Apigee base URL must not carry a query, a fragment or credentials',
-    );
-  }
-  // A percent-encoded path could spell `entries` (`%65ntries`, `m%2Fentries`) past the guard of the URL that is sent.
-  if (url.pathname.includes('%')) {
-    throw new Error('The Apigee base URL path must not be percent-encoded');
-  }
-  const loopback = isLoopbackHostname(url.hostname);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
-    throw new Error(
-      'The Apigee base URL must use https (http is accepted for a loopback host only): the OAuth token is sent to it',
-    );
-  }
-  return baseUrl.replace(/\/+$/, '');
+  const checked = checkApigeeBaseUrl(baseUrl);
+  if (!checked.ok) throw new Error(`The Apigee base URL ${checked.problem}`);
+  return checked.value;
 }
 
 /**
@@ -137,16 +118,26 @@ export class ApigeeHttp {
 
     for (let attempt = 1; attempt <= options.maxAttempts; attempt++) {
       context.signal?.throwIfAborted();
-      // A credentials error is raised here, before a slot is taken or anything is sent, and is never retried. The
-      // wait ends when this read's own signal aborts (the lookup itself may be shared and goes on). The slot is
-      // taken after this first lookup: a slot reserved before a slow lookup would not be the moment of the send.
+      // A credentials error of this first read is raised before a slot is taken or anything is sent, and is never
+      // retried (one of the second read, below, gives the slot back). The wait ends when this read's own signal
+      // aborts (the lookup itself may be shared and goes on). The slot is taken after this first lookup: a slot
+      // reserved before a slow lookup would not be the moment of the send.
       await raceAbort(options.tokenProvider(), context.signal);
-      await options.limiter.acquire(context.signal);
-      context.signal?.throwIfAborted();
-      // The wait for the slot can outlive the token: the one that is sent is read again now. The provider caches and
-      // refreshes it (an unexpired token costs nothing), so an expiry during the wait is not a 401 of the run.
-      const token = await raceAbort(options.tokenProvider(), context.signal);
-      context.signal?.throwIfAborted();
+      const slot = await options.limiter.acquire(context.signal);
+      let token: string;
+      try {
+        context.signal?.throwIfAborted();
+        // The wait for the slot can outlive the token: the one that is sent is read again now. The provider caches and
+        // refreshes it (an unexpired token costs nothing), so an expiry during the wait is not a 401 of the run.
+        token = await raceAbort(options.tokenProvider(), context.signal);
+        // `raceAbort` does not look again once the token is in: an abort between its answer and here ends the read.
+        context.signal?.throwIfAborted();
+      } catch (error) {
+        // A credentials error (or an abort) here comes after the slot was granted but before anything was sent: the
+        // slot goes back, so that a request that never started does not spend quota.
+        options.limiter.release(slot);
+        throw error;
+      }
       context.onAttempt?.();
 
       const outcome = await this.attempt(url, token, context.signal);

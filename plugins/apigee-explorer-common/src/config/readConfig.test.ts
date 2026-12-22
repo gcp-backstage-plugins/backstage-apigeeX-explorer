@@ -544,12 +544,58 @@ describe('readApigeeExplorerConfig', () => {
     });
 
     it.each([
+      ['https://apigee.example.com?x=1', 'query'],
+      ['https://apigee.example.com#f', 'fragment'],
+      ['https://user:pw@apigee.example.com', 'credentials'],
+      ['https://apigee.example.com/a%2Fb', 'percent-encoded'],
+    ])('rejects a base URL the client refuses: %s (#106)', (baseUrl, why) => {
+      expectIssue(
+        valid({ apigee: { baseUrl } }),
+        `${ROOT}.apigee.baseUrl`,
+        why,
+      );
+    });
+
+    it.each([
       'https://apigee.example.com',
+      'https://apigee.example.com/',
+      'https://gateway.example.com/apigee/',
+      'https://gateway.example.com/a/b',
       'http://localhost:9999',
       'http://127.0.0.1:8123',
       'http://[::1]:9999',
     ])('accepts the base URL %s (#93)', baseUrl => {
       expect(issuesOf(valid({ apigee: { baseUrl } }))).toEqual([]);
+    });
+
+    it('keeps the base URL that was checked, not the raw text (what the client sends is what was checked)', () => {
+      expect(
+        read(
+          valid({ apigee: { baseUrl: 'HTTPS://Apigee.example.com:443/a/b/' } }),
+        ).config.apigee.baseUrl,
+      ).toBe('https://apigee.example.com/a/b');
+    });
+
+    // BREAKING CHANGE (operator decision `base-url.plain-path`, 2026-12-17): the path is a sequence of plain segments.
+    it.each([
+      'https://gateway.example.com/a//b',
+      'https://gateway.example.com/a;x/b',
+      'https://gateway.example.com/apigee//',
+      'https://gateway.example.com/a/../b',
+    ])('reports the base URL %j: the path must be plain', baseUrl => {
+      expectIssue(
+        valid({ apigee: { baseUrl } }),
+        `${ROOT}.apigee.baseUrl`,
+        'path',
+      );
+    });
+
+    it('reports a space in the base URL', () => {
+      expectIssue(
+        valid({ apigee: { baseUrl: 'https://apigee.example.com/a/b/ ' } }),
+        `${ROOT}.apigee.baseUrl`,
+        'space',
+      );
     });
 
     it('rejects an invalid API base URL', () => {

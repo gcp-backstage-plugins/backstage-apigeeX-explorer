@@ -350,7 +350,9 @@ describe('ApigeeHttp', () => {
         limiter: {
           acquire: async () => {
             events.push('slot');
+            return 0;
           },
+          release: () => undefined,
         } as unknown as RateLimiter,
       });
       await http.getJson(apis);
@@ -373,6 +375,7 @@ describe('ApigeeHttp', () => {
           acquire: async () => {
             current = 'fresh-token';
           },
+          release: () => undefined,
         } as unknown as RateLimiter,
       });
       await expect(http.getJson(apis)).resolves.toEqual({ apis: [] });
@@ -389,6 +392,81 @@ describe('ApigeeHttp', () => {
         tokenProvider: async () => {
           if (++reads === 2) controller.abort(new Error('caller left'));
           return TOKEN;
+        },
+      });
+      const error: any = await http
+        .getJson(apis, { signal: controller.signal, onAttempt: attempts })
+        .catch((e): any => e);
+      expect(error.message).toBe('caller left');
+      expect(calls).toHaveLength(0);
+      expect(attempts).not.toHaveBeenCalled();
+    });
+
+    it('hands the slot back when the credentials fail on the read after it: nothing was sent, no quota is spent (#106)', async () => {
+      const clock = instantClock();
+      const { transport, calls } = scripted(json(200, { apis: [] }));
+      let reads = 0;
+      const { http } = makeHttp(transport, {
+        clock,
+        // one request a minute: a slot kept would make the next call wait
+        limiter: new RateLimiter(1, clock),
+        tokenProvider: async () => {
+          if (++reads === 2) throw new ApigeeCredentialsError();
+          return TOKEN;
+        },
+      });
+      await expect(http.getJson(apis)).rejects.toBeInstanceOf(
+        ApigeeCredentialsError,
+      );
+      expect(calls).toHaveLength(0);
+      await expect(http.getJson(apis)).resolves.toEqual({ apis: [] });
+      expect(clock.sleeps).toEqual([]);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('hands the slot back when the signal aborts after the slot was granted: nothing was sent (#106)', async () => {
+      const clock = instantClock();
+      const controller = new AbortController();
+      const { transport, calls } = scripted(json(200, { apis: [] }));
+      let reads = 0;
+      const { http } = makeHttp(transport, {
+        clock,
+        limiter: new RateLimiter(1, clock),
+        tokenProvider: async () => {
+          if (++reads === 2) controller.abort(new Error('caller left'));
+          return TOKEN;
+        },
+      });
+      await expect(
+        http.getJson(apis, { signal: controller.signal }),
+      ).rejects.toThrow('caller left');
+      await expect(http.getJson(apis)).resolves.toEqual({ apis: [] });
+      expect(clock.sleeps).toEqual([]);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('does not send when the signal aborts between the end of the second token read and the send (#106)', async () => {
+      const { transport, calls } = scripted(json(200, {}));
+      const controller = new AbortController();
+      const attempts = jest.fn();
+      let reads = 0;
+      const { http } = makeHttp(transport, {
+        tokenProvider: () => {
+          if (++reads !== 2) return Promise.resolve(TOKEN);
+          // The abort is queued right behind the answer to the race of the second read: the race has then settled,
+          // and nothing but the check after it can see the abort.
+          const late = {
+            then: (
+              resolve: (t: string) => void,
+              reject: (e: unknown) => void,
+            ) => {
+              Promise.resolve(TOKEN).then(resolve, reject);
+              Promise.resolve().then(() =>
+                controller.abort(new Error('caller left')),
+              );
+            },
+          };
+          return late as unknown as Promise<string>;
         },
       });
       const error: any = await http
@@ -443,6 +521,7 @@ describe('ApigeeHttp', () => {
           acquire: async () => {
             controller.abort(new Error('aborted during the wait'));
           },
+          release: () => undefined,
         } as unknown as RateLimiter,
       });
       const error: any = await http
@@ -498,6 +577,10 @@ describe('ApigeeHttp', () => {
 
     it.each([
       'https://apigee.example.com',
+      'https://apigee.example.com/',
+      'https://gateway.example.com/a/b',
+      'https://gateway.example.com/a/b/',
+      'https://GATEWAY.example.com:8443/apigee/v2',
       'http://127.0.0.1:8123',
       'http://localhost:9999',
       'http://[::1]:9999',
@@ -505,6 +588,25 @@ describe('ApigeeHttp', () => {
       expect(() =>
         makeHttp(scripted(json(200, {})).transport, { baseUrl }),
       ).not.toThrow();
+    });
+
+    // BREAKING CHANGE (operator decision `base-url.plain-path`, 2026-12-17): only plain segments, so every server
+    // reads the prefix the same way. A base URL master accepted with one of these forms is refused when the client is
+    // created, with nothing sent.
+    it.each([
+      'https://apigee.example.com//v1',
+      'https://apigee.example.com//',
+      'https://gateway.example.com/a//b',
+      'https://gateway.example.com/a;x/b',
+      'https://gateway.example.com/a/b;',
+      'https://gateway.example.com/a/b/ ',
+      'https://gateway.example.com/a/./b',
+      'https://gateway.example.com/a/../b',
+      'https://gateway.example.com/a\\b',
+    ])('master accepted it, a plain path is now required: %j', baseUrl => {
+      const { transport, calls } = scripted(json(200, {}));
+      expect(() => makeHttp(transport, { baseUrl })).toThrow(/base URL/);
+      expect(calls).toHaveLength(0);
     });
 
     it('is refused when its path leads to the entries of a key value map: the guard looks at the URL that is sent', async () => {
@@ -517,6 +619,61 @@ describe('ApigeeHttp', () => {
       expect(error).toBeInstanceOf(ApigeeReadOnlyViolation);
       expect(calls).toHaveLength(0);
     });
+
+    // Every probe of the review rounds 1 to 4 (details stay in the review files): refused when the client is created.
+    it.each([
+      '/organizations/x/keyvaluemaps/m//entries',
+      '/organizations/x//keyvaluemaps/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries;x',
+      '/organizations/x/keyvaluemaps;a=b/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries//',
+      '/organizations/x/keyvaluemaps/m/entries/;',
+      '/organizations/x/keyvaluemaps/m/y/..;/entries',
+      '/organizations/x/keyvaluemaps/m/y/../entries',
+      '/organizations/x/keyvaluemaps/m/entries\u0000',
+      '/organizations/x/keyvaluemaps/m/entries ',
+      '/organizations/x/keyvaluemaps/m/junk//..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/j//..;/..;/ENTRIES/k',
+      '/organizations/x/environments/e/keyvaluemaps/m/j//..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/a/b///..;/..;/..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/junk//;/..;/..;/entries',
+      '/organizations/x/keyvaluemaps/m/junk//;a/..;/..;/entries',
+      '/organizations/x/environments/e/keyvaluemaps/m/junk//;/..;/..;/entries',
+      '/organizations/x/.;x/..;/keyvaluemaps/m/entries',
+      '/organizations/x/keyvaluemaps/m/junk/.;/..;/..;/entries',
+      '/organizations/;x/keyvaluemaps/m/entries',
+    ])(
+      'refuses the probe %j when the client is created: nothing is asked of the token provider, nothing is sent',
+      baseUrl => {
+        const { transport, calls } = scripted(json(200, {}));
+        const tokenProvider = jest.fn(async () => TOKEN);
+        expect(() =>
+          makeHttp(transport, {
+            baseUrl: `${'https://apigee.example.com'}${baseUrl}`,
+            tokenProvider,
+          }),
+        ).toThrow(/base URL/);
+        expect(calls).toHaveLength(0);
+        expect(tokenProvider).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['https://gateway.example.com/a/b', '/a/b'],
+      ['https://gateway.example.com/a/b/', '/a/b'],
+      ['https://GATEWAY.example.com:443/apigee/v2/', '/apigee/v2'],
+    ])(
+      'sends %s as written, and the URL it sends is the one it checked',
+      async (baseUrl, sentPrefix) => {
+        const { transport, calls } = scripted(json(200, {}));
+        const { http } = makeHttp(transport, { baseUrl });
+        await http.getJson(apis);
+        expect(new URL(calls[0].url).pathname).toBe(
+          `${sentPrefix}/v1/organizations/my-org/apis`,
+        );
+        expect(calls[0].url).not.toMatch(/%/);
+      },
+    );
 
     it('is refused when its path leads to the entries of a key value map, whatever the case (#93)', async () => {
       const { transport, calls } = scripted(json(200, {}));

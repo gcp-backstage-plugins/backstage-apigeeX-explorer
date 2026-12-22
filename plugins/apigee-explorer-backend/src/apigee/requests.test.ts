@@ -1,3 +1,4 @@
+import { checkApigeeBaseUrl } from 'backstage-plugin-apigee-explorer-common';
 import { ApigeeReadOnlyViolation } from './errors';
 import {
   apigeeRequest,
@@ -297,6 +298,190 @@ describe('assertReadOnly', () => {
     expect(() => assertSentUrlReachesNoEntries('/gw/other', path)).toThrow(
       ApigeeReadOnlyViolation,
     );
+  });
+
+  // The base URL path is a sequence of plain segments (`checkApigeeBaseUrl`, operator decision `base-url.plain-path`), so
+  // there is one reading of the prefix. This guard stays as defence in depth, and on the plain entries path itself.
+  it('refuses a sent URL whose plain prefix reaches an entries path, in every scope, with and without a key (#106)', () => {
+    const path = '/v1/organizations/my-org/apis';
+    for (const prefix of [
+      '/organizations/x/keyvaluemaps/m/entries',
+      '/organizations/x/keyvaluemaps/m/entries/k',
+      '/organizations/x/environments/e/keyvaluemaps/m/ENTRIES',
+      '/organizations/x/apis/a/keyvaluemaps/m/entries',
+      '/gw/Organizations/x/KeyValueMaps/m/Entries/k',
+    ]) {
+      expect(() =>
+        assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
+      ).toThrow(ApigeeReadOnlyViolation);
+    }
+  });
+
+  it('does not refuse a plain prefix that does not reach an entries path (#106)', () => {
+    const path = '/v1/organizations/my-org/apis';
+    for (const prefix of [
+      '',
+      '/apigee',
+      '/apigee/v1',
+      '/organizations',
+      '/organizations/o',
+      '/organizations/o/keyvaluemaps',
+      '/organizations/o/keyvaluemaps/m',
+      '/organizations/o/environments/e/keyvaluemaps/m',
+      '/organizations/o/entries',
+      '/organizations/o/environments/entries',
+      '/organizations/o/keyvaluemaps/m/entriess',
+      '/organizations/o/keyvaluemaps/m/xentries',
+      '/organizations/o/keyvaluemaps/entries',
+      '/keyvaluemaps/m/entries',
+      '/entries',
+      '/o/keyvaluemaps/m/entries',
+      '/organizations/keyvaluemaps/m/entries',
+      '/v1/organizations/my-org/apis/a/keyvaluemaps',
+      '/v1/organizations/my-org/targetservers/entries',
+    ]) {
+      expect(() =>
+        assertSentUrlReachesNoEntries(`${prefix}${path}`, path),
+      ).not.toThrow();
+    }
+  });
+
+  /** An independent reference for plain paths: consecutive segment names, written without the module's regular expressions. */
+  function referenceReachesEntries(path: string): boolean {
+    const parts = path.toLowerCase().split('/');
+    for (let i = 0; i + 4 < parts.length; i++) {
+      if (parts[i] !== 'organizations' || !parts[i + 1]) continue;
+      const at = [i + 2];
+      if (
+        (parts[i + 2] === 'environments' || parts[i + 2] === 'apis') &&
+        parts[i + 3]
+      ) {
+        at.push(i + 4);
+      }
+      for (const k of at) {
+        if (
+          parts[k] === 'keyvaluemaps' &&
+          parts[k + 1] &&
+          parts[k + 2] === 'entries'
+        )
+          return true;
+      }
+    }
+    return false;
+  }
+
+  /** A small deterministic generator (mulberry32), so a failure is reproducible from the seed. */
+  function seeded(seed: number): () => number {
+    let a = seed;
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  it('property: every base URL path of plain segments is accepted, and the guard refuses it exactly when it spells an entries path; any path with an ambiguous segment is refused before anything is sent (#106)', () => {
+    const plain = [
+      'organizations',
+      'o',
+      'environments',
+      'e',
+      'apis',
+      'a',
+      'keyvaluemaps',
+      'm',
+      'entries',
+      'junk',
+      'Entries',
+    ];
+    const ambiguous = ['', '..;', '.;', ';a', ';', '..', '.', '%2e', 'a\\b'];
+    const requestPath = '/v1/organizations/my-org/apis';
+    const random = seeded(106_005);
+    let refusedByGuard = 0;
+    let passedGuard = 0;
+    let refusedByCheck = 0;
+    for (let n = 0; n < 40_000; n++) {
+      const pickFrom = (list: string[]) =>
+        list[Math.floor(random() * list.length)];
+      const length = 1 + Math.floor(random() * 9);
+      let parts: string[];
+      if (n % 2 === 0) {
+        parts = Array.from({ length }, () => pickFrom(plain));
+        // half of them are the shape of an entries path with a few edits
+        if (n % 4 === 0) {
+          parts = ['organizations', 'o', 'keyvaluemaps', 'm', 'entries'];
+          for (let edits = Math.floor(random() * 3); edits > 0; edits--) {
+            const at = Math.floor(random() * (parts.length + 1));
+            if (random() < 0.5) parts.splice(at, 0, pickFrom(plain));
+            else parts.splice(at, 1);
+          }
+        }
+        const accepted = checkApigeeBaseUrl(
+          `https://apigee.example.com/${parts.join('/')}`,
+        );
+        if (!accepted.ok) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(
+              parts,
+            )}: refused although every segment is plain`,
+          );
+        }
+        const sent = new URL(`${accepted.value}${requestPath}`).pathname;
+        if (sent !== `/${parts.join('/')}${requestPath}`) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(
+              parts,
+            )}: the sent path differs from the checked one`,
+          );
+        }
+        let refused = false;
+        try {
+          assertSentUrlReachesNoEntries(sent, requestPath);
+        } catch (error) {
+          if (!(error instanceof ApigeeReadOnlyViolation)) throw error;
+          refused = true;
+        }
+        const expected = referenceReachesEntries(`/${parts.join('/')}/`);
+        if (refused !== expected) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(parts)}: guard ${
+              refused ? 'refuses' : 'allows'
+            }, reference ${expected ? 'refuses' : 'allows'}`,
+          );
+        }
+        if (refused) refusedByGuard++;
+        else passedGuard++;
+      } else {
+        parts = Array.from({ length }, () =>
+          random() < 0.5 ? pickFrom(plain) : pickFrom(ambiguous),
+        );
+        if (!parts.some(part => ambiguous.includes(part))) {
+          parts[Math.floor(random() * parts.length)] = pickFrom(ambiguous);
+        }
+        // a lone empty last segment is a trailing slash, which is trimmed: it is not ambiguous
+        if (
+          parts.filter(part => ambiguous.includes(part)).length === 1 &&
+          parts[parts.length - 1] === ''
+        ) {
+          parts.push('x');
+        }
+        const ambiguousBase = checkApigeeBaseUrl(
+          `https://apigee.example.com/${parts.join('/')}`,
+        );
+        if (ambiguousBase.ok) {
+          throw new Error(
+            `seed 106005, path ${JSON.stringify(
+              parts,
+            )}: accepted although a segment is ambiguous`,
+          );
+        }
+        refusedByCheck++;
+      }
+    }
+    expect(refusedByGuard).toBeGreaterThan(500);
+    expect(passedGuard).toBeGreaterThan(500);
+    expect(refusedByCheck).toBeGreaterThan(10_000);
   });
 
   it('refuses a path that is not the one of its method', () => {
