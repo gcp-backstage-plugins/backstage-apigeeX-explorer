@@ -15,7 +15,7 @@ export const CONTRACT_SCHEMA_FILES = {
 
 // `$id` holds the major version only (ADR 0002 section 6). The URL is an identifier of this project, a product
 // constant (ADR 0007); hosting the files there is optional.
-const ID_BASE = `https://francoisgn.github.io/backstage-apigeeX-explorer/schemas/v${SUPPORTED_SCHEMA_MAJOR}/`;
+const ID_BASE = `https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v${SUPPORTED_SCHEMA_MAJOR}/`;
 
 function generate(schema: z.ZodType, file: string): string {
   // `unrepresentable` stays at its default, 'throw': a Zod construct that JSON Schema cannot express fails the

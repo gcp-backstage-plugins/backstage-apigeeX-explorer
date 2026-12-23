@@ -58,9 +58,11 @@ Facts (read 2026-11-28, [Zod: JSON Schema](https://zod.dev/json-schema)):
    - Major: anything a valid old document could fail on, or an old reader could misread (removal, rename, tightening,
      change of meaning). A major needs a superseding ADR, a migration note in `HOW_TO_INTEGRATE.md`, and the reader
      supports the previous major for at least one minor release of the plugin.
-   - `$id` contains the major only: `https://francoisgn.github.io/backstage-apigeeX-explorer/schemas/v1/<name>.schema.json`
-     (the URL is an identifier of this project, a product constant in the sense of ADR 0007; hosting it is optional,
+   - `$id` contains the major only: `https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v1/<name>.schema.json`
+     (amended 2026-12-23, #124, `docs/DECISIONS.md` › `schemas.id-base`; the URL is an identifier of this project, a product constant in the sense of ADR 0007; hosting it is optional,
      LOT-031).
+     A document may name its schema in an optional top-level `$schema`; the reader ignores it and decides on
+     `schemaVersion` alone (added with #124, before the first publication).
    - An unsupported major is refused with an error that names the supported versions; nothing is partially loaded.
 7. **Cross-field rules** that JSON Schema cannot express (unique Space ids, an environment listed twice) are Zod
    refinements, documented in the schema `description` and enforced by the validation CLI (LOT-025), so the

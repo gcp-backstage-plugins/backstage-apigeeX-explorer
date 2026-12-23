@@ -28,10 +28,19 @@ Backward compatible by construction: the schemas start at `schemaVersion` `"1.0"
 
 **Strict for you, tolerant for the plugin.** The schemas reject any property they do not define
 (`additionalProperties: false`), so that a typo fails in your CI. The one place for your own data is the optional
-`extensions` object, which the plugin never reads. The plugin accepts a document whose `schemaVersion` has a higher
-*minor* of the same *major* than it knows (for example `1.9`): it ignores the properties it does not know and reports
-a warning for each. In that case an unknown value of `coverage.resourceTypes` or of a flow hook `point` is set aside the same way (for a hook, the whole hook, with a warning). A different major (`2.0`), a missing or malformed `schemaVersion`, a document larger than 10 MB, or
-text that is not JSON is refused with an error that names the supported versions.
+`extensions` object, which the plugin never reads. A top-level `$schema` is also accepted, so that your editor can
+find the schema; the plugin ignores it. The plugin accepts a document whose `schemaVersion` has a higher *minor* of
+the same *major* than it knows (for example `1.9`): it ignores the properties it does not know and reports a warning
+for each. In that case an unknown value of `coverage.resourceTypes` or of a flow hook `point` is set aside the same
+way (for a hook, the whole hook, with a warning). A different major (`2.0`), a missing or malformed `schemaVersion`, a
+document larger than 10 MB, or text that is not JSON is refused with an error that names the supported versions.
+
+**The `$id` of the schemas** is
+`https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v1/<name>.schema.json`. It is an
+identifier and does not serve the file. Nothing was published under the former `$id` (`francoisgn.github.io/...`). If
+you copied a schema before and your validator or its cache looks it up by the former `$id` (a `$ref`, an Ajv
+`getSchema` call), copy the new file and replace that `$id` with the new one. A document that names the former address
+in `$schema` is still read.
 
 ## `spaces.json`
 
@@ -39,6 +48,7 @@ text that is not JSON is refused with an error that names the supported versions
 
 | Field | Required | Meaning |
 |---|---|---|
+| `$schema` | no | address of the JSON Schema, for editors; ignored by the plugin |
 | `schemaVersion` | yes | `"1.0"`; major 1, any minor |
 | `spaces[]` | yes | the Spaces |
 | `spaces[].id` | yes | unique, compared case-insensitively (`Orders` and `orders` collide, as catalog names do); becomes the name of the catalog `System` (1 to 63 characters, starting and ending with a letter or digit, `-`, `_` and `.` inside) |

@@ -1,10 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://francoisgn.github.io/backstage-apigeeX-explorer/schemas/v1/spaces.schema.json",
+  "$id": "https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v1/spaces.schema.json",
   "title": "Apigee Explorer spaces",
   "description": "The Spaces file of the Apigee Explorer plugin: which API proxies belong to which Space (domain or team), and who owns it. Unknown properties are rejected, so that a typo fails in your CI. Not expressible in JSON Schema, enforced by the reader and the validation CLI: Space ids are unique in the document, compared case-insensitively. A proxy named in two Spaces is not an error here: the resolver reports a conflict.",
   "type": "object",
   "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional address of the JSON Schema of this document, for editors. The plugin never reads it: `schemaVersion` alone decides how the document is read."
+    },
     "schemaVersion": {
       "type": "string",
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
