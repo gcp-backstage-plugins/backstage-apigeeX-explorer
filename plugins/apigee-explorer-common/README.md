@@ -1,4 +1,4 @@
-# backstage-plugin-apigee-explorer-common
+# @gcp-backstage/backstage-plugin-apigee-explorer-common
 
 Isomorphic package shared by the frontend, the backend and the catalog module: contracts, DTOs and pure engines live here.
 

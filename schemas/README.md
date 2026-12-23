@@ -21,7 +21,7 @@ Backward compatible by construction: the schemas start at `schemaVersion` `"1.0"
 2. Validate it in your CI with any JSON Schema validator that supports draft 2020-12, against the schema file (for
    example `check-jsonschema --schemafile schemas/spaces.schema.json spaces.json`, or Ajv with its 2020 build).
 3. The reader of the plugin applies the same rules, and more: `parseSpaces` and `parseDesiredState` (package
-   `backstage-plugin-apigee-explorer-common`) can be used now and refuse a bad document with the JSON pointer of each
+   `@gcp-backstage/backstage-plugin-apigee-explorer-common`) can be used now and refuse a bad document with the JSON pointer of each
    problem; nothing is half loaded. The Spaces resolver (`resolveSpaces`) is available in the same package. Loading the
    files in the plugin (LOT-033, LOT-017), the display and the drift report (LOT-018 and later) are planned, not
    shipped yet.
@@ -52,7 +52,7 @@ text that is not JSON is refused with an error that names the supported versions
 | `extensions` | no | your own data; never read |
 
 A Space is **your** logical group, independent of the native Spaces of Apigee. A proxy named in two Spaces (or matched
-by the patterns of two) is **not** an error of the file: the Spaces resolver (`resolveSpaces` of `backstage-plugin-apigee-explorer-common`, not yet wired into the plugin UI)
+by the patterns of two) is **not** an error of the file: the Spaces resolver (`resolveSpaces` of `@gcp-backstage/backstage-plugin-apigee-explorer-common`, not yet wired into the plugin UI)
 reports a conflict and assigns it to neither. An explicit name wins over a pattern: a proxy named in Space A and matched
 by a pattern of Space B is in A, without a conflict.
 
@@ -128,7 +128,7 @@ table identical.
 JSON Schema validates each value on its own. These rules compare values with each other, so a JSON Schema validator
 **accepts** such a file; the plugin's reader refuses it, with the pointer of both occurrences (the message cites paths,
 never the names from your file). The validation CLI (planned, LOT-025) will give your CI the same verdict; until it
-ships, the reader (`parseSpaces`, `parseDesiredState` of `backstage-plugin-apigee-explorer-common`) is the reference.
+ships, the reader (`parseSpaces`, `parseDesiredState` of `@gcp-backstage/backstage-plugin-apigee-explorer-common`) is the reference.
 Names are compared exactly, except Space ids:
 
 | Rule | File | Example (accepted by the schema, refused by the reader) |

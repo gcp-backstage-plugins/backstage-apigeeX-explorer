@@ -6,7 +6,7 @@ import {
   APIGEE_EXPLORER_PLUGIN_ID,
   formatConfigIssue,
   readApigeeExplorerConfig,
-} from 'backstage-plugin-apigee-explorer-common';
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { Router } from 'express';
 
 /**

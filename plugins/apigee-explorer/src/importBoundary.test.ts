@@ -37,7 +37,7 @@ function lint(code: string, filename = 'virtualFixture.ts'): Message[] {
 }
 
 describe('frontend import boundary', () => {
-  const backend = 'backstage-plugin-apigee-explorer-backend';
+  const backend = '@gcp-backstage/backstage-plugin-apigee-explorer-backend';
 
   it.each([
     ['a static import', `import '${backend}';\n`],
@@ -103,7 +103,7 @@ describe('frontend import boundary', () => {
 
   it('accepts the common package', () => {
     const errors = lint(
-      `import { APIGEE_EXPLORER_PLUGIN_ID } from 'backstage-plugin-apigee-explorer-common';\n\nexport const id = APIGEE_EXPLORER_PLUGIN_ID;\n`,
+      `import { APIGEE_EXPLORER_PLUGIN_ID } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';\n\nexport const id = APIGEE_EXPLORER_PLUGIN_ID;\n`,
     );
 
     expect(errors).toEqual([]);

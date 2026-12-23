@@ -1,4 +1,4 @@
-# backstage-plugin-catalog-backend-module-apigee-explorer
+# @gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer
 
 Optional catalog backend module (`pluginId: catalog`, `moduleId: apigee-explorer`) that will register the Apigee EntityProvider (ADR 0005). Empty scaffold.
 

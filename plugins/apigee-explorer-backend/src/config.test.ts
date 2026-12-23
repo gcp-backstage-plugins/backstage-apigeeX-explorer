@@ -8,7 +8,7 @@ import { AppConfig } from '@backstage/config';
 import {
   APIGEE_EXPLORER_CONFIG_DEFAULTS,
   readApigeeExplorerConfig,
-} from 'backstage-plugin-apigee-explorer-common';
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -59,7 +59,8 @@ async function load(
 function write(name: string, content: string): string {
   // Fixture names are plain file names: keep them inside the temporary directory.
   const base = path.basename(name);
-  if (base !== name) throw new Error(`fixture name must be a plain file name: ${name}`);
+  if (base !== name)
+    throw new Error(`fixture name must be a plain file name: ${name}`);
   // The guard above is the sanitizer; Semgrep's pattern rule cannot see it, and only literal test names reach here.
   // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   const file = path.join(tmp, base);
@@ -79,7 +80,10 @@ const PLACEHOLDER = /^<[^<>]+>$/;
 
 /** Every leaf is a placeholder, or equals the technical default at its path. */
 function offenders(value: unknown, defaults: unknown, at: string): string[] {
-  if (defaults !== undefined && JSON.stringify(value) === JSON.stringify(defaults)) {
+  if (
+    defaults !== undefined &&
+    JSON.stringify(value) === JSON.stringify(defaults)
+  ) {
     return [];
   }
   if (Array.isArray(value)) {
@@ -126,11 +130,7 @@ function declaredDefaults(): Record<string, unknown> {
 }
 
 function flatten(value: unknown, at: string, out: Record<string, unknown>) {
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value)
-  ) {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     for (const [k, v] of Object.entries(value)) flatten(v, `${at}.${k}`, out);
   } else {
     out[at] = value;
@@ -156,9 +156,9 @@ describe('apigeeExplorer configuration', () => {
 
   it('keeps only placeholders or technical defaults in the example', async () => {
     const raw = rawSection(await load([EXAMPLE]));
-    expect(offenders(raw, APIGEE_EXPLORER_CONFIG_DEFAULTS, 'apigeeExplorer')).toEqual(
-      [],
-    );
+    expect(
+      offenders(raw, APIGEE_EXPLORER_CONFIG_DEFAULTS, 'apigeeExplorer'),
+    ).toEqual([]);
   });
 
   it('declares in config.d.ts exactly the defaults the reader applies', () => {
@@ -227,7 +227,9 @@ describe('apigeeExplorer configuration', () => {
         '',
       ].join('\n'),
     );
-    const result = readApigeeExplorerConfig(rawSection(await load([base, overlay])));
+    const result = readApigeeExplorerConfig(
+      rawSection(await load([base, overlay])),
+    );
     if (!result.configured) throw new Error('not configured');
     expect(result.issues).toEqual([]);
     // Lists are replaced as a whole...

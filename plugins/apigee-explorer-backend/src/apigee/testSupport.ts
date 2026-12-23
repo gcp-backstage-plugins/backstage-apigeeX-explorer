@@ -12,7 +12,7 @@ import type {
 
 // `fixtures/` sits at the root of the repository, two levels above this package.
 export const FIXTURES_DIR = resolvePackagePath(
-  'backstage-plugin-apigee-explorer-backend',
+  '@gcp-backstage/backstage-plugin-apigee-explorer-backend',
   '../../fixtures/apigee',
 );
 /** A placeholder host: a request that does not go to it did not use the configured base URL. */

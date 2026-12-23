@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { APIGEE_EXPLORER_CONFIG_DEFAULTS } from 'backstage-plugin-apigee-explorer-common';
+import { APIGEE_EXPLORER_CONFIG_DEFAULTS } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { createApigeeInventoryClient, resolveClientOptions } from './client';
 import {
   ApigeeAuthError,

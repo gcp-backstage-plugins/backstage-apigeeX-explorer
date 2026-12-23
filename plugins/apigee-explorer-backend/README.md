@@ -1,4 +1,4 @@
-# backstage-plugin-apigee-explorer-backend
+# @gcp-backstage/backstage-plugin-apigee-explorer-backend
 
 Backend plugin of the Apigee explorer (New Backend System). It registers under the id `apigee-explorer` and answers `GET /api/apigee-explorer/health`.
 

@@ -6,7 +6,7 @@ import type {
   RawFlowHook,
   RawSharedFlowsList,
   RawTargetServer,
-} from 'backstage-plugin-apigee-explorer-common';
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import type { ApigeeNotFoundError } from './errors';
 
 /** Optional second argument of every read: a signal that cancels the call (and its retries). */

@@ -6,7 +6,7 @@ import {
   RawIssue,
   RawTargetServer,
   validateRawIssues,
-} from 'backstage-plugin-apigee-explorer-common';
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { ApigeeResponseError } from './errors';
 import type { ApigeeHttp, RequestContext } from './http';
 import { apigeeRequest, ApigeeRequest, responseKindOf } from './requests';
