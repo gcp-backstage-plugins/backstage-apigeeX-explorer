@@ -803,10 +803,9 @@ backend or UI lot; UI lots depend on the API lot that feeds them; documentation 
 - **Labels:** `type: docs` · `priority: low` · `difficulty: easy` (solid tier, reviewed by strong) · `area: docs`
 - **Depends on:** LOT-028  ·  **Unblocks:** none
 - **ADR:** [0002](adr/0002-contracts-first-schemas.md)
-- **Scope:** Publish `docs/`, the schema reference and the schemas themselves (at the `$id` URLs of ADR 0002) to GitHub Pages.
+- **Scope:** Publish `docs/` and the schema reference to GitHub Pages.
 - **Touches:** `docs/`, `mkdocs.yml or equivalent`, `.github/workflows/docs.yml`
 - **Definition of done:**
-  - Given the deployed site, then each schema `$id` URL returns the committed schema.
   - Given `doc-links.py`, then no broken link.
   - Operator enabled Pages (recorded in `docs/DECISIONS.md`).
 - **Out of scope:** Versioned docs.

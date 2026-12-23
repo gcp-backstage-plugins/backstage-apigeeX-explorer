@@ -25,7 +25,8 @@
       "new": {
         "globals": {
           "license": "Apache-2.0",
-          "namePrefix": "@gcp-backstage/"
+          "namePrefix": "@gcp-backstage/",
+          "namePluginInfix": "backstage-plugin-"
         }
       }
     }
