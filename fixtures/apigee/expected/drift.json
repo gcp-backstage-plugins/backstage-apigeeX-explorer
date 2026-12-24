@@ -5,7 +5,9 @@
     "environment": "env-dev",
     "name": "accounts-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/accounts-api"
   },
   {
@@ -14,7 +16,9 @@
     "environment": "env-dev",
     "name": "addresses-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/addresses-api"
   },
   {
@@ -23,7 +27,9 @@
     "environment": "env-dev",
     "name": "billing-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/billing-api"
   },
   {
@@ -32,7 +38,9 @@
     "environment": "env-dev",
     "name": "carts-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/carts-api"
   },
   {
@@ -41,7 +49,9 @@
     "environment": "env-dev",
     "name": "catalog-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/catalog-api"
   },
   {
@@ -50,7 +60,9 @@
     "environment": "env-dev",
     "name": "checkout-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/checkout-api"
   },
   {
@@ -59,7 +71,9 @@
     "environment": "env-dev",
     "name": "coupons-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/coupons-api"
   },
   {
@@ -68,7 +82,9 @@
     "environment": "env-dev",
     "name": "currencies-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/currencies-api"
   },
   {
@@ -77,7 +93,9 @@
     "environment": "env-dev",
     "name": "customers-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/customers-api"
   },
   {
@@ -86,7 +104,9 @@
     "environment": "env-dev",
     "name": "fulfilment-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/fulfilment-api"
   },
   {
@@ -95,7 +115,9 @@
     "environment": "env-dev",
     "name": "identity-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/identity-api"
   },
   {
@@ -104,7 +126,9 @@
     "environment": "env-dev",
     "name": "internal-tools-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/internal-tools-api"
   },
   {
@@ -113,7 +137,9 @@
     "environment": "env-dev",
     "name": "inventory-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/inventory-api"
   },
   {
@@ -122,7 +148,9 @@
     "environment": "env-dev",
     "name": "invoices-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/invoices-api"
   },
   {
@@ -131,7 +159,9 @@
     "environment": "env-dev",
     "name": "loyalty-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/loyalty-api"
   },
   {
@@ -140,7 +170,9 @@
     "environment": "env-dev",
     "name": "notifications-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/notifications-api"
   },
   {
@@ -149,7 +181,9 @@
     "environment": "env-dev",
     "name": "orders-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/orders-api"
   },
   {
@@ -158,7 +192,9 @@
     "environment": "env-dev",
     "name": "payments-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/payments-api"
   },
   {
@@ -167,7 +203,9 @@
     "environment": "env-dev",
     "name": "pricing-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/pricing-api"
   },
   {
@@ -176,7 +214,9 @@
     "environment": "env-dev",
     "name": "promotions-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/promotions-api"
   },
   {
@@ -185,7 +225,9 @@
     "environment": "env-dev",
     "name": "ratings-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/ratings-api"
   },
   {
@@ -194,7 +236,9 @@
     "environment": "env-dev",
     "name": "recommendations-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/recommendations-api"
   },
   {
@@ -203,7 +247,9 @@
     "environment": "env-dev",
     "name": "refunds-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/refunds-api"
   },
   {
@@ -212,7 +258,9 @@
     "environment": "env-dev",
     "name": "returns-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/returns-api"
   },
   {
@@ -221,7 +269,9 @@
     "environment": "env-dev",
     "name": "reviews-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/reviews-api"
   },
   {
@@ -239,7 +289,9 @@
     "environment": "env-dev",
     "name": "search-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/search-api"
   },
   {
@@ -248,7 +300,9 @@
     "environment": "env-dev",
     "name": "suppliers-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/suppliers-api"
   },
   {
@@ -257,7 +311,9 @@
     "environment": "env-dev",
     "name": "taxes-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/taxes-api"
   },
   {
@@ -267,7 +323,8 @@
     "name": "tracking-api",
     "attributes": [],
     "notDeclared": [
-      "revision"
+      "revision",
+      "serviceAccount"
     ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/tracking-api"
   },
@@ -277,7 +334,9 @@
     "environment": "env-dev",
     "name": "warehouse-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/warehouse-api"
   },
   {
@@ -286,7 +345,9 @@
     "environment": "env-dev",
     "name": "wishlists-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/wishlists-api"
   },
   {
@@ -295,7 +356,9 @@
     "environment": "env-dev",
     "name": "common-auth",
     "attributes": [],
-    "notDeclared": []
+    "notDeclared": [
+      "serviceAccount"
+    ]
   },
   {
     "kind": "unmanaged",
@@ -311,7 +374,9 @@
     "environment": "env-dev",
     "name": "rate-guard",
     "attributes": [],
-    "notDeclared": []
+    "notDeclared": [
+      "serviceAccount"
+    ]
   },
   {
     "kind": "in-sync",
@@ -401,7 +466,9 @@
     "environment": "env-test",
     "name": "accounts-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/accounts-api"
   },
   {
@@ -410,7 +477,9 @@
     "environment": "env-test",
     "name": "addresses-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/addresses-api"
   },
   {
@@ -419,7 +488,9 @@
     "environment": "env-test",
     "name": "billing-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/billing-api"
   },
   {
@@ -428,7 +499,9 @@
     "environment": "env-test",
     "name": "carts-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/carts-api"
   },
   {
@@ -437,7 +510,9 @@
     "environment": "env-test",
     "name": "catalog-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/catalog-api"
   },
   {
@@ -446,7 +521,9 @@
     "environment": "env-test",
     "name": "checkout-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/checkout-api"
   },
   {
@@ -455,7 +532,9 @@
     "environment": "env-test",
     "name": "coupons-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/coupons-api"
   },
   {
@@ -464,7 +543,9 @@
     "environment": "env-test",
     "name": "currencies-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/currencies-api"
   },
   {
@@ -473,7 +554,9 @@
     "environment": "env-test",
     "name": "customers-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/customers-api"
   },
   {
@@ -482,7 +565,9 @@
     "environment": "env-test",
     "name": "fulfilment-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/fulfilment-api"
   },
   {
@@ -491,7 +576,9 @@
     "environment": "env-test",
     "name": "identity-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/identity-api"
   },
   {
@@ -500,7 +587,9 @@
     "environment": "env-test",
     "name": "internal-tools-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/internal-tools-api"
   },
   {
@@ -509,7 +598,9 @@
     "environment": "env-test",
     "name": "inventory-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/inventory-api"
   },
   {
@@ -518,7 +609,9 @@
     "environment": "env-test",
     "name": "invoices-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/invoices-api"
   },
   {
@@ -527,7 +620,9 @@
     "environment": "env-test",
     "name": "loyalty-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/loyalty-api"
   },
   {
@@ -536,7 +631,9 @@
     "environment": "env-test",
     "name": "notifications-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/notifications-api"
   },
   {
@@ -545,7 +642,9 @@
     "environment": "env-test",
     "name": "orders-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/orders-api"
   },
   {
@@ -554,7 +653,9 @@
     "environment": "env-test",
     "name": "payments-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/payments-api"
   },
   {
@@ -563,7 +664,9 @@
     "environment": "env-test",
     "name": "pricing-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/pricing-api"
   },
   {
@@ -572,7 +675,9 @@
     "environment": "env-test",
     "name": "promotions-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/promotions-api"
   },
   {
@@ -581,7 +686,9 @@
     "environment": "env-test",
     "name": "ratings-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/ratings-api"
   },
   {
@@ -590,7 +697,9 @@
     "environment": "env-test",
     "name": "recommendations-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/recommendations-api"
   },
   {
@@ -599,7 +708,9 @@
     "environment": "env-test",
     "name": "refunds-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/refunds-api"
   },
   {
@@ -608,7 +719,9 @@
     "environment": "env-test",
     "name": "returns-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/returns-api"
   },
   {
@@ -617,7 +730,9 @@
     "environment": "env-test",
     "name": "reviews-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/reviews-api"
   },
   {
@@ -626,7 +741,9 @@
     "environment": "env-test",
     "name": "search-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/search-api"
   },
   {
@@ -635,7 +752,9 @@
     "environment": "env-test",
     "name": "suppliers-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/suppliers-api"
   },
   {
@@ -644,7 +763,9 @@
     "environment": "env-test",
     "name": "taxes-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/taxes-api"
   },
   {
@@ -653,7 +774,9 @@
     "environment": "env-test",
     "name": "tracking-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/tracking-api"
   },
   {
@@ -662,7 +785,9 @@
     "environment": "env-test",
     "name": "warehouse-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/warehouse-api"
   },
   {
@@ -671,7 +796,9 @@
     "environment": "env-test",
     "name": "wishlists-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/wishlists-api"
   },
   {
@@ -680,7 +807,9 @@
     "environment": "env-test",
     "name": "audit-log",
     "attributes": [],
-    "notDeclared": []
+    "notDeclared": [
+      "serviceAccount"
+    ]
   },
   {
     "kind": "in-sync",
@@ -688,7 +817,9 @@
     "environment": "env-test",
     "name": "common-auth",
     "attributes": [],
-    "notDeclared": []
+    "notDeclared": [
+      "serviceAccount"
+    ]
   },
   {
     "kind": "in-sync",
@@ -696,7 +827,9 @@
     "environment": "env-test",
     "name": "error-handler",
     "attributes": [],
-    "notDeclared": []
+    "notDeclared": [
+      "serviceAccount"
+    ]
   },
   {
     "kind": "in-sync",
@@ -781,7 +914,9 @@
     "environment": "env-prod",
     "name": "accounts-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/accounts-api"
   },
   {
@@ -790,7 +925,9 @@
     "environment": "env-prod",
     "name": "addresses-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/addresses-api"
   },
   {
@@ -799,7 +936,9 @@
     "environment": "env-prod",
     "name": "billing-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/billing-api"
   },
   {
@@ -808,7 +947,9 @@
     "environment": "env-prod",
     "name": "catalog-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/catalog-api"
   },
   {
@@ -817,7 +958,9 @@
     "environment": "env-prod",
     "name": "checkout-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/checkout-api"
   },
   {
@@ -826,7 +969,9 @@
     "environment": "env-prod",
     "name": "coupons-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/coupons-api"
   },
   {
@@ -835,16 +980,22 @@
     "environment": "env-prod",
     "name": "customers-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/customers-api"
   },
   {
-    "kind": "in-sync",
+    "kind": "unknown",
     "resourceType": "proxy",
     "environment": "env-prod",
     "name": "flaky-api",
     "attributes": [],
     "notDeclared": [],
+    "unobserved": [
+      "serviceAccount"
+    ],
+    "reason": "attribute-not-observed",
     "sourceUrl": "https://git.example/my-org/iac/proxies/flaky-api"
   },
   {
@@ -853,7 +1004,9 @@
     "environment": "env-prod",
     "name": "fulfilment-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/fulfilment-api"
   },
   {
@@ -862,7 +1015,9 @@
     "environment": "env-prod",
     "name": "identity-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/identity-api"
   },
   {
@@ -880,15 +1035,23 @@
     "environment": "env-prod",
     "name": "invoices-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/invoices-api"
   },
   {
-    "kind": "in-sync",
+    "kind": "changed",
     "resourceType": "proxy",
     "environment": "env-prod",
     "name": "legacy-orders-api",
-    "attributes": [],
+    "attributes": [
+      {
+        "attribute": "serviceAccount",
+        "expected": "projects/-/serviceAccounts/<service-account-email>",
+        "actual": "projects/-/serviceAccounts/<other-service-account-email>"
+      }
+    ],
     "notDeclared": [],
     "sourceUrl": "https://git.example/my-org/iac/proxies/legacy-orders-api"
   },
@@ -898,7 +1061,9 @@
     "environment": "env-prod",
     "name": "loyalty-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/loyalty-api"
   },
   {
@@ -907,7 +1072,9 @@
     "environment": "env-prod",
     "name": "new-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/new-api"
   },
   {
@@ -916,7 +1083,9 @@
     "environment": "env-prod",
     "name": "notifications-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/notifications-api"
   },
   {
@@ -934,7 +1103,9 @@
     "environment": "env-prod",
     "name": "partner-sync-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/partner-sync-api"
   },
   {
@@ -949,7 +1120,9 @@
         "actual": "4"
       }
     ],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/payments-api"
   },
   {
@@ -958,7 +1131,9 @@
     "environment": "env-prod",
     "name": "pricing-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/pricing-api"
   },
   {
@@ -967,7 +1142,9 @@
     "environment": "env-prod",
     "name": "promotions-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/promotions-api"
   },
   {
@@ -976,7 +1153,9 @@
     "environment": "env-prod",
     "name": "quarterly-reports-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/quarterly-reports-api"
   },
   {
@@ -985,7 +1164,9 @@
     "environment": "env-prod",
     "name": "ratings-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/ratings-api"
   },
   {
@@ -994,7 +1175,9 @@
     "environment": "env-prod",
     "name": "recommendations-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/recommendations-api"
   },
   {
@@ -1003,7 +1186,9 @@
     "environment": "env-prod",
     "name": "retired-reports-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/retired-reports-api"
   },
   {
@@ -1012,7 +1197,9 @@
     "environment": "env-prod",
     "name": "returns-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/returns-api"
   },
   {
@@ -1021,7 +1208,9 @@
     "environment": "env-prod",
     "name": "reviews-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/reviews-api"
   },
   {
@@ -1030,7 +1219,9 @@
     "environment": "env-prod",
     "name": "search-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/search-api"
   },
   {
@@ -1047,7 +1238,9 @@
     "environment": "env-prod",
     "name": "suppliers-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/suppliers-api"
   },
   {
@@ -1056,7 +1249,9 @@
     "environment": "env-prod",
     "name": "taxes-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/taxes-api"
   },
   {
@@ -1065,7 +1260,9 @@
     "environment": "env-prod",
     "name": "tracking-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/tracking-api"
   },
   {
@@ -1074,7 +1271,9 @@
     "environment": "env-prod",
     "name": "warehouse-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/warehouse-api"
   },
   {
@@ -1083,7 +1282,9 @@
     "environment": "env-prod",
     "name": "wishlists-api",
     "attributes": [],
-    "notDeclared": [],
+    "notDeclared": [
+      "serviceAccount"
+    ],
     "sourceUrl": "https://git.example/my-org/iac/proxies/wishlists-api"
   },
   {
@@ -1114,7 +1315,9 @@
         "actual": "5"
       }
     ],
-    "notDeclared": []
+    "notDeclared": [
+      "serviceAccount"
+    ]
   },
   {
     "kind": "missing",
@@ -1130,7 +1333,9 @@
     "environment": "env-prod",
     "name": "trace-tail",
     "attributes": [],
-    "notDeclared": []
+    "notDeclared": [
+      "serviceAccount"
+    ]
   },
   {
     "kind": "in-sync",

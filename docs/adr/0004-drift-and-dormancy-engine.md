@@ -67,8 +67,8 @@ into the engine" (`.harness/docs/ESSENTIALS.md`).
 
      | Resource (per environment unless said) | Identity | Compared attributes |
      |---|---|---|
-     | API proxy deployment | proxy name | presence; `revision` |
-     | Shared-flow deployment | shared flow name | presence; `revision` |
+     | API proxy deployment | proxy name | presence; `revision`, `serviceAccount` |
+     | Shared-flow deployment | shared flow name | presence; `revision`, `serviceAccount` |
      | Target server | name | presence; `host`, `port`, `enabled`, `protocol`, `tls.enabled`, `tls.clientAuthEnabled`, `tls.ignoreValidationErrors`, `tls.enforce`, `tls.protocols`, `tls.ciphers`, `tls.keyStore`, `tls.keyAlias`, `tls.trustStore`, `tls.commonName.value`, `tls.commonName.wildcardMatch` |
      | Flow hook | hook point (`PreProxyFlowHook`, `PostProxyFlowHook`, `PreTargetFlowHook`, `PostTargetFlowHook`) | attached shared flow (or none) |
      | Key value map (names only; environment, organisation and proxy scope) | scope + name | presence |
@@ -321,3 +321,12 @@ unchanged, and `drift.exclusions[]` does not apply to it.
 - The report carries the coverage of the snapshot: with `partial`, no finding does not mean no deployment outside.
 
 The API and the matrix do not show it yet: issues #20 and #23.
+
+## Amendment, issue #126 (2026-12-24): the service account of a deployment
+
+`serviceAccount` is a compared attribute of a proxy and of a shared-flow deployment (table of §5). It is compared
+exactly with `Deployment.serviceAccount` as Apigee writes it (ADR 0003): a bare e-mail against the full resource name
+is `changed`. One difference from the other attributes: when the document declares it and the response has none, it is
+not `changed`, it is listed under `unobserved` on the finding, which is then `unknown` (`attribute-not-observed`)
+unless another attribute already makes it `changed`. Never `in-sync`. The reason: no reference says that the listings
+fill the field, so its absence proves neither a gap nor a match. It does not count as a deviation.

@@ -197,6 +197,17 @@ const flowHookSchema = z.strictObject({
     .optional(),
 });
 
+const serviceAccount = (what: string) =>
+  z
+    .string()
+    .min(1)
+    .meta({
+      description: `${compared(
+        `Since schema 1.1. Service account the deployment of ${what} runs as (\`Deployment.serviceAccount\`), written as Apigee reports it: the full resource name, \`projects/-/serviceAccounts/<email>\`.`,
+      )} A declared account that Apigee does not report is shown as unknown, never as in sync.`,
+    })
+    .optional();
+
 const proxySchema = z.strictObject({
   name: text(
     'Name of the API proxy. Compared by presence of a deployment in the environment.',
@@ -208,6 +219,7 @@ const proxySchema = z.strictObject({
       description: compared('Deployed revision of the proxy, for example `3`.'),
     })
     .optional(),
+  serviceAccount: serviceAccount('the proxy'),
   sourceUrl: httpUrl(
     'Link to the declaration of this proxy in your IaC repository (http or https), shown as the "IaC source" action link. Informational: never compared.',
   ).optional(),
@@ -227,6 +239,7 @@ const sharedFlowSchema = z.strictObject({
       ),
     })
     .optional(),
+  serviceAccount: serviceAccount('the shared flow'),
 });
 
 const environmentSchema = z.strictObject({

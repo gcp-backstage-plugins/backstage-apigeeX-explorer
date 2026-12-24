@@ -120,6 +120,11 @@
                   "minLength": 1,
                   "description": "Deployed revision of the proxy, for example `3`. Compared by exact match with the value observed in Apigee (case-sensitive, no trimming, no default-value equivalence). Optional: when omitted it is not managed (not compared, never a deviation)."
                 },
+                "serviceAccount": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Since schema 1.1. Service account the deployment of the proxy runs as (`Deployment.serviceAccount`), written as Apigee reports it: the full resource name, `projects/-/serviceAccounts/<email>`. Compared by exact match with the value observed in Apigee (case-sensitive, no trimming, no default-value equivalence). Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync."
+                },
                 "sourceUrl": {
                   "type": "string",
                   "maxLength": 2048,
@@ -166,6 +171,11 @@
                   "type": "string",
                   "minLength": 1,
                   "description": "Deployed revision of the shared flow, for example `2`. Compared by exact match with the value observed in Apigee (case-sensitive, no trimming, no default-value equivalence). Optional: when omitted it is not managed (not compared, never a deviation)."
+                },
+                "serviceAccount": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Since schema 1.1. Service account the deployment of the shared flow runs as (`Deployment.serviceAccount`), written as Apigee reports it: the full resource name, `projects/-/serviceAccounts/<email>`. Compared by exact match with the value observed in Apigee (case-sensitive, no trimming, no default-value equivalence). Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync."
                 }
               },
               "required": [

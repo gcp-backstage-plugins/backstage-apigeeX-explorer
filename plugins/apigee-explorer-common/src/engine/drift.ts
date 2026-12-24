@@ -98,8 +98,13 @@ export interface DriftFinding {
    */
   notDeclared: string[];
   /**
+   * Declared attributes Apigee does not report, so they could not be compared (the service account of a deployment).
+   * Absent when there is none. Without another difference the finding is `unknown`, never `in-sync`.
+   */
+  unobserved?: string[];
+  /**
    * `excluded`: the reason of the exclusion. `unknown`: the report-level cause (`desired-state-stale`,
-   * `desired-state-invalid`, `desired-state-absent` or `inventory-incomplete`).
+   * `desired-state-invalid`, `desired-state-absent` or `inventory-incomplete`), or `attribute-not-observed`.
    */
   reason?: string;
   /** `missing` and `unmanaged` only: the item differs only in case or whitespace from one on the other side. */
@@ -181,6 +186,14 @@ interface Item {
 }
 
 const HOUR_MS = 3_600_000;
+
+/**
+ * Attributes whose absence from a response proves nothing: the reference does not say that a listing fills them, so a
+ * declared value is then unknown rather than changed.
+ */
+const UNKNOWN_WHEN_NOT_OBSERVED: ReadonlySet<string> = new Set([
+  'serviceAccount',
+]);
 
 /**
  * How far ahead of the plugin's clock a document's `generatedAt` may lie before the document is invalid
@@ -292,7 +305,7 @@ function observedItems(o: ObservedSnapshot): Item[] {
       resourceType: d.kind,
       environment: d.environment,
       name: d.name,
-      value: { revision: d.revision },
+      value: { revision: d.revision, serviceAccount: d.serviceAccount },
     });
   }
   const deployed = proxyEnvironments(o);
@@ -498,6 +511,8 @@ export function countDriftFindings(
  * - An item observed and not declared is `unmanaged`, whatever `coverage` says; a declared item not observed is
  *   `missing`; both present with a declared attribute that differs is `changed` (one entry per attribute); otherwise
  *   `in-sync`. An attribute the document omits is not managed: it is listed under `notDeclared` and never compared.
+ *   A declared service account that the deployment does not report is listed under `unobserved` and, without another
+ *   difference, makes the item `unknown` (`attribute-not-observed`).
  * - An explicit exclusion (resource type, optional environment, exact name or `*` pattern; the first match gives the
  *   reason) turns an item into `excluded`; an exclusion matching no item is returned in `unusedExclusions`.
  * - A stale, invalid or absent desired state makes every item `unknown`, with the report-level deviation. With an
@@ -702,6 +717,7 @@ function declaredOnly(d: Item, make: Make, incomplete: boolean): DriftFinding {
 function compare(o: Item, d: Item, make: Make): DriftFinding {
   const attributes: DriftAttributeChange[] = [];
   const notDeclared: string[] = [];
+  const unobserved: string[] = [];
   for (const attribute of DESIRED_STATE_COMPARED_RESOURCES[o.resourceType]
     .attributes) {
     const expected = valueAt(d.value, attribute);
@@ -710,6 +726,10 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
       continue;
     }
     const actual = valueAt(o.value, attribute);
+    if (actual === undefined && UNKNOWN_WHEN_NOT_OBSERVED.has(attribute)) {
+      unobserved.push(attribute);
+      continue;
+    }
     if (same(expected, actual)) continue;
     const change: DriftAttributeChange = { attribute, expected, actual };
     if (typeof expected === 'string' && typeof actual === 'string') {
@@ -718,10 +738,15 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
     }
     attributes.push(change);
   }
-  return make(attributes.length ? 'changed' : 'in-sync', {
+  const extra = {
     attributes,
     notDeclared,
-  });
+    ...(unobserved.length ? { unobserved } : {}),
+  };
+  if (attributes.length) return make('changed', extra);
+  if (unobserved.length)
+    return make('unknown', { ...extra, reason: 'attribute-not-observed' });
+  return make('in-sync', extra);
 }
 
 /** Marks a `missing` and an `unmanaged` item whose names differ only in case or whitespace (both are reported). */

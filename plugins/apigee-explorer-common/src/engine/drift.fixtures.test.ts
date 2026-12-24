@@ -155,7 +155,7 @@ describe('fixtures/apigee: computeDrift reproduces expected/drift.json', () => {
     );
     expect(tracking).toMatchObject({
       kind: 'in-sync',
-      notDeclared: ['revision'],
+      notDeclared: ['revision', 'serviceAccount'],
     });
     const withLists = report.findings.filter(f => f.notDeclared.length);
     expect(withLists.length).toBe(
@@ -239,8 +239,13 @@ describe('fixtures/apigee: variants', () => {
     const golden = new Map(expectedDrift.map(f => [keyOf(f), f]));
     const compared = report.findings.filter(f => f.kind !== 'unknown');
     expect(compared).toEqual(compared.map(f => golden.get(keyOf(f))));
+    // what was already unknown (a value Apigee does not report) stays so
     expect(
       report.findings.filter(f => f.kind === 'unknown').map(keyOf),
-    ).toEqual(expectedDrift.filter(f => f.kind === 'missing').map(keyOf));
+    ).toEqual(
+      expectedDrift
+        .filter(f => f.kind === 'missing' || f.kind === 'unknown')
+        .map(keyOf),
+    );
   });
 });

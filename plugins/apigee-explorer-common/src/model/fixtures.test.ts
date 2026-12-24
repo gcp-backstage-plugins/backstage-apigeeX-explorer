@@ -299,8 +299,11 @@ describe('fixtures/apigee', () => {
       const problems: string[] = [];
       for (const c of dataset.cases) {
         if (c.category === 'drift') {
+          // an unknown comes from the partial inventory, or from a value Apigee does not report
           const pool =
-            c.value === 'unknown' ? partial.expectedFindings : findings;
+            c.value === 'unknown'
+              ? [...partial.expectedFindings, ...findings]
+              : findings;
           const hit = pool.find(
             (f: Json) =>
               f.kind === c.value &&
@@ -605,6 +608,14 @@ describe('fixtures/apigee', () => {
     const keyOf = (f: Json) =>
       [f.resourceType, f.scope ?? '', f.environment ?? '', f.name].join('|');
 
+    const deploymentAttributes = (d: Json): Record<string, unknown> =>
+      JSON.parse(
+        JSON.stringify({
+          revision: d.revision,
+          serviceAccount: d.serviceAccount,
+        }),
+      );
+
     /** What each side holds, as `key -> attributes`, derived from the snapshot and the declared state only. */
     function sides() {
       const obs = new Map<string, Record<string, unknown>>();
@@ -612,7 +623,12 @@ describe('fixtures/apigee', () => {
       const k = (rt: string, scope: string, env: string | null, name: string) =>
         [rt, scope, env ?? '', name].join('|');
       for (const d of snapshot.deployments) {
-        obs.set(k(d.kind, '', d.environment, d.name), { revision: d.revision });
+        obs.set(k(d.kind, '', d.environment, d.name), {
+          revision: d.revision,
+          ...(d.serviceAccount
+            ? { serviceAccount: d.serviceAccount }
+            : undefined),
+        });
       }
       for (const e of snapshot.environments) {
         for (const t of e.targetServers)
@@ -648,18 +664,12 @@ describe('fixtures/apigee', () => {
       for (const e of declared.environments as Json[]) {
         const env: string = e.name;
         for (const p of e.proxies) {
-          dec.set(
-            k('proxy', '', env, p.name),
-            p.revision === undefined ? {} : { revision: p.revision },
-          );
+          dec.set(k('proxy', '', env, p.name), deploymentAttributes(p));
           for (const m of p.keyValueMaps ?? [])
             dec.set(k('keyValueMap', 'proxy', env, `${p.name}/${m.name}`), {});
         }
         for (const s of e.sharedFlows)
-          dec.set(
-            k('sharedFlow', '', env, s.name),
-            s.revision === undefined ? {} : { revision: s.revision },
-          );
+          dec.set(k('sharedFlow', '', env, s.name), deploymentAttributes(s));
         for (const t of e.targetServers)
           dec.set(k('targetServer', '', env, t.name), flat(t));
         for (const h of e.flowHooks ?? [])
@@ -691,18 +701,25 @@ describe('fixtures/apigee', () => {
         const compared =
           f.resourceType === 'targetServer'
             ? TS_ATTRS
-            : ['revision', 'sharedFlow'];
+            : ['revision', 'serviceAccount', 'sharedFlow'];
         const declaredAttrs = d ? compared.filter(a => a in d) : [];
+        // a declared service account the deployment does not report cannot be compared
+        const unobserved =
+          o && d
+            ? declaredAttrs.filter(a => a === 'serviceAccount' && !(a in o))
+            : [];
         const differing =
           o && d
             ? declaredAttrs.filter(
-                a => JSON.stringify(o[a]) !== JSON.stringify(d[a]),
+                a =>
+                  !unobserved.includes(a) &&
+                  JSON.stringify(o[a]) !== JSON.stringify(d[a]),
               )
             : [];
         const comparedOf: Record<string, string[]> = {
           targetServer: TS_ATTRS,
-          proxy: ['revision'],
-          sharedFlow: ['revision'],
+          proxy: ['revision', 'serviceAccount'],
+          sharedFlow: ['revision', 'serviceAccount'],
           flowHook: ['sharedFlow'],
         };
         const notDeclared =
@@ -716,7 +733,16 @@ describe('fixtures/apigee', () => {
           excluded: 'true/false',
           'in-sync': 'true/true',
           changed: 'true/true',
+          unknown: 'true/true',
         };
+        if (
+          JSON.stringify(f.unobserved ?? []) !== JSON.stringify(unobserved) ||
+          (f.kind === 'unknown' && !unobserved.length)
+        ) {
+          problems.push(
+            `${label}: unobserved is ${f.unobserved}, not ${unobserved}`,
+          );
+        }
         if (state !== expectedState[f.kind]) {
           problems.push(
             `${label}: ${f.kind} but observed/declared is ${state}`,

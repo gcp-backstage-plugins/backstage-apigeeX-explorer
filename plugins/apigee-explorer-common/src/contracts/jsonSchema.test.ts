@@ -154,7 +154,9 @@ describe('generated JSON Schemas', () => {
     // schema, the shared table of the drift engine or this list moves alone.
     const adrCompared = [
       'proxies[].revision',
+      'proxies[].serviceAccount',
       'sharedFlows[].revision',
+      'sharedFlows[].serviceAccount',
       'targetServers[].host',
       'targetServers[].port',
       'targetServers[].enabled',
@@ -220,7 +222,7 @@ describe('generated JSON Schemas', () => {
         infos.push(a);
       }
     }
-    expect(infos.length).toBe(18);
+    expect(infos.length).toBe(20);
   });
 
   it('desired-state: the lists say they are compared element by element, order included', () => {

@@ -469,3 +469,17 @@ request when the answer omits them.
   the key value map names of such a proxy are still read when a configured environment deploys it; a name that only
   an unconfigured environment, or only the caller, names counts toward `unlisted` and the partial coverage and gets no
   detail read.
+
+## Amendment, issue #126 (2026-12-24): `Deployment.serviceAccount`
+
+Source: the REST API definition (`https://apigee.googleapis.com/$discovery/rest?version=v1`, revision 20261212).
+
+- `Deployment.serviceAccount`: "The full resource name of Cloud IAM Service Account that this deployment is using, eg,
+  `projects/-/serviceAccounts/{email}`."
+- `organizations.deployments.list` and `organizations.environments.deployments.list`, for proxies and, with
+  `sharedFlows=true`, for shared flows, answer with a list of `Deployment`. Unlike `state`, `errors`, `instances`,
+  `pods` and `routeConflicts`, the field is not marked "displayed only when viewing deployment status". No new call
+  and no new permission.
+- **Unverified:** whether those listings actually fill it. The items observed for M7 did not carry it, and it is not
+  known whether those deployments had a service account. To check with one recorded response of a deployment made with
+  a service account; until then an absent value is `unknown` in drift (ADR 0004).

@@ -29,6 +29,11 @@ export interface Deployment {
   name: string;
   environment: string;
   revision: string;
+  /**
+   * `Deployment.serviceAccount` as returned, `projects/-/serviceAccounts/{email}`. Absent when the response has none:
+   * whether the deployment then has no service account or the listing omits it is not documented.
+   */
+  serviceAccount?: string;
   /** Absent when the API did not return it: the age of the deployment is then unknown (never assume 1970). */
   deployStartTime?: string;
 }

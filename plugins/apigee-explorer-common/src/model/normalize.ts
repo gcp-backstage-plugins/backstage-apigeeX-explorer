@@ -99,6 +99,7 @@ function deployments(
       environment: d.environment!,
       revision: d.revision!,
     };
+    if (d.serviceAccount) out.serviceAccount = d.serviceAccount;
     // Optional in the API definition: absent means the age of the deployment is unknown, not 1970.
     if (d.deployStartTime !== undefined)
       out.deployStartTime = iso(d.deployStartTime);

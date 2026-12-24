@@ -1423,6 +1423,24 @@
       "note": "declared revision 3, observed 4"
     },
     {
+      "id": "drift-changed-service-account",
+      "category": "drift",
+      "value": "changed",
+      "environment": "env-prod",
+      "resourceType": "proxy",
+      "name": "legacy-orders-api",
+      "note": "deployed with another service account than the declared one"
+    },
+    {
+      "id": "drift-unknown-service-account",
+      "category": "drift",
+      "value": "unknown",
+      "environment": "env-prod",
+      "resourceType": "proxy",
+      "name": "flaky-api",
+      "note": "a service account is declared and the deployment reports none: not proven in sync"
+    },
+    {
       "id": "drift-missing",
       "category": "drift",
       "value": "missing",
