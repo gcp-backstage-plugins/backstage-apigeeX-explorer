@@ -318,7 +318,10 @@ unchanged, and `drift.exclusions[]` does not apply to it.
 - Shared flows are not in a Space and are not evaluated.
 - Environment names are compared exactly. A name of the list that is not in `knownEnvironments` (all the environments
   of the organisation, not only the configured ones) is a warning with its JSON pointer.
-- The report carries the coverage of the snapshot: with `partial`, no finding does not mean no deployment outside.
+- The report lists in `notCheckedEnvironments` the environments that exist and that the snapshot did not read
+  (`knownEnvironments`, the snapshot's own list and those its deployments name): a deployment there gives no finding,
+  so they are "not checked". Its `coverage` is then `partial`, as with a partial snapshot: no finding does not mean no
+  deployment outside.
 
 The API and the matrix do not show it yet: issues #20 and #23.
 
@@ -330,3 +333,17 @@ is `changed`. One difference from the other attributes: when the document declar
 not `changed`, it is listed under `unobserved` on the finding, which is then `unknown` (`attribute-not-observed`)
 unless another attribute already makes it `changed`. Never `in-sync`. The reason: no reference says that the listings
 fill the field, so its absence proves neither a gap nor a match. It does not count as a deviation.
+
+## Amendment, PR #140 (2026-12-24): environments that are not checked
+
+The plugin reads the configured environments only (ADR 0003). Nothing about the others is an all-clear:
+
+- The snapshot carries `notCheckedEnvironments` (absent when empty): the environments that a deployment listing names
+  and that the run did not read, and those that answered 404. It is part of the completeness of the snapshot and does
+  not change `coverage`, which says whether what was read is complete.
+- `computeDrift`, `buildMatrix` and `checkAllowedEnvironments` each give `notCheckedEnvironments`: the snapshot's
+  list, the environments of its deployments and those they are asked about (declared ones, columns, known ones) that
+  the snapshot did not read. `computeDrift` counts no deviation for one that is not declared.
+- Limit: the names come from the deployment listings, so an environment that holds no deployment (only target
+  servers, flow hooks or key value maps) is not listed unless it is named otherwise; with a truncated listing
+  (`coverage: partial`) a name may be missing too.

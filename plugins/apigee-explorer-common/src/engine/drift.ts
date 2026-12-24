@@ -6,6 +6,7 @@ import {
 } from '../contracts';
 import type { DriftExclusion } from '../config';
 import type { ObservedSnapshot } from '../model';
+import { environmentsNotChecked } from './environments';
 
 // The drift engine of ADR 0004 section 5, under the operator's standing decision `drift.policy`: Apigee X is the truth
 // of what runs, the desired state is compared to it, and the slightest gap on a declared attribute is a deviation.
@@ -158,6 +159,12 @@ export interface DriftReport {
   findings: DriftFinding[];
   /** Report-level deviations, the staleness, invalidity or absence first. */
   deviations: DriftReportDeviation[];
+  /**
+   * Environments that are known (declared, deployed in, or said so by the snapshot) and that the snapshot did not
+   * read: nothing of them is compared, so no finding about them is not "no drift". Sorted. A declared one also gives
+   * the deviation `inventory-incomplete`; one that is only known is not a deviation.
+   */
+  notCheckedEnvironments: string[];
   /** Exclusions that matched no item: visible, not fatal, not a deviation. */
   unusedExclusions: DriftExclusion[];
   desiredState: DriftDesiredStateInfo;
@@ -680,6 +687,10 @@ export function computeDrift(
   return {
     findings,
     deviations,
+    notCheckedEnvironments: environmentsNotChecked(
+      observed,
+      doc?.environments.map(e => e.name),
+    ),
     unusedExclusions: exclusions.filter(x => !used.has(x)).map(x => ({ ...x })),
     desiredState: info,
     counts: {

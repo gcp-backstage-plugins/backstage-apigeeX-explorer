@@ -29,9 +29,18 @@ const dep = (
   kind: Deployment['kind'] = 'proxy',
 ): Deployment => ({ kind, name, environment, revision });
 
+const read = (names: readonly string[]) =>
+  names.map(environment => ({
+    environment,
+    targetServers: [],
+    flowHooks: [],
+    keyValueMaps: [],
+  }));
+
 const snapshot = (
   deployments: Deployment[],
   coverage: ObservedSnapshot['coverage'] = 'complete',
+  collected: readonly string[] = KNOWN,
 ): ObservedSnapshot => ({
   organization: 'my-org',
   collectedAt: '2026-11-30T12:00:00Z',
@@ -43,7 +52,7 @@ const snapshot = (
   revisionInfo: [],
   organizationKeyValueMaps: [],
   proxyKeyValueMaps: [],
-  environments: [],
+  environments: read(collected),
 });
 
 const check = (
@@ -142,7 +151,11 @@ describe('checkAllowedEnvironments', () => {
   it('does not restrict shared flows', () => {
     const report = check(
       restricted,
-      snapshot([dep('proxy-a', 'env-b', '1', 'sharedFlow')]),
+      snapshot([
+        // the proxy of the Space is where it may be; a shared flow of the same name is elsewhere
+        dep('proxy-a', 'env-a'),
+        dep('proxy-a', 'env-b', '1', 'sharedFlow'),
+      ]),
     );
     expect(report.findings).toEqual([]);
   });
@@ -184,5 +197,51 @@ describe('checkAllowedEnvironments', () => {
     expect(check(restricted, snapshot([...list].reverse()))).toEqual(
       check(restricted, snapshot(list)),
     );
+  });
+
+  it('lists a known environment the snapshot did not read as not checked, never a complete all-clear', () => {
+    const report = check(
+      restricted,
+      snapshot([dep('proxy-a', 'env-a')], 'complete', ['env-a']),
+    );
+    expect(report.findings).toEqual([]);
+    expect(report.notCheckedEnvironments).toEqual(['env-b', 'env-c']);
+    expect(report.coverage).toBe('partial');
+  });
+
+  it('takes the environments the snapshot says it did not check, and those its deployments name', () => {
+    const report = check(
+      restricted,
+      {
+        ...snapshot([dep('proxy-a', 'env-y')], 'complete', ['env-a']),
+        notCheckedEnvironments: ['env-z', 'env-a'],
+      },
+      ['env-a'],
+    );
+    expect(report.notCheckedEnvironments).toEqual(['env-y', 'env-z']);
+    expect(report.coverage).toBe('partial');
+  });
+
+  it('is complete when every known environment was read', () => {
+    const report = check(restricted, snapshot([dep('proxy-a', 'env-a')]));
+    expect(report.notCheckedEnvironments).toEqual([]);
+    expect(report.coverage).toBe('complete');
+  });
+
+  it('matches the Space ids of the resolution without regard to case', () => {
+    const report = checkAllowedEnvironments(
+      restricted,
+      {
+        bySpace: [
+          {
+            ...resolveSpaces(restricted, ['proxy-a']).bySpace[0],
+            id: 'SPACE-A',
+          },
+        ],
+      },
+      snapshot([dep('proxy-a', 'env-b')]),
+      { knownEnvironments: KNOWN },
+    );
+    expect(report.findings.map(f => f.environment)).toEqual(['env-b']);
   });
 });
