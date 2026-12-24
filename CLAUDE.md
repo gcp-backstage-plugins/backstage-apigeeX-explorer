@@ -41,7 +41,7 @@ vendored in `.harness/`. Status: pre-alpha, the code is built in lots (`docs/LOT
   `import()`, `require()` and `import x = require()` of a forbidden package, with a string literal or an
   expression-free template literal as specifier; a computed specifier, `require.resolve` and `module.require` are not seen); `yarn test` runs every package's tests (check the count, 0
   tests is not green). Yarn is the release committed in `.yarn/releases` (`yarnPath`), no Corepack needed.
-- Per package: `yarn workspace <name> test|lint|build` (names in each `plugins/*/package.json`, unscoped for now, DEC-1).
+- Per package: `yarn workspace <name> test|lint|build` (names in each `plugins/*/package.json`, scope `@gcp-backstage`).
   The Backstage release in use is `backstage.json`; upgrades go through `yarn backstage-cli versions:bump`, not
   Dependabot. `yarn new` is the Backstage CLI generator: check what it generates against ADR 0001 (New Backend System,
   new frontend system), never keep a legacy `createRouter` wiring.
