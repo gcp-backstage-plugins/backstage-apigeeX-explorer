@@ -143,11 +143,11 @@ States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 
 
 ## Quick start
 
-**Not yet released.** There is nothing to install in a Backstage app: the four packages exist but give no
-user-facing feature yet, and nothing is published to npm. When the first feature lot ships, the exact commands will appear here and in
-[HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md).
+**Not yet released**: the four packages give no user-facing feature yet, and nothing is published to npm. To put
+today's health route in a Backstage app, install from GitHub:
+[HOW_TO_INTEGRATE.md › Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github).
 
-What you can do today (Node `^24.15.0 || ^26.13.0`; Yarn is the release committed in `.yarn/releases`, so Corepack
+To work on the plugin itself (Node `^24.15.0 || ^26.13.0`; Yarn is the release committed in `.yarn/releases`, so Corepack
 is not required):
 
 ```bash

@@ -213,11 +213,9 @@ Two rules already hold, whatever the final document says:
 
 **Inputs**: Backstage repository (1.3); `templates/app-config.example.yaml`.
 
-**Do**: add the two plugin packages (`plugins/apigee-explorer` for the app, `plugins/apigee-explorer-backend` for the
-backend; `plugins/apigee-explorer-common` comes as their dependency, and the catalog module
-`plugins/catalog-backend-module-apigee-explorer` is optional, ADR 0001), register the backend plugin with the New Backend System, add the frontend route, and fill the configuration
-from the example. Add the plugin packages with the package manager (exact command 🚧 Planned, see
-[docs/LOTS.md](docs/LOTS.md)); keep the `@backstage/*` versions aligned with `backstage-cli versions:bump`
+**Do**: install the packages [from GitHub](#install-from-github) (the backend plugin and the frontend plugin;
+`-common` comes as their dependency; the catalog module is optional, ADR 0001), then fill the configuration from
+the example. Keep the `@backstage/*` versions aligned with `backstage-cli versions:bump`
 ([keeping Backstage updated](https://backstage.io/docs/getting-started/keeping-backstage-updated)).
 
 **Outputs**: a PR in the Backstage repository that builds.
@@ -237,8 +235,116 @@ key is logged at backend start-up by its exact name and the plugin still starts;
 
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): package names, install commands and the frontend route are defined by
-> the scaffold and feature lots; none is documented here until it exists.
+> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the frontend route and the npm install commands; neither exists yet.
+
+### Install from GitHub
+
+The packages are not on npm yet: your application takes them from this repository, pinned to a commit (SUITE.md §2,
+[how gcp-core does it](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/master/docs/adr/0004-distribution-as-git-dependency.md)).
+Yarn clones the repository, installs it and builds each package, once per commit.
+
+**What you get today**: a backend plugin that checks the `apigeeExplorer` configuration and answers
+`GET /api/apigee-explorer/health`. **It does nothing else yet**: it does not call Apigee, so it needs no cloud access,
+no IAM grant and no database of its own; there is **no page**, no menu entry and no card (the frontend plugin only
+registers its id); the catalog module is empty and adds no entity; `demo: true` serves no synthetic data. It has no
+shadow mode because it writes nothing. Phases 2 to 4 are not needed to install it.
+
+**Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes), on the **new backend system** and the
+**new frontend system** (there is no legacy frontend export), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
+to `github.com` from the machines that install; `<sha>`, the full commit of this repository you install (a commit of
+`master`, or the one of the pull request you were asked to try).
+
+1. In the **root** `package.json`, add these lines to `resolutions` (keep yours). The packages refer to each other by
+   version numbers that no registry has; without these lines `yarn install` fails on the first missing one. Leave out
+   the catalog module line if you do not install that module:
+
+```json
+  "resolutions": {
+    "@gcp-backstage/backstage-plugin-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-apigee-explorer-backend": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-backend&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-apigee-explorer-common": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-common&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer&commit=<sha>"
+  }
+```
+
+2. In `packages/backend/package.json`, add to `dependencies` (the second line only for the optional catalog module):
+
+```json
+    "@gcp-backstage/backstage-plugin-apigee-explorer-backend": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-backend&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer&commit=<sha>"
+```
+
+3. In `packages/app/package.json`, add to `dependencies`:
+
+```json
+    "@gcp-backstage/backstage-plugin-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer&commit=<sha>"
+```
+
+4. Wire the backend in `packages/backend/src/index.ts`, before `backend.start()`. A dependency alone loads nothing in
+   the backend (health then answers `404`):
+
+```ts
+backend.add(import('@gcp-backstage/backstage-plugin-apigee-explorer-backend'));
+// optional, empty today:
+backend.add(import('@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer'));
+```
+
+   The frontend needs no code when `app.packages` is `all` in your `app-config.yaml` (a new application has it);
+   otherwise add the default export of `@gcp-backstage/backstage-plugin-apigee-explorer` to the `features` of `createApp`.
+
+5. From the root: `yarn install`, then `yarn tsc`, `yarn build:all` and `yarn start`. Commit the `package.json` files,
+   `packages/backend/src/index.ts` and `yarn.lock`; a CI that runs `yarn install --immutable` then installs the same
+   commit.
+
+**To check it**, without any cloud access: with no `apigeeExplorer` section the backend logs one warning
+(`apigeeExplorer is not configured`) and starts; `apigeeExplorer: { demo: true }` in `app-config.yaml` removes the
+warning. The health route needs a signed-in caller: without a token it answers `401`. With the guest sign-in of a new
+application, on your own machine:
+
+```bash
+TOKEN=$(curl -s http://localhost:7007/api/auth/guest/refresh | node -p 'JSON.parse(require("fs").readFileSync(0)).backstageIdentity.token')
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:7007/api/apigee-explorer/health   # {"status":"ok"}
+```
+
+**To move to a newer commit**: replace `<sha>` in every line above, then run `yarn install`, `yarn tsc` and
+`yarn build:all`.
+
+| What you see | What to do |
+| --- | --- |
+| `yarn install`: a `@gcp-backstage/…` package is not found on the registry (`404`) | A line of step 1 is missing: add the one for the package the message names |
+| `yarn install`: `Packing … failed`, and in the log file Yarn names, `Node … does not satisfy …` | Install and build with a Node of the range above |
+| `yarn install`: `Packing … failed`, and in that log, `prepack-git: the build of … failed` | The errors are above that line; check the commit you pinned passed CI |
+| `yarn build:all` or `yarn start` stops with `Cannot read properties of undefined (reading 'join')` in `CliInitializer`, with or without this plugin | A new application resolved `@backstage/cli-module-*` releases newer than its CLI: see below |
+
+A new application of `@backstage/create-app@0.9.4` (Backstage 1.57.0) keeps `@backstage/cli` 0.36.8 but, from
+2026-12-15, resolves newer CLI modules that do not work with it. This is not caused by the plugin. Until your
+application moves to a newer Backstage release, add these lines to the root `resolutions`, then run `yarn install`
+(remove them when you upgrade):
+
+```json
+  "resolutions": {
+    "@backstage/cli-defaults": "0.1.8",
+    "@backstage/cli-module-actions": "0.1.5",
+    "@backstage/cli-module-auth": "0.1.6",
+    "@backstage/cli-module-build": "0.1.10",
+    "@backstage/cli-module-catalog": "0.2.1",
+    "@backstage/cli-module-config": "0.1.9",
+    "@backstage/cli-module-github": "0.1.6",
+    "@backstage/cli-module-info": "0.1.6",
+    "@backstage/cli-module-lint": "0.1.7",
+    "@backstage/cli-module-maintenance": "0.1.7",
+    "@backstage/cli-module-migrate": "0.2.3",
+    "@backstage/cli-module-new": "0.1.9",
+    "@backstage/cli-module-package-manager-yarn": "0.1.5",
+    "@backstage/cli-module-scaffolder": "0.2.1",
+    "@backstage/cli-module-search": "0.2.1",
+    "@backstage/cli-module-test-jest": "0.1.8",
+    "@backstage/cli-module-translations": "0.1.6"
+  }
+```
+
+**Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
+`github.com`, or company policy forbids dependencies built at install time.
 
 ## Phase 6. Verify
 
