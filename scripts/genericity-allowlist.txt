@@ -26,11 +26,7 @@ url-host  *  apigee.googleapis.com  # Apigee API service endpoint, technical def
 url-host  docs/adr/0003-*  www.googleapis.com  # OAuth scope identifier .../auth/cloud-platform, a documented constant
 url-host  plugins/apigee-explorer-backend/src/apigee/auth*.ts  www.googleapis.com  # same OAuth scope identifier, in the credentials helper (ADR 0003 section 2) and its test
 url-host  docs/adr/0003-*  token.actions.githubusercontent.com  # GitHub Actions OIDC issuer, documented by GitHub
-url-host  docs/adr/0002-*  francoisgn.github.io  # the contracts' $id namespace, a product constant of this project (ADR 0002)
-url-host  schemas/*.schema.json  francoisgn.github.io  # `$id` of the published schemas, generated from the contracts: a product constant of this project (ADR 0002 section 6)
 url-host  schemas/*.schema.json  json-schema.org  # `$schema` of the published schemas: the JSON Schema draft 2020-12 meta-schema identifier
-url-host  plugins/apigee-explorer-common/src/contracts/jsonSchema.ts  francoisgn.github.io  # base of the schemas' `$id`, the product constant above (ADR 0002 section 6)
-url-host  plugins/apigee-explorer-common/src/contracts/jsonSchema.test.ts  francoisgn.github.io  # the test pins that `$id` literally
 url-host  plugins/apigee-explorer-common/src/contracts/jsonSchema.test.ts  json-schema.org  # the test pins the `$schema` draft 2020-12 identifier
 url-host  README.md  img.shields.io  # README technology badges (harness README standard)
 url-host  README.md  buymeacoffee.com  # maintainer sponsorship badge link (suite convention)

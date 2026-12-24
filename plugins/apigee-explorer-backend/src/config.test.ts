@@ -8,7 +8,7 @@ import { AppConfig } from '@backstage/config';
 import {
   APIGEE_EXPLORER_CONFIG_DEFAULTS,
   readApigeeExplorerConfig,
-} from 'backstage-plugin-apigee-explorer-common';
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';

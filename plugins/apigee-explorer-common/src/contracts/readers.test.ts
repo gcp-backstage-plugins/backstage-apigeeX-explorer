@@ -34,13 +34,25 @@ describe('contract constants', () => {
 
 describe.each(documents)(
   '$name reader envelope',
-  ({ parse, base, identityKey }) => {
+  ({ name, parse, base, identityKey }) => {
     it('accepts a valid document given as an object or as its text', () => {
       const doc = base();
       const fromObject = parse(doc);
       const fromText = parse(JSON.stringify(doc));
       expect(fromObject).toEqual({ ok: true, data: doc, warnings: [] });
       expect(fromText).toEqual(fromObject);
+    });
+
+    it.each([
+      // The reader never looks at the value: an address that is no longer the `$id` reads the same.
+      ['a former `$id`', 'https://old.example.com/schemas/v1/'],
+      [
+        'the current `$id`',
+        'https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v1/',
+      ],
+    ])('reads a document that names %s in `$schema`', (_label, idBase) => {
+      const doc = { $schema: `${idBase}${name}.schema.json`, ...base() };
+      expect(parse(doc)).toEqual({ ok: true, data: doc, warnings: [] });
     });
 
     it.each([

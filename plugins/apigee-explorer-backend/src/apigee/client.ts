@@ -1,4 +1,4 @@
-import { APIGEE_EXPLORER_CONFIG_DEFAULTS } from 'backstage-plugin-apigee-explorer-common';
+import { APIGEE_EXPLORER_CONFIG_DEFAULTS } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { AccessTokenProvider, createAdcTokenProvider } from './auth';
 import { collectInventory } from './collect';
 import { ApigeeHttp, ApigeeLogger } from './http';

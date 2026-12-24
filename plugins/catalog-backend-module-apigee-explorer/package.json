@@ -1,5 +1,5 @@
 {
-  "name": "backstage-plugin-catalog-backend-module-apigee-explorer",
+  "name": "@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer",
   "version": "0.0.0",
   "license": "Apache-2.0",
   "private": true,

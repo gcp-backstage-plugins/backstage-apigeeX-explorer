@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   entityRef,
   ENTITY_NAME_PATTERN,
+  schemaReferenceField,
   schemaVersionField,
   text,
 } from './fields';
@@ -86,6 +87,7 @@ const spaceSchema = z.strictObject({
  */
 export const spacesSchema = z
   .strictObject({
+    $schema: schemaReferenceField,
     schemaVersion: schemaVersionField,
     spaces: z.array(spaceSchema).meta({
       description:

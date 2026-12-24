@@ -1,5 +1,5 @@
 {
-  "name": "backstage-plugin-apigee-explorer-common",
+  "name": "@gcp-backstage/backstage-plugin-apigee-explorer-common",
   "version": "0.0.0",
   "license": "Apache-2.0",
   "private": true,
@@ -10,9 +10,9 @@
     "role": "common-library",
     "pluginId": "apigee-explorer",
     "pluginPackages": [
-      "backstage-plugin-apigee-explorer",
-      "backstage-plugin-apigee-explorer-backend",
-      "backstage-plugin-apigee-explorer-common"
+      "@gcp-backstage/backstage-plugin-apigee-explorer",
+      "@gcp-backstage/backstage-plugin-apigee-explorer-backend",
+      "@gcp-backstage/backstage-plugin-apigee-explorer-common"
     ]
   },
   "sideEffects": false,

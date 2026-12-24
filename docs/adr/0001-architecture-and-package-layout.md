@@ -83,10 +83,14 @@ Facts that constrain the layout (read 2026-11-28):
 5. **Frontend**: the plugin targets the new frontend system (`createFrontendPlugin`, entity content and card
    blueprints) and also exports plain components (`EntityApigeeExplorerContent`, `EntityApigeeExplorerCard`) for
    apps still on the legacy frontend system. All logic sits in components and hooks shared by both.
-6. **npm names (proposed default, unscoped):** `backstage-plugin-apigee-explorer`,
-   `backstage-plugin-apigee-explorer-backend`, `backstage-plugin-apigee-explorer-common`,
-   `backstage-plugin-catalog-backend-module-apigee-explorer`. The final prefix or scope is an operator decision
-   taken before the first publish (see Open questions); a rename before 0.1.0 is mechanical.
+6. **npm names (amended 2026-12-23, #123):** `@gcp-backstage/backstage-plugin-apigee-explorer`,
+   `@gcp-backstage/backstage-plugin-apigee-explorer-backend`,
+   `@gcp-backstage/backstage-plugin-apigee-explorer-common`,
+   `@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer`: the suite's npm scope
+   (`docs/DECISIONS.md` › `packages.npm-scope`, `packages.publication`). The packages stay `private: true` and nothing
+   is published without the operator's approval (#41); the npm organisation `gcp-backstage` exists since 2026-12-23.
+   This replaces the unscoped names first
+   proposed here.
 7. Non-code deliverables at the root: `schemas/` (generated, committed), `templates/`, `fixtures/` (synthetic
    Apigee organisation used by tests and demo mode), `docs/`.
 
@@ -101,8 +105,7 @@ Facts that constrain the layout (read 2026-11-28):
 ## Open questions
 
 - **Four packages instead of the two of the brief** (operator, DEC-5): accept, or fall back to option 2.
-- **npm scope / prefix** (operator): unscoped `backstage-plugin-…`, or a scope the operator owns on npm. Blocks only
-  LOT-029 (release workflow).
+- **npm scope:** answered on 2026-12-23 (point 6, #123).
 - The exact convention for exposing a new-frontend-system plugin and legacy components from one package (root vs
   `/alpha` entry point) was not found on the pages read; LOT-013 settles it against the Backstage release pinned in
   `backstage.json` and cites the page.

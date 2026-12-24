@@ -73,7 +73,10 @@ describe('common import boundary', () => {
       'a Backstage backend package',
       `import '@backstage/backend-plugin-api';\n`,
     ],
-    ['the frontend package', `import 'backstage-plugin-apigee-explorer';\n`],
+    [
+      'the frontend package',
+      `import '@gcp-backstage/backstage-plugin-apigee-explorer';\n`,
+    ],
   ])('fails on %s', (_name, code) => {
     expect(boundaryErrors(code).length).toBeGreaterThan(0);
   });

@@ -6,7 +6,7 @@ import {
   RawFlowHook,
   RawOrganization,
   RawTargetServer,
-} from 'backstage-plugin-apigee-explorer-common';
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import {
   ApigeeAuthError,
   ApigeeNotFoundError,
