@@ -194,3 +194,11 @@ Open questions of this ADR: none closed by the measurements (the two Zod questio
   `isValidNamespace` = `isValidDnsLabel`): a name is 1 to 63 characters, starts and ends with an alphanumeric, with
   `-`, `_` and `.` inside; a namespace is alphanumerics separated by one or more `-`, accepted in either case since
   Backstage lower-cases a reference.
+
+## Amendment, issue #125 (2026-12-24): schema 1.1
+
+The first additive minor (§6). `spaces[].allowedEnvironments`: optional, at least one environment name, no name twice
+(`minItems`, `uniqueItems`, both enforced by the reader too). `SCHEMA_VERSION` is `1.1` and `SUPPORTED_SCHEMA_MINOR` 1
+for both documents; a 1.0 document is read as before. A document that uses a 1.1 property says `"1.1"`: an earlier
+reader then ignores the property with a warning, and refuses the document if it says `"1.0"`. A validator holding a
+copy of the 1.0 JSON Schema rejects the new property (`additionalProperties: false`): update the copy first.

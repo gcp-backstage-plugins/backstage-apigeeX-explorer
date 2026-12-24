@@ -305,3 +305,19 @@ None changes the policy or the compared list; each is additive and can be revisi
   only in case or whitespace, and `reason` (the exclusion's, or the cause of an `unknown`). Report-level deviations count
   in the report's deviation total, not in the per-environment counts. Counts per Space are computed by LOT-019 from the
   findings (`countDriftFindings`) and the Spaces resolver (LOT-009), since the engine does not take the Spaces.
+
+## Amendment, issue #125 (2026-12-24): environments a Space may deploy in
+
+`spaces.json` 1.1 adds `spaces[].allowedEnvironments` (ADR 0002). `checkAllowedEnvironments(spaces, resolution,
+observed, { knownEnvironments })`, a pure function of `-common`, gives one finding per proxy and environment outside the
+list of the proxy's Space. It is an additional finding: `computeDrift`, its counts and the decision `drift.policy` are
+unchanged, and `drift.exclusions[]` does not apply to it.
+
+- A Space without the list has no restriction; neither has a Space known only from the catalog annotations.
+- A proxy in a conflict between Spaces, or unassigned, is not evaluated.
+- Shared flows are not in a Space and are not evaluated.
+- Environment names are compared exactly. A name of the list that is not in `knownEnvironments` (all the environments
+  of the organisation, not only the configured ones) is a warning with its JSON pointer.
+- The report carries the coverage of the snapshot: with `partial`, no finding does not mean no deployment outside.
+
+The API and the matrix do not show it yet: issues #20 and #23.
