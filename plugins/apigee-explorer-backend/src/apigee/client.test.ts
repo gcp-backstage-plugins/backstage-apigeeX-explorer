@@ -137,6 +137,29 @@ describe('collectInventory on the recorded fixtures', () => {
       ).length,
     );
     expect(result.snapshot.coverage).toBe('complete');
+    // the other environments that a deployment names are said not checked, never read as empty (#140)
+    expect(result.snapshot.notCheckedEnvironments).toEqual(
+      ENVS.filter(e => e !== 'env-dev').sort(),
+    );
+  });
+
+  it('counts an environment that only a shared flow deployment names as not checked', async () => {
+    const fixtures = fixtureTransport({
+      respond: (_request, key) =>
+        key.includes('/deployments') && key.includes('sharedFlows=true')
+          ? json(200, {
+              deployments: [
+                {
+                  environment: 'env-shared-only',
+                  apiProxy: 'common-auth',
+                  revision: '1',
+                },
+              ],
+            })
+          : undefined,
+    });
+    const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+    expect(result.snapshot.notCheckedEnvironments).toEqual(['env-shared-only']);
   });
 
   it('puts the time of the start of the run in collectedAt', async () => {

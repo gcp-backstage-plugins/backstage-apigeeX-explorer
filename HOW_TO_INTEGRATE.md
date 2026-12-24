@@ -154,7 +154,9 @@ characters (`schemas/README.md` lists them), so your JSON Schema validator catch
 `"schemaVersion": "1.1"`. If the platform team restricts where a Space deploys, list the environment names in its
 `allowedEnvironments` (leave it out for no restriction; never an empty list). The deployments outside the list will be
 reported once the plugin's API and matrix show them (planned, issues #20 and #23); the check itself exists
-(`checkAllowedEnvironments`). Validate the file before committing it, with any JSON Schema validator that supports draft
+(`checkAllowedEnvironments`). The plugin reads the configured environments only: the others that a deployment
+names are reported as "not checked", never as compliant, so configure every environment you want checked (or
+`environments: all`). Validate the file before committing it, with any JSON Schema validator that supports draft
 2020-12, against the schema file. Some rules cannot be expressed in JSON Schema and are checked by the plugin's reader
 when it reads the file: Space ids are unique (compared case-insensitively, `Orders` and `orders` collide); in
 `desired-state.json`, an environment is listed once, and within one environment each proxy, shared flow, target server
