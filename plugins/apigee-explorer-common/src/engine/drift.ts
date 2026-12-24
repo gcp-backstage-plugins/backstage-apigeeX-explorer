@@ -5,7 +5,7 @@ import {
   type DesiredStateResourceType,
 } from '../contracts';
 import type { DriftExclusion } from '../config';
-import type { ObservedSnapshot } from '../model';
+import type { ObservedSnapshot, SnapshotCoverage } from '../model';
 
 // The drift engine of ADR 0004 section 5, under the operator's standing decision `drift.policy`: Apigee X is the truth
 // of what runs, the desired state is compared to it, and the slightest gap on a declared attribute is a deviation.
@@ -38,6 +38,14 @@ export type DriftReportDeviation =
   | 'inventory-incomplete';
 
 /**
+ * A gap that is not a deviation: `api-products-not-compared`, the document declares API products and the comparison is
+ * switched off.
+ *
+ * @public
+ */
+export type DriftReportWarning = 'api-products-not-compared';
+
+/**
  * The desired state as the caller found it: a document that passed the contract reader, one that did not, or none
  * although drift is configured. "Drift is not configured" is not a case: the caller does not run the engine.
  *
@@ -60,6 +68,11 @@ export interface DriftOptions {
   maxDesiredAgeHours: number;
   /** `apigeeExplorer.drift.exclusions[]`, the only way to silence an item. Defaults to none. */
   exclusions?: readonly DriftExclusion[];
+  /**
+   * `apigeeExplorer.drift.compareApiProducts`. Off by default: API products are then neither compared nor reported
+   * (decision `drift.api-products`).
+   */
+  compareApiProducts?: boolean;
 }
 
 /**
@@ -158,6 +171,10 @@ export interface DriftReport {
   findings: DriftFinding[];
   /** Report-level deviations, the staleness, invalidity or absence first. */
   deviations: DriftReportDeviation[];
+  /** Absent when there is none. */
+  warnings?: DriftReportWarning[];
+  /** Present only when API products are compared: whether the list read from Apigee was whole. */
+  apiProducts?: { coverage: SnapshotCoverage };
   /** Exclusions that matched no item: visible, not fatal, not a deviation. */
   unusedExclusions: DriftExclusion[];
   desiredState: DriftDesiredStateInfo;
@@ -297,9 +314,17 @@ function proxyEnvironments(o: ObservedSnapshot): Map<string, Set<string>> {
 }
 
 /** The observed items, from the snapshot alone. */
-function observedItems(o: ObservedSnapshot): Item[] {
+function observedItems(o: ObservedSnapshot, products: boolean): Item[] {
   const items: Item[] = [];
   const add = (i: Item) => items.push(i);
+  for (const p of products ? o.apiProducts?.items ?? [] : []) {
+    add({
+      resourceType: 'apiProduct',
+      environment: null,
+      name: p.name,
+      value: p as unknown as Record<string, Json>,
+    });
+  }
   for (const d of o.deployments) {
     add({
       resourceType: d.kind,
@@ -372,6 +397,7 @@ function observedItems(o: ObservedSnapshot): Item[] {
 function declaredItems(
   doc: DesiredStateDocument,
   observed: ObservedSnapshot,
+  products: boolean,
 ): Item[] {
   const deployed = proxyEnvironments(observed);
   const listedProxyMaps = new Set(
@@ -385,6 +411,14 @@ function declaredItems(
       scope: 'organization',
       name: m.name,
       value: {},
+    });
+  }
+  for (const p of products ? doc.apiProducts ?? [] : []) {
+    items.push({
+      resourceType: 'apiProduct',
+      environment: null,
+      name: p.name,
+      value: p as unknown as Record<string, Json>,
     });
   }
   for (const env of doc.environments) {
@@ -513,6 +547,9 @@ export function countDriftFindings(
  *   `in-sync`. An attribute the document omits is not managed: it is listed under `notDeclared` and never compared.
  *   A declared service account that the deployment does not report is listed under `unobserved` and, without another
  *   difference, makes the item `unknown` (`attribute-not-observed`).
+ * - API products (organisation scope) are compared only with `compareApiProducts`; without it a document that declares
+ *   some gets the warning `api-products-not-compared`. A product list that was not read, refused or truncated makes a
+ *   declared and not observed product `unknown`.
  * - An explicit exclusion (resource type, optional environment, exact name or `*` pattern; the first match gives the
  *   reason) turns an item into `excluded`; an exclusion matching no item is returned in `unusedExclusions`.
  * - A stale, invalid or absent desired state makes every item `unknown`, with the report-level deviation. With an
@@ -582,8 +619,9 @@ export function computeDrift(
   if (unknownReason) deviations.push(unknownReason);
 
   // 2. Items of both sides.
-  const obs = indexItems(observedItems(observed));
-  const dec = indexItems(doc ? declaredItems(doc, observed) : []);
+  const products = options.compareApiProducts === true;
+  const obs = indexItems(observedItems(observed, products));
+  const dec = indexItems(doc ? declaredItems(doc, observed, products) : []);
 
   // 3. Is the inventory complete? Partial coverage, or a declared environment the snapshot did not observe.
   const observedEnvs = new Set(observed.environments.map(e => e.environment));
@@ -595,10 +633,14 @@ export function computeDrift(
       : [],
   );
   const partial = observed.coverage === 'partial';
-  if (partial || unobservedDeclaredEnvs.size)
+  // A product list not read, refused or truncated is never complete; it says nothing about the other resources.
+  const productsPartial =
+    products && observed.apiProducts?.coverage !== 'complete';
+  if (partial || unobservedDeclaredEnvs.size || productsPartial)
     deviations.push('inventory-incomplete');
-  const incompleteAt = (environment: string | null) =>
+  const incompleteAt = ({ environment, resourceType }: Item) =>
     partial ||
+    (productsPartial && resourceType === 'apiProduct') ||
     (environment !== null && unobservedDeclaredEnvs.has(environment));
 
   // 4. One finding per item.
@@ -640,7 +682,7 @@ export function computeDrift(
     } else if (o && !d) {
       findings.push(finding('unmanaged'));
     } else if (d && !o) {
-      findings.push(declaredOnly(d, finding, incompleteAt(d.environment)));
+      findings.push(declaredOnly(d, finding, incompleteAt(d)));
     } else if (o && d) {
       findings.push(compare(o, d, finding));
     }
@@ -680,6 +722,20 @@ export function computeDrift(
   return {
     findings,
     deviations,
+    ...(!products &&
+    desired.status === 'loaded' &&
+    desired.document.apiProducts?.length
+      ? { warnings: ['api-products-not-compared' as const] }
+      : {}),
+    ...(products
+      ? {
+          apiProducts: {
+            coverage: productsPartial
+              ? ('partial' as const)
+              : ('complete' as const),
+          },
+        }
+      : {}),
     unusedExclusions: exclusions.filter(x => !used.has(x)).map(x => ({ ...x })),
     desiredState: info,
     counts: {
@@ -713,6 +769,12 @@ function declaredOnly(d: Item, make: Make, incomplete: boolean): DriftFinding {
     : make('missing');
 }
 
+/** Two lists holding the same strings, in whatever order. */
+function sameMembers(a: Json, b: Json): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  return same([...a].sort(), [...b].sort());
+}
+
 /** Both present: every declared attribute is compared exactly; an omitted one is listed, never compared. */
 function compare(o: Item, d: Item, make: Make): DriftFinding {
   const attributes: DriftAttributeChange[] = [];
@@ -732,6 +794,9 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
     }
     if (same(expected, actual)) continue;
     const change: DriftAttributeChange = { attribute, expected, actual };
+    // The lists of an API product are compared in order like every list; say so when nothing but the order differs.
+    if (o.resourceType === 'apiProduct' && sameMembers(expected, actual))
+      change.hint = 'differs only in order from the observed value';
     if (typeof expected === 'string' && typeof actual === 'string') {
       const how = nearMiss(expected, actual);
       if (how) change.hint = `differs only in ${how} from the observed value`;

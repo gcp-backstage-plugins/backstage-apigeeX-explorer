@@ -72,6 +72,7 @@ into the engine" (`.harness/docs/ESSENTIALS.md`).
      | Target server | name | presence; `host`, `port`, `enabled`, `protocol`, `tls.enabled`, `tls.clientAuthEnabled`, `tls.ignoreValidationErrors`, `tls.enforce`, `tls.protocols`, `tls.ciphers`, `tls.keyStore`, `tls.keyAlias`, `tls.trustStore`, `tls.commonName.value`, `tls.commonName.wildcardMatch` |
      | Flow hook | hook point (`PreProxyFlowHook`, `PostProxyFlowHook`, `PreTargetFlowHook`, `PostTargetFlowHook`) | attached shared flow (or none) |
      | Key value map (names only; environment, organisation and proxy scope) | scope + name | presence |
+     | API product (organisation; only with `drift.compareApiProducts`) | name | presence; `displayName`, `approvalType`, `environments`, `proxies`, `quota.limit`, `quota.interval`, `quota.timeUnit` |
 
      Sources of the observed side:
      [TargetServer and TlsInfo](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.targetservers)
@@ -330,3 +331,19 @@ is `changed`. One difference from the other attributes: when the document declar
 not `changed`, it is listed under `unobserved` on the finding, which is then `unknown` (`attribute-not-observed`)
 unless another attribute already makes it `changed`. Never `in-sync`. The reason: no reference says that the listings
 fill the field, so its absence proves neither a gap nor a match. It does not count as a deviation.
+
+## Amendment, issue #127 (2026-12-24): API products, behind a switch
+
+Decision `drift.api-products` (docs/DECISIONS.md). `computeDrift` takes `compareApiProducts`
+(`apigeeExplorer.drift.compareApiProducts`), **false by default**.
+
+- **Off:** observed and declared products are ignored; findings, counts and deviations are what they were. A document
+  that declares `apiProducts` gets the report warning `api-products-not-compared`.
+- **On:** products are items of the organisation scope (`environment: null`) with the attributes of the table of §5,
+  under `drift.policy`: `missing`, `unmanaged` (whatever `coverage` says), `changed`, exclusions as for any item.
+- **Partial:** a product list that was not read, refused or truncated (`apiProducts.coverage` of the snapshot, or no
+  `apiProducts` at all) gives `apiProducts.coverage: partial` in the report and the report deviation
+  `inventory-incomplete`; a declared product that is not observed is `unknown`. Other resources are unaffected.
+- **Lists** are compared in order, as every list of the table is; when only the order differs the entry has a `hint`.
+- **Not compared:** operation groups and their quotas, `apiResources`, `scopes`, `attributes`, the description and the
+  other fields of `ApiProduct`. A product that binds its proxies through operation groups is not covered by `proxies`.

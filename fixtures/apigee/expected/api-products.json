@@ -1,0 +1,46 @@
+{
+  "coverage": "complete",
+  "items": [
+    {
+      "name": "shop-public",
+      "displayName": "Shop public",
+      "approvalType": "auto",
+      "environments": [
+        "env-prod"
+      ],
+      "proxies": [
+        "orders-api",
+        "catalog-api"
+      ],
+      "quota": {
+        "limit": "100",
+        "interval": "1",
+        "timeUnit": "minute"
+      }
+    },
+    {
+      "name": "shop-partner",
+      "displayName": "Shop partner",
+      "approvalType": "auto",
+      "environments": [
+        "env-test",
+        "env-prod"
+      ],
+      "proxies": [
+        "payments-api"
+      ],
+      "quota": {
+        "limit": "5000",
+        "interval": "1",
+        "timeUnit": "day"
+      }
+    },
+    {
+      "name": "shop-internal",
+      "displayName": "Shop internal",
+      "approvalType": "manual",
+      "environments": [],
+      "proxies": []
+    }
+  ]
+}

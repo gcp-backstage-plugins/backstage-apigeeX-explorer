@@ -89,6 +89,11 @@ If your IaC sets the service account a proxy or a shared flow is deployed with, 
 reported as a difference. Where you deploy without one, leave the property out. The drift report that shows it is
 planned (issues #28 and #20).
 
+API products can be compared too. It is off by default: set `apigeeExplorer.drift.compareApiProducts: true` and
+declare them in `apiProducts` (schema 1.1) only if your IaC manages them, because every observed product you do not
+declare is then `unmanaged`. `environments` and `proxies` are compared in order, and operation groups are not compared.
+Reading the products and showing the result are planned (issues #15 and #28).
+
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,
 with the Apigee API field each attribute is compared with, in [`schemas/README.md`](schemas/README.md). Only the
 identity fields are required (the header, the organization, the environment names, the `name` of each resource, the
@@ -214,6 +219,10 @@ Two rules already hold, whatever the final document says:
   covers them but also reads the values of key value maps (`apigee.keyvaluemapentries.get` and `.list`, listed under
   that role in the
   [predefined roles reference](https://docs.cloud.google.com/iam/docs/roles-permissions/apigee)).
+
+Only if `apigeeExplorer.drift.compareApiProducts` is on, add `apigee.apiproducts.list`
+([organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list))
+to that role.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): `docs/iam-permissions.md` does not exist yet.
 

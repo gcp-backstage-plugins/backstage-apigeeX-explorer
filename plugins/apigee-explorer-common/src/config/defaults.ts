@@ -22,7 +22,7 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
     desiredState: { frequencyMinutes: 30, timeoutMinutes: 10 },
     spaces: { frequencyMinutes: 30, timeoutMinutes: 10 },
   },
-  drift: { maxDesiredAgeHours: 48 },
+  drift: { maxDesiredAgeHours: 48, compareApiProducts: false },
   refresh: {
     enabled: false,
     minIntervalSeconds: 300,

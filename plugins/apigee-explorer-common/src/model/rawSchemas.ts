@@ -287,6 +287,45 @@ const stats = object(
   },
 );
 
+/**
+ * ApiProduct, https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts
+ * (fields also in the REST API definition `GoogleCloudApigeeV1ApiProduct`, revision 20261212).
+ */
+const apiProduct = object(
+  { name: string },
+  {
+    displayName: string,
+    description: string,
+    approvalType: string,
+    attributes: anyValue,
+    apiResources: list(string),
+    proxies: list(string),
+    environments: list(string),
+    quota: string,
+    quotaInterval: string,
+    quotaTimeUnit: string,
+    quotaCounterScope: oneOf(
+      'QUOTA_COUNTER_SCOPE_UNSPECIFIED',
+      'PROXY',
+      'OPERATION',
+      'PRODUCT',
+    ),
+    scopes: list(string),
+    createdAt: int64,
+    lastModifiedAt: int64,
+    operationGroup: anyValue,
+    graphqlOperationGroup: anyValue,
+    grpcOperationGroup: anyValue,
+    llmOperationGroup: anyValue,
+    payloadOperationGroup: anyValue,
+    llmQuota: string,
+    llmQuotaInterval: string,
+    llmQuotaTimeUnit: string,
+    identityBindings: anyValue,
+    space: string,
+  },
+);
+
 /** Response schema per kind of recorded request (`kind` of `fixtures/apigee/dataset.json`). */
 export const RAW_RESPONSE_SCHEMAS = {
   // organizations.environments.list, targetservers.list, keyvaluemaps.list, flowhooks.list return a `ListValue`
@@ -294,6 +333,8 @@ export const RAW_RESPONSE_SCHEMAS = {
   // names these lists carry: element type unverified for the other three (fixtures/README.md, "Unverified").
   'environments.list': list(string),
   'apis.list': object({}, { proxies: list(apiProxy) }),
+  // organizations.apiproducts.list with expand=true (ListApiProductsResponse)
+  'apiproducts.list': object({}, { apiProduct: list(apiProduct) }),
   'sharedflows.list': object({}, { sharedFlows: list(sharedFlow) }),
   'deployments.list': object({}, { deployments: list(deployment) }),
   'apis.revisions.get': apiProxyRevision,
@@ -307,6 +348,9 @@ export const RAW_RESPONSE_SCHEMAS = {
 
 /** Raw response types, inferred from the schemas above. */
 export type RawApisList = Infer<(typeof RAW_RESPONSE_SCHEMAS)['apis.list']>;
+export type RawApiProductsList = Infer<
+  (typeof RAW_RESPONSE_SCHEMAS)['apiproducts.list']
+>;
 export type RawSharedFlowsList = Infer<
   (typeof RAW_RESPONSE_SCHEMAS)['sharedflows.list']
 >;

@@ -207,3 +207,9 @@ copy of the 1.0 JSON Schema rejects the new property (`additionalProperties: fal
 
 `environments[].proxies[].serviceAccount` and `environments[].sharedFlows[].serviceAccount`, optional non-empty
 strings, join the content of §8 (compared attributes of ADR 0004 §5). Part of the same minor 1.1.
+
+## Amendment, issue #127 (2026-12-24): `apiProducts` in schema 1.1
+
+Optional organisation-level `apiProducts[]` (`name`, `displayName`, `approvalType`, `environments[]`, `proxies[]`,
+`quota` with `limit`, `interval`, `timeUnit`, strings as the `ApiProduct` resource types them), and the value
+`apiProduct` of `coverage.resourceTypes`. A product name listed twice is refused by the reader (§7).

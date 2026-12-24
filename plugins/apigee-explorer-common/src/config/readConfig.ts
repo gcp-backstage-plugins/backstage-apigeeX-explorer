@@ -551,7 +551,11 @@ export function readApigeeExplorerConfig(
       desiredState: { ...D.schedules.desiredState },
       spaces: { ...D.schedules.spaces },
     },
-    drift: { maxDesiredAgeHours: D.drift.maxDesiredAgeHours, exclusions: [] },
+    drift: {
+      maxDesiredAgeHours: D.drift.maxDesiredAgeHours,
+      compareApiProducts: D.drift.compareApiProducts,
+      exclusions: [],
+    },
     refresh: {
       enabled: D.refresh.enabled,
       minIntervalSeconds: D.refresh.minIntervalSeconds,
@@ -689,7 +693,16 @@ export function readApigeeExplorerConfig(
     const p = `${ROOT}.drift`;
     const o = r.object(root.drift, p);
     if (!o) return out;
-    r.keys(o, ['maxDesiredAgeHours', 'exclusions'], p);
+    r.keys(o, ['maxDesiredAgeHours', 'compareApiProducts', 'exclusions'], p);
+    if (o.compareApiProducts !== undefined) {
+      if (typeof o.compareApiProducts === 'boolean')
+        out.compareApiProducts = o.compareApiProducts;
+      else
+        r.add(
+          `${p}.compareApiProducts`,
+          `must be a boolean (got ${describe(o.compareApiProducts)})`,
+        );
+    }
     if (o.maxDesiredAgeHours !== undefined) {
       out.maxDesiredAgeHours =
         r.int(o.maxDesiredAgeHours, `${p}.maxDesiredAgeHours`, 1) ??

@@ -53,6 +53,7 @@ describe('raw response schemas (written from the REST reference, strict)', () =>
     const samples: Record<string, unknown> = {
       'environments.list': ['env-dev'],
       'apis.list': { proxies: [{ name: 'orders-api' }] },
+      'apiproducts.list': { apiProduct: [{ name: 'product-a' }] },
       'sharedflows.list': { sharedFlows: [{ name: 'common-auth' }] },
       'deployments.list': { deployments: [] },
       'apis.revisions.get': { name: 'orders-api', revision: '1' },

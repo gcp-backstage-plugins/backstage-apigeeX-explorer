@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.0",
+  "schemaVersion": "1.1",
   "generatedAt": "2026-11-30T06:00:00Z",
   "generator": "example-iac-export",
   "organization": "my-org",
@@ -24,6 +24,39 @@
   "keyValueMaps": [
     {
       "name": "org-config"
+    }
+  ],
+  "apiProducts": [
+    {
+      "name": "shop-public",
+      "displayName": "Shop public",
+      "approvalType": "auto",
+      "environments": [
+        "env-prod"
+      ],
+      "proxies": [
+        "orders-api",
+        "catalog-api"
+      ],
+      "quota": {
+        "limit": "100",
+        "interval": "1",
+        "timeUnit": "minute"
+      }
+    },
+    {
+      "name": "shop-partner",
+      "approvalType": "manual",
+      "environments": [
+        "env-test",
+        "env-prod"
+      ],
+      "quota": {
+        "limit": "1000"
+      }
+    },
+    {
+      "name": "shop-retired"
     }
   ],
   "environments": [

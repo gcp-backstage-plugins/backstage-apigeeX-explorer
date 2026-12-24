@@ -51,7 +51,11 @@ describe('readApigeeExplorerConfig', () => {
         desiredState: { frequencyMinutes: 30, timeoutMinutes: 10 },
         spaces: { frequencyMinutes: 30, timeoutMinutes: 10 },
       },
-      drift: { maxDesiredAgeHours: 48, exclusions: [] },
+      drift: {
+        maxDesiredAgeHours: 48,
+        compareApiProducts: false,
+        exclusions: [],
+      },
       refresh: {
         enabled: false,
         minIntervalSeconds: 300,
@@ -764,5 +768,31 @@ describe('readApigeeExplorerConfig', () => {
         issues.find(i => i.path === `${ROOT}.allowedFetchHosts[1]`)?.message,
       ).toContain('host name');
     });
+  });
+});
+
+describe('drift.compareApiProducts', () => {
+  const readDrift = (drift: object) => {
+    const result = readApigeeExplorerConfig({
+      organizations: [{ name: 'my-org', environments: ['env-a'] }],
+      drift,
+    });
+    if (!result.configured) throw new Error('not configured');
+    return result;
+  };
+
+  it('is off by default and read when set', () => {
+    expect(readDrift({}).config.drift.compareApiProducts).toBe(false);
+    expect(
+      readDrift({ compareApiProducts: true }).config.drift.compareApiProducts,
+    ).toBe(true);
+  });
+
+  it('refuses a value that is not a boolean', () => {
+    const result = readDrift({ compareApiProducts: 'yes' });
+    expect(result.issues.map(i => i.path)).toEqual([
+      'apigeeExplorer.drift.compareApiProducts',
+    ]);
+    expect(result.invalidSections).toEqual(['drift']);
   });
 });

@@ -100,6 +100,11 @@ export interface Config {
        */
       maxDesiredAgeHours?: number;
       /**
+       * Compare API products with the `apiProducts` of the desired state. Off: they are neither read nor reported.
+       * @default false
+       */
+      compareApiProducts?: boolean;
+      /**
        * Explicit exclusions; each needs a `reason` and exactly one of `name` or `pattern`. A pattern that matches
        * everything (`*`) also needs `acknowledgeAll: true`. Define the whole list in one file.
        */

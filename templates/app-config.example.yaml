@@ -76,6 +76,9 @@ apigeeExplorer:
   drift:
     # Hours after which the desired state is reported stale.
     maxDesiredAgeHours: 48
+    # Also compare API products with `apiProducts` of the desired state. Off: they are neither read nor reported. On:
+    # a product observed and not declared is `unmanaged`, and the role needs `apigee.apiproducts.list`.
+    compareApiProducts: false
     # Explicit exclusions, each visible in the UI. `reason` is mandatory; give exactly one of `name` or `pattern`.
     # A pattern that matches everything (`*`) is refused unless the entry says `acknowledgeAll: true`.
     # exclusions:
