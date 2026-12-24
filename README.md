@@ -24,14 +24,14 @@
 </p>
 
 > [!IMPORTANT]
-> Pre-alpha, empty scaffold, no feature yet. See [Progress](#progress).
+> Pre-alpha, no usable feature yet. See [Progress](#progress).
 
 **TL;DR**: on a large Apigee X platform nobody can answer "what is deployed where, does it match the code, and is it
 still used?" without scripts and spreadsheets. This plugin answers it inside Backstage: proxies grouped into
 **Spaces**, a matrix across environments, **drift** against the desired state your IaC pipeline exports, **dormant
 endpoints** found from Apigee Analytics, and links to the right action. The repository is also **agent-ready**: a
 coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). Status:
-**pre-alpha, empty scaffold, no feature yet** (see [Progress](#progress)).
+**pre-alpha, no usable feature yet** (see [How it works](#how-it-works) for what exists).
 
 ## What it changes, concretely
 
@@ -46,13 +46,50 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 
 ## How it works
 
-![Planned architecture (target of 0.1.0, not shipped yet), left to right: Apigee X, the source of truth (Management API and Analytics stats), read by the scheduled collectors of the backend plugin, stored in the Backstage database, evaluated by the pure engines (matrix, drift, dormancy) of the common package, shown by the frontend plugin; below, the adopter CI publishes spaces.json and desired-state.json to the backend, and the optional catalog module feeds the Software Catalog whose entity pages host the frontend](docs/diagrams/architecture.svg)
+Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)). Today the backend plugin checks its
+configuration and answers a health route. The Apigee client, the contract readers and the engines are written and
+tested, but the plugin does not call them yet.
 
-<!-- Source: docs/diagrams/architecture.json → `python3 .harness/scripts/diagrams-render.py` → .excalidraw (scene,
-     editable on excalidraw.com). The .svg is Excalidraw's own export of that scene (Excalifont embedded), stamped with
-     `python3 .harness/scripts/diagrams-render.py --stamp architecture`: after a change, render, export again, stamp.
-     Commit the three files together. Banner and social preview: docs/assets/*.html rendered to PNG with Playwright
-     (deviceScaleFactor 1, 1280×320 and 1280×640). -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, and answers GET /health. Built and tested but not called by the plugin yet: a read-only client turns Apigee X Management API answers into a snapshot, contract readers check spaces.json and desired-state.json, and both feed three pure engines, Spaces, matrix and drift.">
+</picture>
+
+| Step | What the code does | Called by the plugin |
+|---|---|---|
+| Configuration check | Reads the `apigeeExplorer` section at start-up; each wrong key is logged by name, a missing section gives one warning, and the plugin starts in every case | Yes |
+| Health route | `GET /api/apigee-explorer/health` answers `status: ok` | Yes |
+| Read-only client | Sends only an allow-list of `GET` requests to the Apigee X Management API, with Application Default Credentials and a rate limit; its tests use the fixtures, not a real organization | Not yet |
+| Snapshot | One organization, normalized: what runs in each environment | Not yet |
+| Contract readers | Turn the adopter's `spaces.json` and `desired-state.json` into typed data, or into located errors | Not yet |
+| Spaces engine | From the proxy names and `spaces.json`: one Space per proxy, unassigned, or a conflict | Not yet |
+| Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Not yet |
+| Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Not yet |
+
+Not there yet: scheduled collection, storage, the data API, the screens and the dormancy engine.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
+  <img src="docs/diagrams/architecture.svg" width="100%" alt="What Apigee X explorer is made of. The plugins folder holds four packages: the frontend plugin (no screen yet), the catalog module (empty) and the backend plugin plug into the adopter's Backstage app; frontend and backend import the common package. The backend holds a GET client for the Apigee X Management API, not called yet. The common package generates schemas; fixtures and templates are used by the tests. The workflows run scripts and the vendored harness checks, and call the workflows of the Belayline repository.">
+</picture>
+
+| Part | Role | Linked to |
+|---|---|---|
+| `plugins/apigee-explorer` | Frontend plugin: registers, no screen yet | Plugs into the adopter's Backstage app; imports the common package |
+| `plugins/catalog-backend-module-apigee-explorer` | Optional catalog module: registers, empty | Plugs into the adopter's Backstage app |
+| `plugins/apigee-explorer-backend` | Backend plugin: configuration check, health route, read-only Apigee client | Plugs into the adopter's Backstage app; imports the common package; its client targets the Apigee X Management API, not called yet |
+| `plugins/apigee-explorer-common` | Configuration reader, contracts (Zod), data model, engines | Generates `schemas/` |
+| `schemas/` | JSON Schemas of the adopter's two files | Generated, checked in CI |
+| `fixtures/` | Synthetic Apigee responses | Feed the tests of the common and backend packages |
+| `templates/` | Example `app-config` | A test runs the configuration reader on it |
+| `.github/workflows/` | CI on a ready PR, scheduled updates | Runs `scripts/` and the checks of `.harness/`; calls reusable workflows of the Belayline repository |
+| `scripts/` | Repository guards and `local-check.sh`, the local replay of the CI | Run by the workflows |
+| `.harness/` | Rules and checks, vendored | Copied from the [Belayline](https://github.com/francoisgn/belayline-agentic-harness) repository |
+
+Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams/README.md).
+
+<!-- Banner and social preview: docs/assets/*.html rendered to PNG with Playwright (deviceScaleFactor 1, 1280×320 and
+     1280×640). -->
 
 ## Progress
 
@@ -106,8 +143,8 @@ States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 
 
 ## Quick start
 
-**Not yet released.** There is nothing to install in a Backstage app: the four packages exist but are empty, and
-nothing is published to npm. When the first feature lot ships, the exact commands will appear here and in
+**Not yet released.** There is nothing to install in a Backstage app: the four packages exist but give no
+user-facing feature yet, and nothing is published to npm. When the first feature lot ships, the exact commands will appear here and in
 [HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md).
 
 What you can do today (Node `^24.15.0 || ^26.13.0`; Yarn is the release committed in `.yarn/releases`, so Corepack
