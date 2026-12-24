@@ -254,6 +254,22 @@ shadow mode because it writes nothing. Phases 2 to 4 are not needed to install i
 to `github.com` from the machines that install; `<sha>`, the full commit of this repository you install (a commit of
 `master`, or the one of the pull request you were asked to try).
 
+**Before you install**, in the adopter's application:
+
+- **Backstage release.** `npx @backstage/create-app@0.9.5` (Backstage 1.58) makes an application that builds as it is.
+  On Backstage 1.57, new (`create-app@0.9.4`) or existing, add one line to the root `resolutions`:
+
+  ```json
+      "@backstage/cli": "0.37.0",
+  ```
+
+  Without it, `yarn build:all` or `yarn start` can stop, with or without this plugin, with `TypeError: Cannot read
+  properties of undefined (reading 'join')` at `cmd.path.join` in `CliInitializer`: the application resolved
+  `@backstage/cli-module-*` releases that the 0.36 CLI cannot load. Remove the line when you move to 1.58.
+- **`git`** is needed wherever `yarn install` runs, the image build included: in `packages/backend/Dockerfile` of a new
+  application, add `git ca-certificates` to the `apt-get install` line, else the image build stops (`spawn git ENOENT`).
+- **First install.** Yarn builds each package from its repository and prints nothing meanwhile: allow several minutes.
+
 1. In the **root** `package.json`, add these lines to `resolutions` (keep yours). The packages refer to each other by
    version numbers that no registry has; without these lines `yarn install` fails on the first missing one. Leave out
    the catalog module line if you do not install that module:
@@ -314,34 +330,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:7007/api/apigee-explo
 | `yarn install`: a `@gcp-backstage/…` package is not found on the registry (`404`) | A line of step 1 is missing: add the one for the package the message names |
 | `yarn install`: `Packing … failed`, and in the log file Yarn names, `Node … does not satisfy …` | Install and build with a Node of the range above |
 | `yarn install`: `Packing … failed`, and in that log, `prepack-git: the build of … failed` | The errors are above that line; check the commit you pinned passed CI |
-| `yarn build:all` or `yarn start` stops with `Cannot read properties of undefined (reading 'join')` in `CliInitializer`, with or without this plugin | A new application resolved `@backstage/cli-module-*` releases newer than its CLI: see below |
-
-A new application of `@backstage/create-app@0.9.4` (Backstage 1.57.0) keeps `@backstage/cli` 0.36.8 but, from
-2026-12-15, resolves newer CLI modules that do not work with it. This is not caused by the plugin. Until your
-application moves to a newer Backstage release, add these lines to the root `resolutions`, then run `yarn install`
-(remove them when you upgrade):
-
-```json
-  "resolutions": {
-    "@backstage/cli-defaults": "0.1.8",
-    "@backstage/cli-module-actions": "0.1.5",
-    "@backstage/cli-module-auth": "0.1.6",
-    "@backstage/cli-module-build": "0.1.10",
-    "@backstage/cli-module-catalog": "0.2.1",
-    "@backstage/cli-module-config": "0.1.9",
-    "@backstage/cli-module-github": "0.1.6",
-    "@backstage/cli-module-info": "0.1.6",
-    "@backstage/cli-module-lint": "0.1.7",
-    "@backstage/cli-module-maintenance": "0.1.7",
-    "@backstage/cli-module-migrate": "0.2.3",
-    "@backstage/cli-module-new": "0.1.9",
-    "@backstage/cli-module-package-manager-yarn": "0.1.5",
-    "@backstage/cli-module-scaffolder": "0.2.1",
-    "@backstage/cli-module-search": "0.2.1",
-    "@backstage/cli-module-test-jest": "0.1.8",
-    "@backstage/cli-module-translations": "0.1.6"
-  }
-```
+| `yarn build:all` or `yarn start` stops with `Cannot read properties of undefined (reading 'join')` | See **Backstage release** above |
 
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.
