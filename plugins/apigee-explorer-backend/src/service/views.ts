@@ -19,6 +19,7 @@ import {
   SpacesResolution,
   SpaceSummary,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import { createHash } from 'crypto';
 import type { OrganizationAnnotations } from '../sources/catalogAnnotations';
 import type { SnapshotStore, StoredInventory } from '../store/snapshotStore';
 
@@ -55,6 +56,8 @@ export interface SpaceView {
 }
 
 export interface OrganizationView {
+  /** A digest of what the view is derived from: the same on every instance that read the same. */
+  revision: string;
   stored: StoredSnapshot;
   columns: string[];
   document: SpacesDocument;
@@ -67,6 +70,9 @@ export interface OrganizationView {
   spaces: Map<string, SpaceView>;
 }
 
+/** What a view holds before the cache names its revision. */
+export type DerivedView = Omit<OrganizationView, 'revision'>;
+
 export function buildView(options: {
   organization: OrganizationConfig;
   stored: StoredSnapshot;
@@ -74,7 +80,7 @@ export function buildView(options: {
   annotations: OrganizationAnnotations | undefined;
   /** `apigeeExplorer.annotations.lifecycleExceptions`. */
   lifecycleExceptions: boolean;
-}): OrganizationView {
+}): DerivedView {
   const { organization, stored, document, annotations } = options;
   const { snapshot } = stored;
   const columns = columnsOf(organization, stored);
@@ -212,17 +218,25 @@ export class ViewCache {
     ) {
       return kept.view;
     }
-    const view = store.getStored(name).then(({ snapshot, ...rest }) =>
-      snapshot
-        ? buildView({
-            organization,
-            stored: { snapshot, ...rest },
-            document,
-            annotations,
-            lifecycleExceptions: this.lifecycleExceptions,
-          })
-        : undefined,
-    );
+    const view = store.getStored(name).then(({ snapshot, ...rest }) => {
+      if (!snapshot) return undefined;
+      // The version of the content read, which a write may have changed since it was asked: two instances never
+      // give one revision to two contents.
+      const revision = createHash('sha256')
+        .update(JSON.stringify([rest.version, document, annotations ?? null]))
+        .digest('hex')
+        .slice(0, 16);
+      return {
+        revision,
+        ...buildView({
+          organization,
+          stored: { snapshot, ...rest },
+          document,
+          annotations,
+          lifecycleExceptions: this.lifecycleExceptions,
+        }),
+      };
+    });
     const entry = { version, document, annotations, view };
     this.views.set(name, entry);
     // A failed read is not kept.

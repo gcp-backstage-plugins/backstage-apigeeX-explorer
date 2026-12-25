@@ -14,8 +14,9 @@ export const MAX_PAGE_LIMIT = 1000;
 /**
  * State of the data of an answer. `ok`: the data is there. `collecting`: nothing to serve yet. `not-configured`: no
  * organisation is configured, or the collector is off and nothing is stored. `no-spaces`: every source was read and
- * none declares a Space. `unavailable`: the database, or a source the answer depends on, cannot be read. The data of an
- * answer is only meaningful with `ok`.
+ * none declares a Space. `unavailable`: the database, a configured source, or its configuration cannot be read. With
+ * a source not read yet or not readable, the answer is never `ok` (`sources` says which): what it holds is what is
+ * known, and nothing absent from it is a fact.
  *
  * @public
  */
@@ -88,6 +89,8 @@ const spacesSourceStatus = z.enum([
   'invalid-update',
   'too-large',
   'refused',
+  /** `apigeeExplorer.sources` is invalid: whether a file is meant cannot be told. */
+  'invalid-configuration',
 ]);
 const annotationsStatus = z.enum([
   'off',
@@ -272,6 +275,11 @@ const dataAnswer = {
   organization: z.string().optional(),
   freshness: freshnessSchema.optional(),
   sources: sourcesSchema,
+  /**
+   * Changes when the snapshot, `spaces.json` or the annotations do: pages of one list that do not share it were read
+   * on different data.
+   */
+  revision: z.string().optional(),
 };
 
 /** `GET /v1/health`. @public */
@@ -283,6 +291,8 @@ export const statusResponseSchema = z.object({
   configured: z.boolean(),
   demo: z.boolean(),
   invalidSections: names,
+  /** The configuration keys at fault, never their values. */
+  invalidKeys: names,
   storage: z.object({
     status: z.enum(['ok', 'unavailable', 'not-used']),
     reason: z
@@ -320,8 +330,12 @@ export const spacesResponseSchema = z.object({
   spaces: z.array(spaceSummarySchema),
   conflicts: z.array(conflict),
   conflictCount: count,
-  unassigned: names,
-  unassignedCount: count,
+  /** Present with `ok` only: a proxy is in no Space only once every configured source was read. */
+  unassigned: names.optional(),
+  unassignedCount: count.optional(),
+  /** Ignored lifecycle exceptions of the proxies in no Space or in a conflict. */
+  ignoredExceptions: z.array(ignoredException),
+  ignoredExceptionCount: count,
   page,
 });
 /** @public */
@@ -402,6 +416,7 @@ export const proxyResponseSchema = z.object({
         })
         .optional(),
       override: overridden.optional(),
+      ignoredExceptions: z.array(ignoredException),
       staleDeployments: z.array(staleDeployment),
     })
     .optional(),
@@ -412,7 +427,7 @@ export type ProxyResponse = z.infer<typeof proxyResponseSchema>;
 /**
  * `GET /v1/inventory`, for services (the catalog module): the page is over `proxies`; `spaces` are those of the proxies
  * of the page. A consumer that replaces what it holds does so only with `status: ok`, every page read with the same
- * `freshness.collectedAt`, and knows that with `coverage: partial` a proxy may be missing.
+ * `revision`, and knows that with `coverage: partial` a proxy may be missing.
  *
  * @public
  */

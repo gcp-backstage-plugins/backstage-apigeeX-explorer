@@ -193,6 +193,75 @@ function spacesFile(content: unknown) {
   return { baseDir: dir, spaces: { path: 'spaces.json' } };
 }
 
+/**
+ * A scheduler the test drives: each task runs when it is scheduled, unless held, and again when asked. Scheduling waits
+ * for that run, so that the state is known once the backend started, unless `detach` leaves it behind as the real
+ * scheduler does.
+ */
+function manualScheduler(hold: string[], detach = false) {
+  const tasks = new Map<string, (signal: AbortSignal) => unknown>();
+  const run = async (id: string) => {
+    await tasks.get(id)!(new AbortController().signal);
+  };
+  const factory = createServiceFactory({
+    service: coreServices.scheduler,
+    deps: {},
+    factory: () =>
+      ({
+        scheduleTask: async (task: any) => {
+          tasks.set(task.id, task.fn);
+          if (hold.includes(task.id)) return;
+          if (detach) run(task.id).catch(() => {});
+          else await run(task.id);
+        },
+        triggerTask: async () => {},
+      } as any),
+  });
+  return { factory, run };
+}
+
+/** A catalog that serves `entities` as they are at each read, or fails. */
+function mutableCatalog(state: { entities: Entity[]; fail?: boolean }) {
+  return createServiceFactory({
+    service: catalogServiceRef,
+    deps: {},
+    factory: () =>
+      ({
+        queryEntities: async () => {
+          if (state.fail) throw new Error('catalog down');
+          return { items: state.entities, pageInfo: {}, totalItems: 0 };
+        },
+      } as any),
+  });
+}
+
+/** Two Spaces of a file without a conflict. */
+const PLAIN: SpacesDocument = {
+  schemaVersion: '1.1',
+  spaces: [
+    {
+      id: 'payments',
+      title: 'Payments',
+      owner: 'team',
+      proxies: [{ name: 'pay-api' }],
+      allowedEnvironments: ['env-dev'],
+    },
+    {
+      id: 'orders',
+      title: 'Orders',
+      owner: 'team',
+      proxyPatterns: ['order-*'],
+    },
+  ],
+};
+
+const BILLING = [
+  system('billing', { 'apigee.googleapis.com/space': 'billing' }),
+  component('invoices', 'billing', {
+    'apigee.googleapis.com/proxy-name': 'lonely-api',
+  }),
+];
+
 describePostgres('the REST API of the started plugin', () => {
   const database = postgres();
 
@@ -209,6 +278,10 @@ describePostgres('the REST API of the started plugin', () => {
     getClient?: () => Promise<any>;
     /** Instead of the catalog of the test. */
     catalog?: any;
+    /** Tasks run by hand: those named in `hold` not at all until the test runs them. */
+    hold?: string[];
+    detach?: boolean;
+    plugin?: Parameters<typeof createApigeeExplorerPlugin>[0];
   }
 
   async function seed(knex: any, snapshots: ObservedSnapshot[]) {
@@ -235,6 +308,8 @@ describePostgres('the REST API of the started plugin', () => {
     const knex = await database();
     if (options.seed) await seed(knex, options.seed);
     const stub = fixtureTransport();
+    const scheduler =
+      options.hold && manualScheduler(options.hold, options.detach);
     const config =
       options.config === null
         ? {}
@@ -251,6 +326,7 @@ describePostgres('the REST API of the started plugin', () => {
     const { server } = await startTestBackend({
       features: [
         createApigeeExplorerPlugin({
+          ...options.plugin,
           apigeeClient:
             options.client ??
             (o =>
@@ -272,6 +348,7 @@ describePostgres('the REST API of the started plugin', () => {
         options.catalog ??
           catalogServiceMock.factory({ entities: options.entities ?? [] }),
         mockServices.rootConfig.factory({ data: config }),
+        ...(scheduler ? [scheduler.factory] : []),
         ...(options.features ?? []),
       ],
     });
@@ -299,7 +376,8 @@ describePostgres('the REST API of the started plugin', () => {
         await new Promise(resolve => setTimeout(resolve, 50));
       }
     }
-    return { server, knex, stub, get, ready };
+    const run = (id: string) => scheduler!.run(id);
+    return { server, knex, stub, get, ready, run };
   }
 
   describe('access', () => {
@@ -447,9 +525,9 @@ describePostgres('the REST API of the started plugin', () => {
       const spaces = await get('/v1/spaces');
       expect(spaces.body).toMatchObject({ status: 'unavailable', spaces: [] });
       expect(spaces.body.sources.spaces.status).toBe('invalid-update');
-      // The proxy is served, its place is not claimed.
+      // The proxy is served, its place is not claimed, and the answer is not `ok`.
       const proxy = await get('/v1/proxies/pay-api');
-      expect(proxy.body.status).toBe('ok');
+      expect(proxy.body.status).toBe('unavailable');
       expect(proxy.body.proxy.row.space).toBeUndefined();
       expect(proxy.body.proxy.space).toBeUndefined();
       const status = await get('/v1/status');
@@ -579,6 +657,842 @@ describePostgres('the REST API of the started plugin', () => {
       expect(after.body.freshness.warnings).toContain('last-run-failed');
       const status = await get('/v1/status');
       expect(JSON.stringify(status.body)).not.toContain('db.internal');
+    });
+  });
+
+  // HOW_TO_INTEGRATE.md, "Sources and answers": every cell of the table.
+  describe('a source that was not read never passes as ok', () => {
+    const REFRESH = 'spaces-refresh';
+    const CATALOG = 'annotations-refresh';
+
+    async function cells(
+      started: Awaited<ReturnType<typeof start>>,
+      id: string,
+    ) {
+      const { get } = started;
+      const service = mockCredentials.service.header();
+      const status = (await get('/v1/status')).body;
+      const spaces = (await get('/v1/spaces')).body;
+      const matrix = (await get(`/v1/spaces/${id}/matrix`)).body;
+      const inFile = (await get('/v1/proxies/pay-api')).body;
+      const other = (await get('/v1/proxies/lonely-api')).body;
+      const inventory = (await get('/v1/inventory', service)).body;
+      return {
+        sources: [
+          spaces.sources.spaces.status,
+          spaces.sources.annotations.status,
+        ],
+        status: status.status,
+        spaces: [
+          spaces.status,
+          spaces.spaces.length,
+          spaces.unassigned ?? null,
+        ],
+        matrix: [
+          matrix.status,
+          matrix.matrix?.rows.filter((r: any) => r.kind === 'proxy').length ??
+            0,
+          matrix.environmentRestriction?.coverage ?? null,
+        ],
+        fileProxy: [inFile.status, inFile.proxy.space?.status ?? null],
+        otherProxy: [other.status, other.proxy.space?.status ?? null],
+        inventory: [inventory.status, inventory.proxies.length],
+      };
+    }
+
+    const allRead = (sources: string[]) => ({
+      sources,
+      status: 'ok',
+      spaces: ['ok', 2, ['lonely-api', 'shared-name']],
+      matrix: ['ok', 1, 'complete'],
+      fileProxy: ['ok', 'assigned'],
+      otherProxy: ['ok', 'unassigned'],
+      inventory: ['ok', 4],
+    });
+    const fileUnread = (status: string, sources: string[]) => ({
+      sources,
+      status,
+      spaces: [status, 0, null],
+      matrix: [status, 0, null],
+      fileProxy: [status, null],
+      otherProxy: [status, null],
+      inventory: [status, 0],
+    });
+    const catalogUnread = (status: string, sources: string[]) => ({
+      sources,
+      status,
+      spaces: [status, 2, null],
+      matrix: [status, 1, 'partial'],
+      fileProxy: [status, 'assigned'],
+      otherProxy: [status, null],
+      inventory: [status, 0],
+    });
+
+    it('all read', async () => {
+      const started = await start({
+        seed: [snapshot()],
+        spaces: PLAIN,
+        hold: [],
+      });
+      expect(await cells(started, 'payments')).toEqual(allRead(['ok', 'ok']));
+    });
+
+    it('spaces.json loading', async () => {
+      const started = await start({
+        seed: [snapshot()],
+        spaces: PLAIN,
+        hold: [REFRESH],
+      });
+      expect(await cells(started, 'payments')).toEqual(
+        fileUnread('collecting', ['loading', 'ok']),
+      );
+    });
+
+    it('spaces.json never read', async () => {
+      const started = await start({
+        seed: [snapshot()],
+        spaces: { schemaVersion: '1.0', spaces: 'nope' },
+        hold: [],
+      });
+      expect(await cells(started, 'payments')).toEqual(
+        fileUnread('unavailable', ['invalid-update', 'ok']),
+      );
+    });
+
+    it('an invalid sources section', async () => {
+      const file = spacesFile(PLAIN);
+      const started = await start({
+        seed: [snapshot()],
+        config: { sources: { ...file, bogus: true } },
+        hold: [],
+      });
+      expect(await cells(started, 'payments')).toEqual(
+        fileUnread('unavailable', ['invalid-configuration', 'ok']),
+      );
+      const status = (await started.get('/v1/status')).body;
+      expect(status.invalidKeys).toEqual(['apigeeExplorer.sources.bogus']);
+      expect(status.help).toContain('apigeeExplorer.sources.bogus');
+      expect(status.help).not.toContain('There are two ways');
+    });
+
+    it.each([
+      ['loading', 'collecting', [CATALOG], false],
+      ['unavailable', 'unavailable', [], true],
+    ])(
+      'the catalog %s, with Spaces in the file',
+      async (source, status, hold, fail) => {
+        const started = await start({
+          seed: [snapshot()],
+          spaces: PLAIN,
+          hold,
+          catalog: mutableCatalog({ entities: [], fail }),
+        });
+        expect(await cells(started, 'payments')).toEqual(
+          catalogUnread(status, ['ok', source]),
+        );
+      },
+    );
+
+    it.each([
+      ['loading', 'collecting', [CATALOG], false],
+      ['unavailable', 'unavailable', [], true],
+    ])('the catalog %s, without a file', async (source, status, hold, fail) => {
+      const started = await start({
+        seed: [snapshot()],
+        hold,
+        catalog: mutableCatalog({ entities: [], fail }),
+      });
+      expect(await cells(started, 'billing')).toEqual(
+        fileUnread(status, ['not-configured', source]),
+      );
+    });
+
+    it('each source stale after a first read is served, and said', async () => {
+      const catalog = { entities: [] as Entity[], fail: false };
+      const file = spacesFile(PLAIN);
+      const started = await start({
+        seed: [snapshot()],
+        config: { sources: file },
+        hold: [],
+        catalog: mutableCatalog(catalog),
+      });
+      fs.writeFileSync(path.join(file.baseDir, 'spaces.json'), '{');
+      catalog.fail = true;
+      await started.run(REFRESH);
+      await started.run(CATALOG);
+      expect(await cells(started, 'payments')).toEqual(
+        allRead(['invalid-update', 'stale']),
+      );
+    });
+
+    it('one organisation of several without an inventory', async () => {
+      const { get } = await start({
+        config: {
+          organizations: [
+            ORG,
+            { name: 'other-org', environments: ['env-dev'] },
+          ],
+        },
+        collect: true,
+        client: () =>
+          ({
+            collectInventory: () => Promise.reject(new Error('unreachable')),
+          } as any),
+        seed: [snapshot()],
+        spaces: PLAIN,
+        hold: ['inventory'],
+      });
+      expect((await get('/v1/status')).body.status).toBe('collecting');
+      const service = mockCredentials.service.header();
+      for (const route of [
+        '/v1/spaces',
+        '/v1/spaces/payments/matrix',
+        '/v1/proxies/pay-api',
+        '/v1/inventory',
+      ]) {
+        const one = await get(`${route}?organization=my-org`, service);
+        const two = await get(`${route}?organization=other-org`, service);
+        expect([route, one.body.status, two.body.status]).toEqual([
+          route,
+          'ok',
+          'collecting',
+        ]);
+      }
+    });
+
+    it('names the invalid key instead of asking for it', async () => {
+      const { get } = await start({
+        config: { organizations: [{ environments: ['env-dev'] }] },
+      });
+      const { body } = await get('/v1/status');
+      expect(body.status).toBe('not-configured');
+      expect(body.help).toContain('apigeeExplorer.organizations[0].name');
+    });
+  });
+
+  // The state of the sources is taken once for a request: a source that ends its first read while the request reads
+  // the database changes the next answer, never half of this one.
+  describe('a source that ends its first read during a request', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const ROUTES = [
+      '/v1/status',
+      '/v1/spaces',
+      '/v1/spaces/payments/matrix',
+      '/v1/proxies/lonely-api',
+      '/v1/inventory',
+    ];
+
+    it.each(
+      ['spaces-refresh', 'annotations-refresh'].flatMap(task =>
+        ROUTES.flatMap(route =>
+          (['lastRun', 'version'] as const).map(read => [task, route, read]),
+        ),
+      ),
+    )('%s, on %s, during %s', async (task, route, step) => {
+      const read = step as 'lastRun' | 'version';
+      const { get, run } = await start({
+        seed: [snapshot()],
+        spaces: PLAIN,
+        hold: [task],
+      });
+      const original = SnapshotStore.prototype[read];
+      jest
+        .spyOn(SnapshotStore.prototype, read)
+        .mockImplementationOnce(async function during(
+          this: SnapshotStore,
+          ...args: any[]
+        ) {
+          await run(task);
+          return (original as any).apply(this, args);
+        });
+      const service = mockCredentials.service.header();
+      const source = task === 'spaces-refresh' ? 'spaces' : 'annotations';
+      const during = (await get(route, service)).body;
+      expect([during.status, during.sources[source].status]).toEqual([
+        'collecting',
+        'loading',
+      ]);
+      expect(during.unassigned).toBeUndefined();
+      expect(during.proxy?.space).toBeUndefined();
+      expect(during.proxies ?? []).toEqual([]);
+      const after = (await get(route, service)).body;
+      expect([after.status, after.sources[source].status]).toEqual([
+        'ok',
+        'ok',
+      ]);
+    });
+  });
+
+  describe('a source that changes during a request', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(['spaces-refresh', 'annotations-refresh'])(
+      '%s: the answer is of one state, the next of the other',
+      async task => {
+        const file = spacesFile(PLAIN);
+        const catalog = { entities: [] as Entity[] };
+        const { get, run } = await start({
+          seed: [snapshot()],
+          config: { sources: file },
+          hold: [],
+          catalog: mutableCatalog(catalog),
+        });
+        const original = SnapshotStore.prototype.lastRun;
+        jest
+          .spyOn(SnapshotStore.prototype, 'lastRun')
+          .mockImplementationOnce(async function during(
+            this: SnapshotStore,
+            ...args
+          ) {
+            catalog.entities = BILLING;
+            fs.writeFileSync(
+              path.join(file.baseDir, 'spaces.json'),
+              JSON.stringify({ ...PLAIN, spaces: PLAIN.spaces.slice(0, 1) }),
+            );
+            await run(task);
+            return original.apply(this, args);
+          });
+        const ids = async () =>
+          (await get('/v1/spaces')).body.spaces.map((s: any) => s.id);
+        expect(await ids()).toEqual(['orders', 'payments']);
+        expect(await ids()).toEqual(
+          task === 'spaces-refresh'
+            ? ['payments']
+            : ['billing', 'orders', 'payments'],
+        );
+      },
+    );
+  });
+
+  describe('what the cache and the resolver are given', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('keeps no failed read', async () => {
+      const { get } = await start({
+        seed: [snapshot()],
+        spaces: PLAIN,
+        hold: [],
+      });
+      jest
+        .spyOn(SnapshotStore.prototype, 'getStored')
+        .mockRejectedValueOnce(new Error('connection lost'));
+      expect((await get('/v1/spaces')).body.status).toBe('unavailable');
+      expect((await get('/v1/spaces')).body.status).toBe('ok');
+    });
+
+    it('places a name the snapshot holds only as unlisted', async () => {
+      const { get } = await start({
+        seed: [snapshot({ coverage: 'partial', unlisted: ['order-ghost'] })],
+        spaces: PLAIN,
+        hold: [],
+      });
+      const res = await get('/v1/spaces/orders/matrix');
+      expect(res.body.matrix.rows.map((r: any) => r.name)).toContain(
+        'order-ghost',
+      );
+    });
+
+    it('gives another revision to a new snapshot', async () => {
+      const first = snapshot();
+      const { get, knex } = await start({
+        seed: [first],
+        spaces: PLAIN,
+        hold: [],
+      });
+      const before = (await get('/v1/spaces')).body.revision;
+      const store = new SnapshotStore(knex);
+      const run = await store.startRun('inventory', 'my-org', new Date());
+      await store.saveInventory(run, {
+        snapshot: { ...first, collectedAt: new Date().toISOString() },
+        failedEnvironments: [],
+        warnings: [],
+        apiCalls: 1,
+        endedAt: new Date(),
+        revisions: [],
+      });
+      const after = (await get('/v1/spaces')).body.revision;
+      expect(after).toEqual(expect.any(String));
+      expect(after).not.toBe(before);
+    });
+
+    it('says the coverage of one proxy partial while the catalog is not read', async () => {
+      const { get } = await start({
+        seed: [snapshot()],
+        spaces: PLAIN,
+        hold: ['annotations-refresh'],
+      });
+      const res = await get('/v1/proxies/pay-api');
+      expect(res.body.proxy.environmentRestriction.coverage).toBe('partial');
+    });
+  });
+
+  describe('what an answer holds of one Space and one proxy', () => {
+    const DOCUMENT: SpacesDocument = {
+      schemaVersion: '1.1',
+      spaces: [
+        {
+          id: 'payments',
+          title: 'Payments',
+          owner: 'team',
+          proxies: [{ name: 'pay-api' }],
+          allowedEnvironments: ['env-dev', 'env-typo-p'],
+        },
+        {
+          id: 'orders',
+          title: 'Orders',
+          owner: 'team',
+          proxies: [{ name: 'order-api', lifecycleException: 'nightly' }],
+          allowedEnvironments: ['env-dev', 'env-typo-o'],
+        },
+        {
+          id: 'ledger',
+          title: 'L',
+          owner: 'team',
+          proxies: [{ name: 'both-api' }],
+        },
+        {
+          id: 'stock',
+          title: 'S',
+          owner: 'team',
+          proxies: [{ name: 'both-api' }],
+        },
+      ],
+    };
+    const annotated = (name: string, space: string, proxy: string) =>
+      component(name, space, {
+        'apigee.googleapis.com/proxy-name': proxy,
+        'apigee.googleapis.com/lifecycle-exception': 'mine',
+      });
+    const ENTITIES = [
+      system('billing', { 'apigee.googleapis.com/space': 'billing' }),
+      system('orders-system', { 'apigee.googleapis.com/space': 'orders' }),
+      system('hollow', { 'apigee.googleapis.com/space': 'hollow' }),
+      annotated('payer', 'billing', 'pay-api'),
+      annotated('joiner', 'orders-system', 'free-b-api'),
+      annotated('orderer', 'billing', 'order-api'),
+    ];
+    const NAMES = [
+      'pay-api',
+      'order-api',
+      'free-b-api',
+      'free-a-api',
+      'both-api',
+    ];
+    const rich = (withStale: boolean) => {
+      const environments = withStale
+        ? ['env-dev', 'env-prod', 'env-stale']
+        : ['env-dev', 'env-prod'];
+      const base = snapshot({
+        coverage: 'partial',
+        unlisted: ['ghost-api'],
+        proxies: NAMES.map(name => ({ name, revisions: ['1', '2'] })),
+        deployments: [...NAMES, ...(withStale ? ['gone-api'] : [])].flatMap(
+          name =>
+            environments
+              .filter(env => name !== 'gone-api' || env === 'env-stale')
+              .map(env => ({
+                kind: 'proxy' as const,
+                name,
+                environment: env,
+                revision: '1',
+              })),
+        ),
+        revisionInfo: ['pay-api', 'order-api'].map(proxy => ({
+          proxy,
+          revision: '1',
+        })),
+        environments: environments.map(environment => ({
+          environment,
+          targetServers: [],
+          flowHooks: [],
+          keyValueMaps: [],
+        })),
+      });
+      return base;
+    };
+
+    async function stale(config: Record<string, unknown> = {}) {
+      const started = await start({
+        config: {
+          organizations: [{ name: 'my-org', environments: 'all' }],
+          ...config,
+        },
+        seed: [rich(true)],
+        spaces: DOCUMENT,
+        entities: ENTITIES,
+        hold: [],
+      });
+      const store = new SnapshotStore(started.knex);
+      const run = await store.startRun('inventory', 'my-org', new Date());
+      await store.saveInventory(run, {
+        snapshot: { ...rich(false), collectedAt: new Date().toISOString() },
+        failedEnvironments: [
+          { environment: 'env-stale', errorClass: 'ApigeeAuthError' },
+        ],
+        warnings: [
+          { code: 'environment-not-read', message: 'one' },
+          { code: 'environment-not-read', message: 'two' },
+        ],
+        apiCalls: 1,
+        endedAt: new Date(),
+        revisions: [],
+      });
+      return started;
+    }
+
+    it('keeps each Space to itself', async () => {
+      const { get } = await stale();
+      const pay = (await get('/v1/spaces/payments/matrix')).body;
+      expect(pay.conflicts).toEqual([]);
+      expect(
+        pay.environmentRestriction.findings.map((f: any) => f.proxy),
+      ).toEqual(['pay-api']);
+      expect(
+        pay.environmentRestriction.warnings.map((w: any) => w.space),
+      ).toEqual(['payments']);
+      expect(pay.overrides.overridden.map((o: any) => o.proxy)).toEqual([
+        'pay-api',
+      ]);
+      expect(pay.overrides.joined).toEqual([]);
+      expect(pay.overrides.ignoredExceptions.map((e: any) => e.proxy)).toEqual([
+        'pay-api',
+      ]);
+      expect(pay.staleDeployments.map((d: any) => d.name)).toEqual(['pay-api']);
+      expect(pay.matrix.unlisted).toEqual(['ghost-api']);
+      expect(pay.matrix.environments.map((e: any) => e.name)).toContain(
+        'env-stale',
+      );
+      expect(pay.freshness.lastRun.warningCounts).toEqual([
+        { code: 'environment-not-read', count: 2 },
+      ]);
+      const billing = (await get('/v1/spaces/billing/matrix')).body;
+      expect(billing.overrides.overridden.map((o: any) => o.proxy)).toEqual([
+        'order-api',
+        'pay-api',
+      ]);
+      const orders = (await get('/v1/spaces/orders/matrix?limit=1')).body;
+      expect(orders.overrides.joined.map((j: any) => j.proxy)).toEqual([
+        'free-b-api',
+      ]);
+      expect(orders.staleDeployments.map((d: any) => d.name)).toEqual([
+        orders.matrix.rows[0].name,
+      ]);
+    });
+
+    it('keeps each proxy to itself', async () => {
+      const { get } = await stale();
+      const { proxy } = (await get('/v1/proxies/order-api')).body;
+      expect(proxy.lifecycleException).toBe('nightly');
+      expect(proxy.placedBy).toBe('name');
+      expect(
+        proxy.environmentRestriction.findings.map((f: any) => f.proxy),
+      ).toEqual(['order-api']);
+      expect(proxy.revisionInfo).toEqual([{ revision: '1' }]);
+      expect(proxy.staleDeployments.map((d: any) => d.name)).toEqual([
+        'order-api',
+      ]);
+      expect(proxy.override).toMatchObject({
+        proxy: 'order-api',
+        claimedSpaces: ['billing'],
+      });
+      const free = (await get('/v1/proxies/free-a-api')).body.proxy;
+      expect(free.environmentRestriction).toEqual({ status: 'not-restricted' });
+    });
+
+    it('lists a Space without a proxy, and names only a stale environment holds', async () => {
+      const { get } = await stale();
+      const { body } = await get('/v1/spaces');
+      expect(body.spaces.find((s: any) => s.id === 'hollow')).toMatchObject({
+        proxyCount: 0,
+      });
+      expect(body.unassigned).toContain('gone-api');
+      const inventory = (
+        await get('/v1/inventory', mockCredentials.service.header())
+      ).body;
+      const names = inventory.proxies.map((p: any) => p.name);
+      expect(names).toEqual([...names].sort());
+    });
+
+    it('bounds a list beside the page', async () => {
+      const names = Array.from({ length: 1001 }, (_, i) => `free-${i}`);
+      const { get } = await start({
+        seed: [
+          snapshot({
+            proxies: names.map(name => ({ name, revisions: ['1'] })),
+            deployments: [],
+          }),
+        ],
+        spaces: PLAIN,
+        hold: [],
+      });
+      const { body } = await get('/v1/spaces');
+      expect(body.unassigned).toHaveLength(1000);
+      expect(body.unassignedCount).toBe(1001);
+    });
+  });
+
+  describe('what the status says', () => {
+    it('bounds and counts what a source got wrong', async () => {
+      const spaces = await start({
+        spaces: { schemaVersion: '1.0', spaces: Array(25).fill({}) },
+        hold: [],
+        entities: Array.from({ length: 130 }, (_, i) =>
+          system(`bad-${i}`, { 'apigee.googleapis.com/space': '-' }),
+        ),
+      });
+      const { sources } = (await spaces.get('/v1/status')).body;
+      expect(sources.spaces.errors).toHaveLength(20);
+      expect(sources.spaces.errorCount).toBeGreaterThan(20);
+      expect(sources.annotations.warnings).toHaveLength(20);
+      expect(sources.annotations.warningCount).toBe(130);
+    });
+
+    it('gives the class of a failed read and the warnings of the file', async () => {
+      const missing = await start({
+        config: {
+          sources: { ...spacesFile(PLAIN), spaces: { path: 'none.json' } },
+        },
+        hold: [],
+        catalog: mutableCatalog({ entities: [], fail: true }),
+      });
+      const { sources } = (await missing.get('/v1/status')).body;
+      expect(sources.spaces.errorClass).toBe('ENOENT');
+      expect(sources.annotations.errorClass).toBe('Error');
+      const newer = await start({
+        spaces: { ...PLAIN, schemaVersion: '1.9', later: true },
+        hold: [],
+      });
+      const status = (await newer.get('/v1/status')).body;
+      expect(status.sources.spaces.warningCount).toBe(1);
+    });
+
+    it('says the switches, and helps only when something is not ok', async () => {
+      const { get } = await start({
+        config: { dormancy: { windows: [120] } },
+        seed: [snapshot()],
+        spaces: PLAIN,
+        hold: [],
+      });
+      const { body } = await get('/v1/status');
+      expect(body).toMatchObject({
+        status: 'ok',
+        demo: true,
+        invalidSections: ['dormancy'],
+      });
+      expect(body.help).toBeUndefined();
+    });
+
+    it('says why nothing is collected', async () => {
+      const none = await start({ config: null });
+      expect((await none.get('/v1/status')).body).toMatchObject({
+        storage: { status: 'not-used' },
+        collector: { enabled: false, reason: 'no-organization' },
+      });
+      const off = await start({ spaces: PLAIN, hold: [] });
+      expect((await off.get('/v1/status')).body.status).toBe('not-configured');
+      const apigee = await start({
+        collect: true,
+        config: { apigee: { baseUrl: 'http://apigee.example.com' } },
+      });
+      expect((await apigee.get('/v1/status')).body.collector).toEqual({
+        enabled: false,
+        reason: 'invalid-apigee-section',
+      });
+      const sqlite = await start({
+        collect: true,
+        getClient: async () => ({ client: { config: { client: 'sqlite3' } } }),
+      });
+      expect((await sqlite.get('/v1/status')).body).toMatchObject({
+        storage: { status: 'unavailable', reason: 'unsupported-database' },
+        collector: { enabled: false, reason: 'storage-unavailable' },
+      });
+    });
+  });
+
+  describe('ignored lifecycle exceptions', () => {
+    it('are shown for an unassigned proxy and one in a conflict', async () => {
+      const claim = (name: string, proxy: string) =>
+        component(name, 'none', {
+          'apigee.googleapis.com/proxy-name': proxy,
+          'apigee.googleapis.com/lifecycle-exception': 'mine',
+        });
+      const { get } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+        hold: [],
+        entities: [claim('a', 'lonely-api'), claim('b', 'shared-name')],
+      });
+      const ignored = (proxy: string, entity: string) => ({
+        proxy,
+        entity: `component:default/${entity}`,
+        reason: 'not-accepted',
+      });
+      for (const [proxy, entity] of [
+        ['lonely-api', 'a'],
+        ['shared-name', 'b'],
+      ]) {
+        const res = await get(`/v1/proxies/${proxy}`);
+        expect(res.body.proxy.ignoredExceptions).toEqual([
+          ignored(proxy, entity),
+        ]);
+      }
+      const spaces = await get('/v1/spaces');
+      expect(spaces.body.ignoredExceptions).toEqual([
+        ignored('lonely-api', 'a'),
+        ignored('shared-name', 'b'),
+      ]);
+      const matrix = await get('/v1/spaces/payments/matrix');
+      expect(matrix.body.overrides.ignoredExceptions).toEqual([
+        ignored('shared-name', 'b'),
+      ]);
+    });
+  });
+
+  describe('a change between two reads', () => {
+    it('changes the revision and the answer when the file or the catalog changes', async () => {
+      const file = spacesFile(PLAIN);
+      const catalog = { entities: [] as Entity[] };
+      const { get, run } = await start({
+        seed: [snapshot()],
+        config: { sources: file },
+        hold: [],
+        catalog: mutableCatalog(catalog),
+      });
+      const read = async () => (await get('/v1/spaces')).body;
+      const first = await read();
+      expect(first.revision).toEqual(expect.any(String));
+      await run('spaces-refresh');
+      await run('annotations-refresh');
+      expect((await read()).revision).toBe(first.revision);
+
+      catalog.entities = BILLING;
+      await run('annotations-refresh');
+      const annotated = await read();
+      expect(annotated.spaces.map((s: any) => s.id)).toContain('billing');
+      expect(annotated.revision).not.toBe(first.revision);
+
+      fs.writeFileSync(
+        path.join(file.baseDir, 'spaces.json'),
+        JSON.stringify({ ...PLAIN, spaces: PLAIN.spaces.slice(0, 1) }),
+      );
+      await run('spaces-refresh');
+      const edited = await read();
+      expect(edited.spaces.map((s: any) => s.id)).toEqual([
+        'billing',
+        'payments',
+      ]);
+      expect(edited.revision).not.toBe(annotated.revision);
+      const inventory = await get(
+        '/v1/inventory',
+        mockCredentials.service.header(),
+      );
+      expect(inventory.body.revision).toBe(edited.revision);
+    });
+  });
+
+  describe('freshness', () => {
+    const warnings = async (minutesOld: number, config = {}) => {
+      const { get } = await start({
+        collect: true,
+        hold: ['inventory'],
+        config,
+        seed: [
+          snapshot({
+            collectedAt: new Date(
+              Date.now() - minutesOld * 60_000,
+            ).toISOString(),
+          }),
+        ],
+      });
+      return (await get('/v1/inventory', mockCredentials.service.header())).body
+        .freshness.warnings;
+    };
+
+    it('is outdated after two periods and one timeout, not before', async () => {
+      expect(await warnings(69)).toEqual([]);
+      expect(await warnings(71)).toEqual(['outdated']);
+    });
+
+    it('names a configured environment the snapshot does not hold', async () => {
+      expect(
+        await warnings(0, {
+          organizations: [
+            { name: 'my-org', environments: ['env-dev', 'env-prod', 'env-qa'] },
+          ],
+        }),
+      ).toEqual(['environments-not-checked']);
+    });
+  });
+
+  describe('the first read of spaces.json', () => {
+    const GHOST = {
+      schemaVersion: '1.0',
+      spaces: [
+        {
+          id: 'a',
+          title: 'A',
+          owner: 'team',
+          proxies: [{ name: 'ghost-proxy' }],
+        },
+      ],
+    };
+    const config = {
+      organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+      sources: { spaces: { url: 'https://docs.example.com/spaces.json' } },
+      allowedFetchHosts: ['docs.example.com'],
+    };
+    const reader = (after: number | 'never') =>
+      createServiceFactory({
+        service: coreServices.urlReader,
+        deps: {},
+        factory: () =>
+          ({
+            readUrl: () =>
+              new Promise(resolve => {
+                if (after === 'never') return;
+                setTimeout(
+                  () =>
+                    resolve({
+                      buffer: async () => Buffer.from(JSON.stringify(GHOST)),
+                    }),
+                  after,
+                );
+              }),
+          } as any),
+      });
+
+    async function unlisted(get: any) {
+      const end = Date.now() + 20_000;
+      for (;;) {
+        const { freshness } = (await get('/v1/status')).body.organizations[0];
+        if (freshness.lastRun) return freshness.unlistedCount;
+        if (Date.now() > end) throw new Error('no run');
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+
+    it('is waited for by the collection', async () => {
+      const { get } = await start({
+        collect: true,
+        hold: [],
+        detach: true,
+        config,
+        features: [reader(1000)],
+      });
+      expect(await unlisted(get)).toBe(1);
+    });
+
+    it('is not waited for beyond the bound', async () => {
+      const { get } = await start({
+        collect: true,
+        hold: [],
+        detach: true,
+        config,
+        features: [reader('never')],
+        plugin: { spacesWaitMs: 200 },
+      });
+      expect(await unlisted(get)).toBe(0);
     });
   });
 

@@ -13,6 +13,8 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
   that what is stored can be served.
 - With one organisation configured, a proxy name of `spaces.json` that Apigee does not list now makes the inventory
   `partial`, and the empty cells `unknown`.
+- No answer is `ok` while a Spaces source was not read
+  ([table](HOW_TO_INTEGRATE.md#sources-and-answers)).
 
 ### Read this before upgrading: the backend now calls Apigee and uses its database (#145)
 

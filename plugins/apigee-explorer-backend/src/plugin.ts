@@ -27,9 +27,12 @@ const SPACES_WAIT_MS = 60_000;
 export function createApigeeExplorerPlugin(
   overrides: {
     apigeeClient?: typeof createApigeeInventoryClient;
+    /** Instead of the bound on the wait for `spaces.json`: the tests. */
+    spacesWaitMs?: number;
   } = {},
 ) {
   const apigeeClient = overrides.apigeeClient ?? createApigeeInventoryClient;
+  const spacesWaitMs = overrides.spacesWaitMs ?? SPACES_WAIT_MS;
   return createBackendPlugin({
     pluginId: APIGEE_EXPLORER_PLUGIN_ID,
     register(env) {
@@ -63,6 +66,7 @@ export function createApigeeExplorerPlugin(
           permissionsRegistry.addPermissions(apigeeExplorerPermissions);
           let settings: ApigeeExplorerConfig | undefined;
           let invalidSections: ConfigSection[] = [];
+          let invalidKeys: string[] = [];
           const storage: RouterOptions['storage'] = {};
           let collectorOff: CollectorOffReason | undefined = 'no-organization';
           let spacesState: RouterOptions['spaces'];
@@ -86,6 +90,7 @@ export function createApigeeExplorerPlugin(
             const loaded = result.config;
             settings = loaded;
             invalidSections = result.invalidSections;
+            invalidKeys = result.issues.map(issue => issue.path);
             // Both sources tell what the annotations change once placed.
             let onSpaces = () => {};
             const spaces = await createSpacesSource({
@@ -151,7 +156,7 @@ export function createApigeeExplorerPlugin(
                                   spaces.firstAttempt,
                                   AbortSignal.any([
                                     signal,
-                                    AbortSignal.timeout(SPACES_WAIT_MS),
+                                    AbortSignal.timeout(spacesWaitMs),
                                   ]),
                                 ).catch(() => undefined);
                                 const { document } = spaces.getSpaces();
@@ -185,6 +190,7 @@ export function createApigeeExplorerPlugin(
             createRouter({
               config: settings,
               invalidSections,
+              invalidKeys,
               logger,
               httpAuth,
               permissions,
