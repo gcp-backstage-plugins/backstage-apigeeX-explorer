@@ -16,12 +16,16 @@ import {
   ConfigSection,
   DataStatus,
   DEFAULT_PAGE_LIMIT,
+  DriftReason,
+  driftSummaryResponseSchema,
+  driftUnplacedResponseSchema,
   Freshness,
   inventoryResponseSchema,
   MAX_PAGE_LIMIT,
   OrganizationConfig,
   proxyResponseSchema,
   Sources,
+  spaceDriftResponseSchema,
   spaceMatrixResponseSchema,
   spacesResponseSchema,
   SpacesDocument,
@@ -32,6 +36,17 @@ import express, { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import type { CatalogAnnotationsState } from './sources/catalogAnnotations';
 import type { DocumentState } from './sources/documentSource';
+import {
+  countsOf,
+  desiredSummary,
+  driftStatus,
+  deviationsFirst,
+  DriftService,
+  findingReasons,
+  placedFor,
+  placeFindings,
+  whyNotClear,
+} from './service/drift';
 import { freshnessOf } from './service/freshness';
 import { key, NO_SPACES, OrganizationView, ViewCache } from './service/views';
 import type { StorageProblem } from './store/database';
@@ -50,6 +65,8 @@ export interface RouterOptions {
   httpAuth: HttpAuthService;
   permissions: PermissionsService;
   storage: { store?: SnapshotStore; problem?: StorageProblem };
+  /** Absent: no storage, or no organisation. */
+  drift?: DriftService;
   /** Why the inventory is not collected; absent: it is. */
   collectorOff?: CollectorOffReason;
   spaces?: () => DocumentState<SpacesDocument>;
@@ -352,6 +369,8 @@ export function createRouter(options: RouterOptions): Router {
         name: o.name,
         environments: o.environments,
         freshness: states[i].freshness,
+        desiredState:
+          options.drift && desiredSummary(options.drift.desired(o.name)),
       })),
       sources: {
         spaces: {
@@ -477,6 +496,268 @@ export function createRouter(options: RouterOptions): Router {
     );
   }
 
+  /**
+   * The drift of the organisation of a loaded answer; absent when no desired state is configured for it. A drift that
+   * cannot be had is `unavailable` and never fails the rest of the answer.
+   */
+  async function driftOf(loaded: Loaded, seen: Captured) {
+    const { drift } = options;
+    const name = loaded.organization?.name;
+    if (!drift || !name) return undefined;
+    const state = drift.desired(name);
+    if (state.status === 'not-configured') return undefined;
+    let result: Awaited<ReturnType<typeof drift.evaluate>> | undefined;
+    try {
+      result = await drift.evaluate(name, state);
+    } catch (error) {
+      logger.warn(`The drift cannot be had (${(error as Error)?.name})`);
+    }
+    const report = result?.evaluation?.report;
+    const deviations = report?.deviations ?? [];
+    const { freshness } = loaded;
+    const status = driftStatus(loaded.status, result);
+    const complete =
+      !deviations.includes('inventory-incomplete') &&
+      !report?.notCheckedEnvironments.length &&
+      freshness?.coverage === 'complete';
+    return {
+      report,
+      status,
+      head: {
+        status,
+        organization: name,
+        freshness,
+        desired: desiredSummary(state),
+        evaluation: {
+          evaluatedAt: result?.evaluation?.evaluatedAt,
+          observedAt: result?.evaluation?.observedAt,
+          desiredGeneratedAt: report?.desiredState.generatedAt,
+          outdated: result?.outdated ?? false,
+          failedAt: result?.failedAt,
+          errorClass: result?.errorClass,
+        },
+        deviations,
+        warnings: [
+          ...(report?.warnings ?? []),
+          ...(report?.findings.some(f => f.notCompared)
+            ? ['operation-groups-not-compared' as const]
+            : []),
+        ],
+        coverage: complete ? ('complete' as const) : ('partial' as const),
+        notCheckedEnvironments: report?.notCheckedEnvironments ?? [],
+        apiProducts: report?.apiProducts,
+      },
+      /** Why "nothing differs" may not be said, before the findings in question are counted. */
+      reasons: whyNotClear({
+        status,
+        now: now().getTime(),
+        result,
+        desired: state,
+        freshness,
+        sources: seen.sources,
+        invalidSections: options.invalidSections,
+        schedules: config!.schedules,
+      }),
+    };
+  }
+  type Drift = NonNullable<Awaited<ReturnType<typeof driftOf>>>;
+
+  /** The findings of the report, each in the Spaces that hold it. */
+  const placementOf = (drift: Drift, seen: Captured, view: OrganizationView) =>
+    drift.report
+      ? placedFor(
+          drift.report,
+          view,
+          seen.claimsOf(drift.head.organization)?.spaces,
+        )
+      : placeFindings([], view, seen.claimsOf(drift.head.organization)?.spaces);
+
+  /** `allClear` with its reasons: the one is true when there is none of the other. */
+  const verdict = (reasons: DriftReason[]) => ({
+    allClear: !reasons.length,
+    reasons,
+  });
+
+  function matrixDrift(
+    drift: Drift,
+    seen: Captured,
+    view: OrganizationView,
+    id: string,
+    rows: OrganizationView['matrix']['rows'],
+  ) {
+    const shown = new Set(rows.map(r => `${r.kind}\n${r.name}`));
+    const { own, shared } = placementOf(drift, seen, view).spaces.get(id)!;
+    return {
+      status: drift.status,
+      deviations: drift.head.deviations,
+      ...verdict([
+        ...drift.reasons,
+        ...findingReasons(countsOf(own), countsOf(shared)),
+      ]),
+      cells: (drift.report?.findings ?? []).flatMap(f =>
+        (f.resourceType === 'proxy' || f.resourceType === 'sharedFlow') &&
+        f.environment !== null &&
+        shown.has(`${f.resourceType}\n${f.name}`)
+          ? [
+              {
+                kind: f.resourceType,
+                name: f.name,
+                environment: f.environment,
+                finding: f.kind,
+              },
+            ]
+          : [],
+      ),
+    };
+  }
+
+  /** An answer of a drift route with nothing compared. */
+  const noDrift = (status: DataStatus) => ({
+    status,
+    deviations: [],
+    warnings: [],
+    coverage: 'partial' as const,
+    notCheckedEnvironments: [],
+    ...verdict([
+      status === 'not-configured'
+        ? ('not-configured' as const)
+        : ('not-ok' as const),
+    ]),
+  });
+
+  get('/v1/spaces/:id/drift', spaceDriftResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'matrix',
+    );
+    const { view } = loaded;
+    const nothing = {
+      sources: seen.sources,
+      findings: [],
+      page: pageOf([], query).page,
+    };
+    const drift = view && (await driftOf(loaded, seen));
+    // A Space of which only declared proxies are left has drift and no matrix.
+    const space = drift && placementOf(drift, seen, view).spaces.get(id);
+    if (view && !space && !view.spaces.has(id)) {
+      if (seen.missing) return { ...noDrift(seen.missing), ...nothing };
+      throw new NotFoundError('Unknown Space');
+    }
+    if (!view || !drift || !space) {
+      // With a view and no drift: no desired state is configured.
+      return {
+        ...noDrift(view ? 'not-configured' : loaded.status),
+        organization: loaded.organization?.name,
+        freshness: loaded.freshness,
+        ...nothing,
+      };
+    }
+    const { own, shared } = space;
+    const { items, page } = pageOf(deviationsFirst([...own, ...shared]), query);
+    const counts = drift.report && countsOf(own);
+    const sharedCounts = drift.report && countsOf(shared);
+    const summary = view.spaces.get(id)?.summary;
+    const definition = view.document.spaces.find(s => key(s.id) === id);
+    return {
+      ...drift.head,
+      sources: seen.sources,
+      space: {
+        id: summary?.id ?? definition?.id ?? id,
+        title: summary?.title ?? definition?.title,
+      },
+      findings: items,
+      counts,
+      sharedCounts,
+      page,
+      ...verdict([
+        ...drift.reasons,
+        ...findingReasons(countsOf(own), countsOf(shared)),
+      ]),
+    };
+  });
+
+  get('/v1/drift/unplaced', driftUnplacedResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'matrix',
+    );
+    const { view } = loaded;
+    const drift = view && (await driftOf(loaded, seen));
+    if (!view || !drift) {
+      return {
+        ...noDrift(view ? 'not-configured' : loaded.status),
+        organization: loaded.organization?.name,
+        freshness: loaded.freshness,
+        sources: seen.sources,
+        findings: [],
+        page: pageOf([], query).page,
+      };
+    }
+    const { outside } = placementOf(drift, seen, view);
+    const { items, page } = pageOf(deviationsFirst(outside), query);
+    return {
+      ...drift.head,
+      sources: seen.sources,
+      findings: items,
+      counts: drift.report && countsOf(outside),
+      page,
+      ...verdict([...drift.reasons, ...findingReasons(countsOf(outside))]),
+    };
+  });
+
+  get('/v1/drift/summary', driftSummaryResponseSchema, async req => {
+    const query = input(proxyQuery, req.query);
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'matrix',
+    );
+    const { view } = loaded;
+    const nothing = {
+      sources: seen.sources,
+      byEnvironment: [],
+      bySpace: [],
+      unusedExclusions: [],
+    };
+    const drift = view && (await driftOf(loaded, seen));
+    if (!view || !drift) {
+      return {
+        ...noDrift(view ? 'not-configured' : loaded.status),
+        organization: loaded.organization?.name,
+        freshness: loaded.freshness,
+        ...nothing,
+      };
+    }
+    const { report } = drift;
+    if (!report)
+      return { ...drift.head, ...nothing, ...verdict(drift.reasons) };
+    const { spaces, outside } = placementOf(drift, seen, view);
+    return {
+      ...drift.head,
+      sources: seen.sources,
+      counts: {
+        total: report.counts.deviations,
+        byKind: report.counts.byKind,
+      },
+      byEnvironment: report.counts.byEnvironment,
+      bySpace: [...spaces].map(([id, { own }]) => ({
+        space: view.spaces.get(id)?.summary.id ?? id,
+        counts: countsOf(own),
+      })),
+      outsideSpaces: countsOf(outside),
+      unusedExclusions: report.unusedExclusions,
+      ...verdict([...drift.reasons, ...findingReasons(report.counts.byKind)]),
+    };
+  });
+
   get('/v1/spaces/:id/matrix', spaceMatrixResponseSchema, async req => {
     const query = input(listQuery, req.query);
     const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
@@ -502,6 +783,7 @@ export function createRouter(options: RouterOptions): Router {
       throw new NotFoundError('Unknown Space');
     }
     const { items, page } = pageOf(space.rows, query);
+    const drift = await driftOf(loaded, seen);
     const shown = new Set(items.map(r => `${r.kind}\n${r.name}`));
     return {
       ...head(seen, loaded),
@@ -518,6 +800,7 @@ export function createRouter(options: RouterOptions): Router {
         ),
       ),
       environmentRestriction: restrictionOf(seen, view, id),
+      drift: drift && matrixDrift(drift, seen, view, id, items),
       overrides: overridesOf(view, id),
       staleDeployments: staleOf(view, (kind, name) =>
         shown.has(`${kind}\n${name}`),

@@ -282,6 +282,239 @@ const dataAnswer = {
   revision: z.string().optional(),
 };
 
+const driftKind = z.enum([
+  'missing',
+  'unmanaged',
+  'changed',
+  'in-sync',
+  'excluded',
+  'unknown',
+]);
+const driftDeviation = z.enum([
+  'desired-state-stale',
+  'desired-state-invalid',
+  'desired-state-absent',
+  'inventory-incomplete',
+]);
+const resourceType = z.enum([
+  'proxy',
+  'sharedFlow',
+  'targetServer',
+  'flowHook',
+  'keyValueMap',
+  'apiProduct',
+]);
+/** The `DriftFinding` of the engine; `attributes` hold the values as declared and as observed. */
+const driftFinding = z.object({
+  kind: driftKind,
+  resourceType,
+  environment: z.string().nullable(),
+  name: z.string(),
+  scope: z.enum(['organization', 'environment', 'proxy']).optional(),
+  attributes: z.array(
+    z.object({
+      attribute: z.string(),
+      expected: z.unknown().optional(),
+      actual: z.unknown().optional(),
+      hint: z.string().optional(),
+    }),
+  ),
+  notDeclared: z.array(z.string()),
+  notCompared: z.array(z.literal('operationGroups')).optional(),
+  unobserved: z.array(z.string()).optional(),
+  reason: z.string().optional(),
+  hint: z.string().optional(),
+  sourceUrl: z.string().optional(),
+});
+const driftCounts = z.object({
+  missing: count,
+  unmanaged: count,
+  changed: count,
+  inSync: count,
+  excluded: count,
+  unknown: count,
+  deviations: count,
+});
+/** @public */
+export type DriftKindCounts = z.infer<typeof driftCounts>;
+
+/**
+ * The desired state of an organisation as this instance holds it now. `loading`: not read yet, as after a restart.
+ * `absent`: never readable. `invalid`: nothing usable was read. `lastRead` other than `ok` with `loaded` or `stale`:
+ * the last read failed and an earlier document is kept.
+ *
+ * @public
+ */
+export const desiredStateSummarySchema = z.object({
+  status: z.enum([
+    'not-configured',
+    'loading',
+    'loaded',
+    'stale',
+    'invalid',
+    'absent',
+  ]),
+  /** When the export was generated. */
+  generatedAt: z.string().optional(),
+  reason: z.string().optional(),
+  lastRead: z.string(),
+  fetchedAt: z.string().optional(),
+  errorClass: z.string().optional(),
+  errorCount: count,
+});
+/** @public */
+export type DesiredStateSummary = z.infer<typeof desiredStateSummarySchema>;
+
+const driftEvaluation = z.object({
+  evaluatedAt: z.string().optional(),
+  /** `collectedAt` of the snapshot compared. */
+  observedAt: z.string().optional(),
+  desiredGeneratedAt: z.string().optional(),
+  /** What is served is an earlier evaluation than the data now held asks for. */
+  outdated: z.boolean(),
+  /** The last evaluation failed. */
+  failedAt: z.string().optional(),
+  errorClass: z.string().optional(),
+});
+
+/**
+ * Why `allClear` is `false`, one code per condition that holds.
+ *
+ * @public
+ */
+export const driftReasonSchema = z.enum([
+  'not-configured',
+  'not-ok',
+  'drift-unavailable',
+  'nothing-compared',
+  'evaluation-failed',
+  'outdated',
+  'desired-not-current',
+  'desired-not-read-again',
+  'spaces-not-current',
+  'annotations-not-current',
+  'configuration-invalid',
+  'report-deviation',
+  'environment-not-checked',
+  'no-freshness',
+  'inventory-partial',
+  'inventory-not-current',
+  'products-partial',
+  'products-not-compared',
+  'deviations',
+  'unknown-items',
+  'shared-deviations',
+  'shared-unknown-items',
+]);
+/** @public */
+export type DriftReason = z.infer<typeof driftReasonSchema>;
+
+const driftAnswer = {
+  status: dataStatusSchema,
+  organization: z.string().optional(),
+  freshness: freshnessSchema.optional(),
+  sources: sourcesSchema,
+  desired: desiredStateSummarySchema.optional(),
+  evaluation: driftEvaluation.optional(),
+  /** Report-level deviations: why the comparison is impossible or incomplete. */
+  deviations: z.array(driftDeviation),
+  /** `operation-groups-not-compared`: a product binds proxies through operation groups, which are not compared. */
+  warnings: z.array(
+    z.enum(['api-products-not-compared', 'operation-groups-not-compared']),
+  ),
+  coverage: z.enum(['complete', 'partial']),
+  notCheckedEnvironments: z.array(z.string()),
+  apiProducts: z
+    .object({ coverage: z.enum(['complete', 'partial']) })
+    .optional(),
+  /**
+   * The one word for "nothing differs": everything was compared, on a current inventory and a current desired state.
+   * `false` in every other case; it is never to be inferred from an empty list.
+   */
+  allClear: z.boolean(),
+  /** Empty exactly when `allClear` is `true`. */
+  reasons: z.array(driftReasonSchema),
+};
+
+const environmentCounts = z.object({
+  environment: z.string().nullable(),
+  counts: driftCounts,
+});
+
+/**
+ * `GET /v1/drift/summary`: `counts.total` adds the report-level deviations to those of the findings. `bySpace` counts
+ * the proxies of each Space and their key value maps; `outsideSpaces` what no Space holds (`/v1/drift/unplaced`).
+ *
+ * @public
+ */
+export const driftSummaryResponseSchema = z.object({
+  ...driftAnswer,
+  counts: z.object({ total: count, byKind: driftCounts }).optional(),
+  byEnvironment: z.array(environmentCounts),
+  bySpace: z.array(z.object({ space: z.string(), counts: driftCounts })),
+  outsideSpaces: driftCounts.optional(),
+  unusedExclusions: z.array(
+    z.object({
+      resourceType: z.string(),
+      environment: z.string().optional(),
+      name: z.string().optional(),
+      pattern: z.string().optional(),
+      reason: z.string(),
+    }),
+  ),
+});
+/** @public */
+export type DriftSummaryResponse = z.infer<typeof driftSummaryResponseSchema>;
+
+/**
+ * `GET /v1/drift/unplaced`: the findings that belong to no Space: proxies in none, shared flows nothing is told to
+ * use. Deviations first.
+ *
+ * @public
+ */
+export const driftUnplacedResponseSchema = z.object({
+  ...driftAnswer,
+  findings: z.array(driftFinding),
+  counts: driftCounts.optional(),
+  page: page,
+});
+/** @public */
+export type DriftUnplacedResponse = z.infer<typeof driftUnplacedResponseSchema>;
+
+/**
+ * `GET /v1/spaces/{id}/drift`: the findings of the proxies of the Space and of their key value maps, and those it
+ * shares (shared flows, environment and organisation resources), deviations first. The page is over `findings`;
+ * `counts` (the Space's own) and `sharedCounts` count them all.
+ *
+ * @public
+ */
+export const spaceDriftResponseSchema = z.object({
+  ...driftAnswer,
+  space: z.object({ id: z.string(), title: z.string().optional() }).optional(),
+  findings: z.array(driftFinding),
+  counts: driftCounts.optional(),
+  sharedCounts: driftCounts.optional(),
+  page: page,
+});
+/** @public */
+export type SpaceDriftResponse = z.infer<typeof spaceDriftResponseSchema>;
+
+/** The drift of the rows of a matrix page. */
+const matrixDrift = z.object({
+  status: dataStatusSchema,
+  deviations: z.array(driftDeviation),
+  allClear: z.boolean(),
+  reasons: z.array(driftReasonSchema),
+  cells: z.array(
+    z.object({
+      kind: z.enum(['proxy', 'sharedFlow']),
+      name: z.string(),
+      environment: z.string(),
+      finding: driftKind,
+    }),
+  ),
+});
+
 /** `GET /v1/health`. @public */
 export const healthResponseSchema = z.object({ status: z.literal('ok') });
 
@@ -315,6 +548,7 @@ export const statusResponseSchema = z.object({
       name: z.string(),
       environments: z.union([names, z.literal('all')]),
       freshness: freshnessSchema.optional(),
+      desiredState: desiredStateSummarySchema.optional(),
     }),
   ),
   sources: sourceDetails,
@@ -375,6 +609,8 @@ export const spaceMatrixResponseSchema = z.object({
     })
     .optional(),
   staleDeployments: z.array(staleDeployment),
+  /** Absent when no desired state is configured for the organisation. */
+  drift: matrixDrift.optional(),
 });
 /** @public */
 export type SpaceMatrixResponse = z.infer<typeof spaceMatrixResponseSchema>;

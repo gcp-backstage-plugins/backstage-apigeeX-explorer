@@ -64,12 +64,24 @@ function parseFor(organization: string) {
   };
 }
 
+/** Where the last good export of each organisation is kept beyond a restart. */
+export interface DesiredStateMemory {
+  loadDesired(organization: string): Promise<number | undefined>;
+  saveDesired(organization: string, environments: number): Promise<void>;
+}
+
 /**
  * The exports that never replace a good document (proposed, `docs/DECISIONS.md` › `drift.unusable-export`): one dated
  * ahead of the tolerance, and one that lists no environment while the document in use lists some.
  */
-function unusable(maxAgeHours: number, clock: () => Date) {
-  return (next: DesiredStateDocument, current?: DesiredStateDocument) => {
+function unusable(
+  maxAgeHours: number,
+  clock: () => Date,
+  /** How many environments the export kept from before a restart listed. */
+  before: () => number | undefined,
+) {
+  return (next: DesiredStateDocument, inUse?: DesiredStateDocument) => {
+    const listed = inUse ? inUse.environments.length : before();
     const age = desiredStateAge(
       next.generatedAt,
       clock().getTime(),
@@ -78,7 +90,7 @@ function unusable(maxAgeHours: number, clock: () => Date) {
     if (age.status === 'invalid') {
       return { path: '/generatedAt', message: age.reason };
     }
-    if (!next.environments.length && current?.environments.length) {
+    if (!next.environments.length && listed) {
       return {
         path: '/environments',
         message:
@@ -100,6 +112,8 @@ export async function createDesiredStateSource(options: {
   scheduler: SchedulerService;
   /** Called after each refresh of every organisation. */
   onRefresh?: () => void;
+  /** Absent without a usable database: only what was read since the start is compared with. */
+  memory?: DesiredStateMemory;
   now?: () => Date;
 }): Promise<DesiredStateSource> {
   const { config, reader, logger, scheduler, onRefresh } = options;
@@ -119,6 +133,42 @@ export async function createDesiredStateSource(options: {
   }
 
   const sources = new Map<string, DocumentSource<DesiredStateDocument>>();
+  const { memory } = options;
+  const before = new Map<string, number>();
+  const saved = new Map<string, number>();
+  const notKept = (organization: string, what: string, error: unknown) =>
+    logger.warn(
+      `Desired state of "${organization}": the kept export was not ${what} (${
+        (error as Error)?.name
+      })`,
+    );
+
+  /** One refresh of one organisation, between what was kept before and what is kept after. */
+  async function refresh(
+    organization: string,
+    source: DocumentSource<DesiredStateDocument>,
+    signal: AbortSignal,
+  ) {
+    if (memory && !source.getState().document) {
+      try {
+        const kept = await memory.loadDesired(organization);
+        if (kept !== undefined) before.set(organization, kept);
+      } catch (error) {
+        notKept(organization, 'loaded', error);
+      }
+    }
+    const { document } = await source.refresh(signal);
+    const count = document?.environments.length;
+    if (memory && count !== undefined && saved.get(organization) !== count) {
+      try {
+        await memory.saveDesired(organization, count);
+        saved.set(organization, count);
+      } catch (error) {
+        notKept(organization, 'saved', error);
+      }
+    }
+  }
+
   for (const organization of config.organizations) {
     const source: SourceConfig | undefined =
       organization.desiredState ??
@@ -133,7 +183,9 @@ export async function createDesiredStateSource(options: {
         allowedFetchHosts: config.allowedFetchHosts,
         baseDir: config.sources.baseDir ?? process.cwd(),
         timeoutMs: timeoutMinutes * 60_000,
-        refuse: unusable(maxDesiredAgeHours, clock),
+        refuse: unusable(maxDesiredAgeHours, clock, () =>
+          before.get(organization.name),
+        ),
       }),
     );
   }
@@ -223,7 +275,7 @@ export async function createDesiredStateSource(options: {
       fn: async signal => {
         await Promise.all(
           [...sources].map(async ([organization, source]) => {
-            await source.refresh(signal);
+            await refresh(organization, source, signal);
             report(organization);
           }),
         );

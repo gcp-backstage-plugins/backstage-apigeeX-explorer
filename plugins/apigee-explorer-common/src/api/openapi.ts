@@ -2,10 +2,13 @@ import { z } from 'zod';
 import {
   DEFAULT_PAGE_LIMIT,
   errorResponseSchema,
+  driftSummaryResponseSchema,
+  driftUnplacedResponseSchema,
   healthResponseSchema,
   inventoryResponseSchema,
   MAX_PAGE_LIMIT,
   proxyResponseSchema,
+  spaceDriftResponseSchema,
   spaceMatrixResponseSchema,
   spacesResponseSchema,
   statusResponseSchema,
@@ -124,6 +127,28 @@ export function generateOpenApi(): string {
           organization,
           ...paging,
         ],
+        ['400', '404'],
+      ),
+      '/v1/spaces/{id}/drift': operation(
+        'The differences between the desired state and Apigee for a Space, deviations first.',
+        spaceDriftResponseSchema,
+        [
+          pathParameter('id', 'Space id, compared case-insensitively.'),
+          organization,
+          ...paging,
+        ],
+        ['400', '404'],
+      ),
+      '/v1/drift/unplaced': operation(
+        'The differences that belong to no Space, deviations first.',
+        driftUnplacedResponseSchema,
+        [organization, ...paging],
+        ['400', '404'],
+      ),
+      '/v1/drift/summary': operation(
+        'Deviation counts per Space and environment, and why the comparison is impossible when it is.',
+        driftSummaryResponseSchema,
+        [organization],
         ['400', '404'],
       ),
       '/v1/proxies/{name}': operation(

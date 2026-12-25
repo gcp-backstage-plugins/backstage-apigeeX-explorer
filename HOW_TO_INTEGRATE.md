@@ -110,8 +110,9 @@ older than `drift.maxDesiredAgeHours` (default 48) is stale. Drift is not conclu
 A failed or refused read keeps the last good document, and so does an export that cannot be used: one dated more than
 five minutes ahead, or one that lists no environment while the document in use lists some. The backend log says which,
 without the URL; with nothing kept, the desired state is invalid. A first document that lists no environment is
-accepted with a warning: every deployment will count as `unmanaged`. The documents are held in memory, so there is
-none after a restart until the next good read. Each organisation is read with its own time limit,
+accepted with a warning: every deployment will count as `unmanaged`. The documents are served from memory, so there
+is none after a restart until the next good read; the database keeps how many environments the last good export
+listed, so that an empty one read after a restart is still refused. Each organisation is read with its own time limit,
 `schedules.desiredState.timeoutMinutes`.
 
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,
@@ -377,6 +378,9 @@ contract is [`openapi.json`](plugins/apigee-explorer-backend/openapi.json) of th
 | `GET /v1/spaces` | The Spaces, the conflicts, the unassigned proxies | users and services |
 | `GET /v1/spaces/{id}/matrix` | The cross-environment matrix of one Space, with the environments it may not deploy in | users and services |
 | `GET /v1/proxies/{name}` | One proxy: revisions, cells, Space, exception class | users and services |
+| `GET /v1/spaces/{id}/drift` | The differences between the desired state and Apigee for one Space, deviations first | users and services |
+| `GET /v1/drift/unplaced` | The differences that belong to no Space | users and services |
+| `GET /v1/drift/summary` | Deviation counts per Space and environment, and why the comparison is impossible when it is | users and services |
 | `GET /v1/inventory` | Every proxy with its Space, for the catalog module | services only |
 
 **Permission.** Every route but health checks `apigee-explorer.read`. With
@@ -393,6 +397,54 @@ paged with `limit` (default 200, at most 1000, a larger value is clamped) and `o
 stored and the collector is off); `no-spaces`; `unavailable` (database, `spaces.json` or the catalog cannot be read).
 All are `200`. A consumer of `/v1/inventory` keeps what it holds unless the answer is `ok`, reads every page with the
 same `revision`, and knows that with `coverage: partial` a proxy may be missing.
+
+#### Drift answers
+
+A desired state configured, the backend compares it with the stored inventory every minute, and on a request when
+either changed. The permission also shows what was declared and observed on the items that differ (hosts, TLS
+settings, service account names), never a key value map value.
+
+- **`allClear`** is the only way to read "nothing differs". An empty list alone says nothing. `reasons` says why it
+  is `false`, one code each, on the drift routes and on the matrix:
+  - `not-configured`, `not-ok`, `drift-unavailable`, `nothing-compared`;
+  - `evaluation-failed`, `outdated`;
+  - `desired-not-current`, `desired-not-read-again`;
+  - `spaces-not-current`, `annotations-not-current`: the last read of `spaces.json` or of the catalog failed, was
+    refused, or is older than two periods and one run;
+  - `configuration-invalid`: a section that decides the content has errors;
+  - `report-deviation`, `environment-not-checked`, `no-freshness`, `inventory-partial`, `inventory-not-current`;
+  - `products-partial`, `products-not-compared` (declared while `compareApiProducts` is off);
+  - `deviations`, `unknown-items`, `shared-deviations`, `shared-unknown-items`. Excluded findings do not count.
+- `warnings` says `operation-groups-not-compared` when a product binds proxies that way; it does not block `allClear`.
+- **`desired`** (also in `/v1/status`): `not-configured`, `loading` (not read yet, as after a restart: nothing is
+  compared), `absent`, `invalid`, `stale` or `loaded`, with the date of the export; `lastRead` other than `ok` beside
+  `loaded` means an earlier document is kept.
+- **`evaluation`**: when the report was made and from which inventory. When an evaluation fails the previous report is
+  served with `failedAt` and `outdated`.
+- **`deviations`** are those of the whole report (`desired-state-stale`, …, `inventory-incomplete`), and
+  `notCheckedEnvironments` were not compared.
+- The matrix of a Space has a `drift` field, one finding kind per proxy or shared flow and environment, only when a
+  desired state is configured.
+- A Space's own findings are those of its proxies and their key value maps. A declared proxy that does not exist is
+  in the Space that would claim it (by name, pattern or annotation; in each when several do). Shared ones: the shared
+  flows its revisions name, every missing shared flow, the environment and organisation resources.
+- What no Space holds (proxies in none, shared flows nothing is told to use) is at `GET /v1/drift/unplaced`.
+- The matrix never fails or waits long because of the drift (5 seconds at most on its table): its `drift.status` is
+  then `unavailable`. A request writes nothing;
+  the reports are written by the `drift` task.
+
+##### To go back
+
+The release before drift refuses a database that holds a migration it does not know. Stop the backend, run this in the
+plugin's database, then install the earlier release:
+
+```sql
+DROP TABLE apigee_drift_reports;
+DELETE FROM knex_migrations WHERE name = '20261226000000_drift_reports.js';
+```
+
+The table holds only the last drift report of each organisation and the number of environments of its desired state:
+both are made again after an upgrade. The inventory is not touched.
 
 #### Sources and answers
 

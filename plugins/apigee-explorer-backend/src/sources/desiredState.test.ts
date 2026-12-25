@@ -412,6 +412,90 @@ describe('an export that cannot be used', () => {
   }, 30_000);
 });
 
+describe('the last good export, kept beyond a restart', () => {
+  function memory(environments?: number) {
+    const kept = new Map<string, number>(
+      environments === undefined ? [] : [['org-a', environments]],
+    );
+    return {
+      kept,
+      loadDesired: async (organization: string) => kept.get(organization),
+      saveDesired: async (organization: string, count: number) => {
+        kept.set(organization, count);
+      },
+      keepOnly: async () => {},
+    };
+  }
+
+  async function started(content: unknown, store: any) {
+    const dir = directory();
+    write(dir, 'desired.json', content);
+    let task: any;
+    const logger = mockServices.logger.mock();
+    const source = await createDesiredStateSource({
+      config: settings({
+        organizations: ONE,
+        sources: { baseDir: dir, desiredState: { path: 'desired.json' } },
+      }),
+      logger,
+      reader: mockServices.urlReader.mock(),
+      memory: store,
+      now: () => NOW,
+      scheduler: {
+        scheduleTask: async (t: any) => {
+          task = t.fn;
+        },
+      } as any,
+    });
+    const refresh = () => task(new AbortController().signal);
+    await refresh();
+    return { source, logger, refresh };
+  }
+
+  it('is saved when read, once per new document', async () => {
+    const store = memory();
+    const save = jest.spyOn(store, 'saveDesired');
+    const { refresh } = await started(document('org-a', hoursBefore(1)), store);
+    await refresh();
+    expect(store.kept.get('org-a')).toBe(1);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an empty export after a restart, without serving the old one', async () => {
+    const store = memory(1);
+    const { source } = await started(
+      { ...document('org-a', hoursBefore(1)), environments: [] },
+      store,
+    );
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'invalid',
+      input: { status: 'invalid' },
+      lastRead: 'invalid-update',
+    });
+    expect(store.kept.get('org-a')).toBe(1);
+  });
+
+  it('reads on when it cannot be loaded or saved, and says so', async () => {
+    const broken = {
+      loadDesired: async () => {
+        throw new TypeError('nope');
+      },
+      saveDesired: async () => {
+        throw new TypeError('nope');
+      },
+      keepOnly: async () => {},
+    };
+    const { source, logger } = await started(
+      document('org-a', hoursBefore(1)),
+      broken,
+    );
+    expect(source.get('org-a', NOW).status).toBe('loaded');
+    expect(logger.warn.mock.calls.map(c => String(c[0])).join()).toContain(
+      'the kept export',
+    );
+  });
+});
+
 describe('the desired state in the started plugin', () => {
   it('is read and said in the log', async () => {
     const dir = directory();

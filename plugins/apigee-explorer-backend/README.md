@@ -10,6 +10,8 @@ backend.add(import('@gcp-backstage/backstage-plugin-apigee-explorer-backend'));
 
 The routes, the permission `apigee-explorer.read` and the states of an answer: [HOW_TO_INTEGRATE.md › The read API](../../HOW_TO_INTEGRATE.md#the-read-api). The contract is [`openapi.json`](openapi.json), generated from the Zod schemas of `-common` (`yarn openapi:generate`, checked by `yarn check:generated`). `src/router.ts` serves what `src/service/` derives from the stored snapshot and the two sources, computed again only when the stored row or a source changes.
 
+`src/service/drift.ts` (LOT-019) runs the drift engine of `-common` on the stored snapshot and the desired state, keeps the report in `apigee_drift_reports` and serves it while it matches what is held; the task `drift` does the same every minute.
+
 `src/apigee/` holds the read-only Apigee Management API client (LOT-007, [ADR 0003](../../docs/adr/0003-apigee-data-access.md)): Application Default Credentials, a rate limiter that defaults to the configured Management limit, retries with jittered backoff, and only the allow-listed `GET` methods (never a key value map entry). `collectInventory` reads one organisation into the observed snapshot. The inventory collector below is its user.
 
 `src/sources/` reads a contract document from a file or a URL and keeps the last valid one (LOT-033). `spaces.json` is its first user: read at start-up and then on the scheduler, in memory, by each instance ([where it is read from](../../HOW_TO_INTEGRATE.md#where-spacesjson-is-read-from)).

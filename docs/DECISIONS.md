@@ -84,3 +84,9 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   document; with none before it, nothing is kept and the desired state is invalid.
 - `drift.empty-export` (2026-12-25, #26): an export that lists no environment does not replace one that lists some. A
   first one is accepted, with a warning that every deployment will count as `unmanaged`.
+- `drift.products-off-not-clear` (2026-12-25, #28): a desired state that declares API products while
+  `compareApiProducts` is off is never "all clear".
+- `drift.unplaced` (2026-12-25, #28): the findings that belong to no Space, unused shared flows included, are read at
+  `GET /v1/drift/unplaced`, under `apigee-explorer.read` like the other drift routes.
+- `drift.operation-groups` (2026-12-25, #28): proxies bound through operation groups are not compared; the answer says
+  so and may still be "all clear".
