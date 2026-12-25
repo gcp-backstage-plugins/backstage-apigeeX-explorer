@@ -662,6 +662,8 @@ export const proxyResponseSchema = z.object({
       status: dataStatusSchema,
       deviations: z.array(driftDeviation),
       allClear: z.boolean(),
+      reasons: z.array(driftReasonSchema),
+      warnings: driftAnswer.warnings,
       findings: z.array(driftFinding),
     })
     .optional(),

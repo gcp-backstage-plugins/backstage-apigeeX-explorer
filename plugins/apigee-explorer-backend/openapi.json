@@ -4833,6 +4833,46 @@
                         "allClear": {
                           "type": "boolean"
                         },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "not-configured",
+                              "not-ok",
+                              "drift-unavailable",
+                              "nothing-compared",
+                              "evaluation-failed",
+                              "outdated",
+                              "desired-not-current",
+                              "desired-not-read-again",
+                              "spaces-not-current",
+                              "annotations-not-current",
+                              "configuration-invalid",
+                              "report-deviation",
+                              "environment-not-checked",
+                              "no-freshness",
+                              "inventory-partial",
+                              "inventory-not-current",
+                              "products-partial",
+                              "products-not-compared",
+                              "deviations",
+                              "unknown-items",
+                              "shared-deviations",
+                              "shared-unknown-items"
+                            ]
+                          }
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "api-products-not-compared",
+                              "operation-groups-not-compared"
+                            ]
+                          }
+                        },
                         "findings": {
                           "type": "array",
                           "items": {
@@ -4942,6 +4982,8 @@
                         "status",
                         "deviations",
                         "allClear",
+                        "reasons",
+                        "warnings",
                         "findings"
                       ],
                       "additionalProperties": false

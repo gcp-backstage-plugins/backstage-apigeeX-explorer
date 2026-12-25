@@ -1,6 +1,7 @@
 /** Drift on the screens (LOT-020), on answers built by the engines (`testData.ts`). */
 import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
-import type {
+import {
+  driftReasonSchema,
   SpaceDriftResponse,
   SpaceMatrixResponse,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
@@ -16,6 +17,7 @@ import {
 } from '../../testData';
 import { ProxyCard } from '../ProxyCard';
 import { SpaceView } from '../SpaceView';
+import { REASON_TEXT } from './labels';
 
 const configured = (
   drift: Partial<NonNullable<SpaceMatrixResponse['drift']>> = {},
@@ -224,6 +226,39 @@ describe('the drift of a Space', () => {
     expect(drift.textContent).not.toContain('matches what is declared');
   });
 
+  it('says in words every reason why it is not all clear', async () => {
+    const none = driftFindings().filter(f => f.kind === 'in-sync');
+    await render({
+      getSpaceDrift: async () =>
+        driftAnswer(
+          {
+            reasons: [
+              'spaces-not-current',
+              'annotations-not-current',
+              'shared-deviations',
+              'products-not-compared',
+            ],
+            warnings: ['operation-groups-not-compared'],
+          },
+          none,
+        ),
+    });
+    const text = (await section()).textContent!;
+    expect(text).toContain('spaces.json could not be read again');
+    expect(text).toContain('The catalog annotations could not be read again');
+    expect(text).toContain('Something this Space shares deviates');
+    expect(text).toContain('API products are declared and not compared');
+    expect(text).toContain('operation groups are not compared');
+    expect(text).not.toContain('spaces-not-current');
+    expect(text).not.toContain('matches what is declared');
+  });
+
+  it('has words for every reason of the API', () => {
+    expect(Object.keys(REASON_TEXT).sort()).toEqual(
+      [...driftReasonSchema.options].sort(),
+    );
+  });
+
   it('says the comparison cannot be read, never that nothing differs', async () => {
     await render({
       getSpaceDrift: async () => {
@@ -273,6 +308,8 @@ describe('the drift on the card of a proxy', () => {
               status: 'ok',
               deviations: drift.deviations ?? [],
               allClear: false,
+              reasons: ['spaces-not-current'],
+              warnings: [],
               findings: driftFindings().filter(f => f.name === 'billing-api'),
               ...changes,
             },
@@ -286,6 +323,9 @@ describe('the drift on the card of a proxy', () => {
     await render(proxy({}), card);
     expect(await screen.findByText('test: Changed')).toBeVisible();
     expect(screen.getByText('prod: Changed')).toBeVisible();
+    expect(
+      screen.getByText(/spaces.json could not be read again/),
+    ).toBeVisible();
     expect(screen.getByRole('link', { name: /IaC source/ })).toHaveAttribute(
       'href',
       'https://git.example.com/billing.tf',

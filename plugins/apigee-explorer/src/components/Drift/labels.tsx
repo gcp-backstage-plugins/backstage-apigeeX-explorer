@@ -45,6 +45,47 @@ export const CAUSE: Record<ReportDeviation | 'attribute-not-observed', string> =
 export const causeOf = (reason: string) =>
   CAUSE[reason as keyof typeof CAUSE] ?? reason;
 
+/** Why the API does not say "all clear", one sentence per code. */
+export const REASON_TEXT: Record<
+  SpaceDriftResponse['reasons'][number],
+  string
+> = {
+  'not-configured': 'No desired state is configured.',
+  'not-ok': 'The inventory or a source of the Spaces is not available.',
+  'drift-unavailable': 'The differences are not available.',
+  'nothing-compared': 'Nothing was compared yet.',
+  'evaluation-failed': 'The last comparison failed.',
+  outdated: 'What is shown is older than the data.',
+  'desired-not-current': 'The desired state is not current.',
+  'desired-not-read-again': 'The desired state could not be read again.',
+  'spaces-not-current':
+    'spaces.json could not be read again: a proxy may be in another Space.',
+  'annotations-not-current':
+    'The catalog annotations could not be read again: a proxy may be in another Space.',
+  'configuration-invalid': 'The configuration of the plugin has errors.',
+  'report-deviation': 'The comparison as a whole has a deviation.',
+  'environment-not-checked': 'An environment was not compared.',
+  'no-freshness': 'The age of the inventory is not known.',
+  'inventory-partial': 'The inventory is partial.',
+  'inventory-not-current': 'The inventory is old or was not refreshed.',
+  'products-partial': 'The API products were not all read.',
+  'products-not-compared': 'API products are declared and not compared.',
+  deviations: 'Something here deviates.',
+  'unknown-items': 'Something here could not be compared.',
+  'shared-deviations': 'Something this Space shares deviates.',
+  'shared-unknown-items': 'Something this Space shares could not be compared.',
+};
+
+export const WARNING_TEXT: Record<
+  SpaceDriftResponse['warnings'][number],
+  string
+> = {
+  'api-products-not-compared':
+    'Declared API products are not compared: the switch is off.',
+  'operation-groups-not-compared':
+    'Some products bind proxies through operation groups: operation groups are not compared.',
+};
+
 const PATHS: Record<Kind, string> = {
   changed: 'M12 2 23 21H1L12 2Zm-1 7v6h2V9h-2Zm0 8v2h2v-2h-2Z',
   missing: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-6 9h12v2H6v-2Z',

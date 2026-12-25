@@ -891,7 +891,7 @@ export function createRouter(options: RouterOptions): Router {
       'proxy',
     );
     const proxy = loaded.view && proxyOf(seen, loaded.view, name);
-    const drift = loaded.view && (await driftOf(loaded));
+    const drift = loaded.view && (await driftOf(loaded, seen));
     const findings = deviationsFirst(
       (drift?.report?.findings ?? []).filter(f => proxyOfFinding(f) === name),
     );
@@ -901,7 +901,8 @@ export function createRouter(options: RouterOptions): Router {
       drift: drift && {
         status: drift.status,
         deviations: drift.head.deviations,
-        allClear: drift.sound && nothingDiffers(countsOf(findings)),
+        ...verdict([...drift.reasons, ...findingReasons(countsOf(findings))]),
+        warnings: drift.head.warnings,
         findings: findings.slice(0, MAX_PAGE_LIMIT),
       },
     };

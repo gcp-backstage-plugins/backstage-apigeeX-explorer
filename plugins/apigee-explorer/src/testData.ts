@@ -286,6 +286,7 @@ export function driftAnswer(
     coverage: 'complete',
     notCheckedEnvironments: [],
     allClear: false,
+    reasons: ['deviations'],
     space: { id: 'payments', title: 'Payments' },
     findings: [...findings].sort((a, b) => rank(a) - rank(b)),
     counts: countDriftFindings(
@@ -307,6 +308,7 @@ export function matrixDrift(
     status: 'ok',
     deviations: [],
     allClear: false,
+    reasons: ['deviations'],
     cells: findings.flatMap(f =>
       (f.resourceType === 'proxy' || f.resourceType === 'sharedFlow') &&
       f.environment !== null

@@ -10,7 +10,9 @@ import {
   Finding,
   isDeviation,
   KIND_LABEL,
+  REASON_TEXT,
   TYPE_LABEL,
+  WARNING_TEXT,
 } from './labels';
 
 const PAGE = 50;
@@ -160,6 +162,23 @@ export function DriftPanel({ answer }: { answer: SpaceDriftResponse }) {
         {summaryOf(answer).map(line => (
           <Text as="p" key={line}>
             {line}
+          </Text>
+        ))}
+        {answer.reasons.length ? (
+          <div>
+            <Text weight="bold">Why this is not all clear</Text>
+            <ul>
+              {answer.reasons.map(reason => (
+                <li key={reason}>
+                  <Text>{REASON_TEXT[reason]}</Text>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {answer.warnings.map(warning => (
+          <Text as="p" key={warning}>
+            {WARNING_TEXT[warning]}
           </Text>
         ))}
         {environments.length && !notCompared(answer) ? (

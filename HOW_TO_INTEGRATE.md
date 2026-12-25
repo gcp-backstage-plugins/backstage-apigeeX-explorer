@@ -496,7 +496,8 @@ The frontend plugin gives, built with `@backstage/ui`:
 
 With a [desired state](#drift-answers) configured, the Space page and tab open on the differences, deviations first,
 each said with a word and an icon; nothing with a deviation is folded away. The matrix marks cells and rows. A red
-banner says when the comparison is not reliable. Without one, a single line says how to set it up.
+banner says when the comparison is not reliable. Whenever the API does not say "all clear", the screens list why, in
+words. Without a desired state, a single line says how to set it up.
 
 **The navigation entry and the tab are visible to everybody** who opens the application, whatever their permissions:
 somebody without `apigee-explorer.read` reads "You do not have access to the Apigee explorer (permission
