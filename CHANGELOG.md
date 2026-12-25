@@ -4,6 +4,18 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### The screens show the drift (#29)
+
+- With a desired state configured, the Space page and tab open on the differences (deviations first), the matrix marks
+  each cell and row, and the card of a proxy says where it differs, with the link to the IaC source. Without one, one
+  line says how to set it up.
+- `/apigee-explorer` lists the differences that belong to no Space. The card says when it cannot tell that a proxy
+  matches, a declared proxy that Apigee does not hold included (`GET /v1/proxies/{name}` then answers without `proxy`).
+- `reasons` gets `collector-off`; `inventory-not-current` is now only for an old or failed inventory. A matrix cell
+  that is `unknown` carries its `reason`.
+- `GET /v1/proxies/{name}` gets a `drift` field. `ApigeeExplorerApi` of the frontend package has three new methods,
+  `getSpaceDrift`, `getUnplacedDrift` and `getProxy`.
+
 ### Drift in the read API (#28)
 
 - New routes `GET /v1/spaces/{id}/drift`, `GET /v1/drift/summary` and `GET /v1/drift/unplaced`; the matrix gets a `drift` field and each

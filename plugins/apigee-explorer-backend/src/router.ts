@@ -45,6 +45,7 @@ import {
   findingReasons,
   placedFor,
   placeFindings,
+  proxyOfFinding,
   whyNotClear,
 } from './service/drift';
 import { freshnessOf } from './service/freshness';
@@ -135,6 +136,25 @@ function annotationsStatus(
   if (!state) return 'off';
   if (state.annotations) return state.stale ? 'stale' : 'ok';
   return state.stale ? 'unavailable' : 'loading';
+}
+
+/** How long an answer waits for the drift. */
+const DRIFT_WAIT_MS = 5_000;
+
+async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error('the drift took too long');
+      error.name = 'TimeoutError';
+      reject(error);
+    }, ms);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function createRouter(options: RouterOptions): Router {
@@ -508,7 +528,8 @@ export function createRouter(options: RouterOptions): Router {
     if (state.status === 'not-configured') return undefined;
     let result: Awaited<ReturnType<typeof drift.evaluate>> | undefined;
     try {
-      result = await drift.evaluate(name, state);
+      // The whole wait is bounded, whatever each statement and the pool take.
+      result = await within(drift.evaluate(name, state), DRIFT_WAIT_MS);
     } catch (error) {
       logger.warn(`The drift cannot be had (${(error as Error)?.name})`);
     }
@@ -604,6 +625,9 @@ export function createRouter(options: RouterOptions): Router {
                 name: f.name,
                 environment: f.environment,
                 finding: f.kind,
+                ...(f.kind === 'unknown' && f.reason
+                  ? { reason: f.reason }
+                  : {}),
               },
             ]
           : [],
@@ -889,9 +913,26 @@ export function createRouter(options: RouterOptions): Router {
       selectOrganization(query.organization),
       'proxy',
     );
+    const { view } = loaded;
+    const drift = view && (await driftOf(loaded, seen));
+    const findings = deviationsFirst(
+      (drift?.report?.findings ?? []).filter(f => proxyOfFinding(f) === name),
+    );
+    // A proxy that is declared and that Apigee does not hold has findings and nothing else.
+    const proxy =
+      view && (view.proxyRows.has(name) || !findings.length)
+        ? proxyOf(seen, view, name)
+        : undefined;
     return {
       ...head(seen, loaded),
-      proxy: loaded.view && proxyOf(seen, loaded.view, name),
+      proxy,
+      drift: drift && {
+        status: drift.status,
+        deviations: drift.head.deviations,
+        ...verdict([...drift.reasons, ...findingReasons(countsOf(findings))]),
+        warnings: drift.head.warnings,
+        findings: findings.slice(0, MAX_PAGE_LIMIT),
+      },
     };
   });
 

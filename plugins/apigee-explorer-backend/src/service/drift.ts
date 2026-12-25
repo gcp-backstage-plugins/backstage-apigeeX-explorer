@@ -76,6 +76,9 @@ export class DriftService {
     { digest: string; evaluation: StoredDrift; stored: boolean }
   >();
 
+  /** The evaluations in flight for requests, by organisation and desired state. */
+  private readonly inFlight = new Map<string, Promise<DriftResult>>();
+
   constructor(private readonly options: DriftServiceOptions) {}
 
   private now(): Date {
@@ -90,10 +93,32 @@ export class DriftService {
    * The report for what is held now. A request writes nothing: only the task, with `store`, keeps the report. A
    * comparison that fails gives the previous report, flagged; a database that cannot be read or written throws.
    */
-  async evaluate(
+  evaluate(
     organization: string,
     state: DesiredStateOfOrganization,
     { store = false } = {},
+  ): Promise<DriftResult> {
+    if (store) return this.compare(organization, state, true);
+    const flight = [
+      organization,
+      state.status,
+      state.generatedAt,
+      state.fetchedAt,
+    ].join('\n');
+    let running = this.inFlight.get(flight);
+    if (!running) {
+      running = this.compare(organization, state, false).finally(() =>
+        this.inFlight.delete(flight),
+      );
+      this.inFlight.set(flight, running);
+    }
+    return running;
+  }
+
+  private async compare(
+    organization: string,
+    state: DesiredStateOfOrganization,
+    store: boolean,
   ): Promise<DriftResult> {
     const { snapshots, reports, config, logger } = this.options;
     // Not configured, or not read yet (as after a restart): nothing to compare with.
@@ -227,6 +252,8 @@ export function whyNotClear(input: ClearInput) {
   const { result, freshness, desired, sources, schedules, now } = input;
   const report = result?.evaluation?.report;
   const { spaces, annotations } = sources;
+  const warned = (...codes: string[]) =>
+    codes.some(code => freshness?.warnings.includes(code));
   const conditions: Array<[DriftReason, boolean]> = [
     ['not-ok', input.status !== 'ok'],
     ['drift-unavailable', !result],
@@ -253,15 +280,26 @@ export function whyNotClear(input: ClearInput) {
       input.invalidSections.some(s => DECIDING_SECTIONS.includes(s)),
     ],
     ['report-deviation', Boolean(report?.deviations.length)],
-    ['environment-not-checked', Boolean(report?.notCheckedEnvironments.length)],
+    [
+      'environment-not-checked',
+      Boolean(report?.notCheckedEnvironments.length) ||
+        warned('environments-not-checked'),
+    ],
     ['no-freshness', !freshness],
-    ['inventory-partial', freshness?.coverage === 'partial'],
+    [
+      'inventory-partial',
+      freshness?.coverage === 'partial' || warned('partial'),
+    ],
     ['products-partial', report?.apiProducts?.coverage === 'partial'],
     [
       'products-not-compared',
       Boolean(report?.warnings?.includes('api-products-not-compared')),
     ],
-    ['inventory-not-current', Boolean(freshness?.warnings.length)],
+    ['collector-off', warned('collector-off')],
+    [
+      'inventory-not-current',
+      warned('last-run-failed', 'outdated', 'environments-stale'),
+    ],
   ];
   return conditions.filter(([, holds]) => holds).map(([reason]) => reason);
 }

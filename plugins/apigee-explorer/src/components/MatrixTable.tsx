@@ -10,8 +10,16 @@ import {
   Text,
 } from '@backstage/ui';
 import type { CSSProperties } from 'react';
+import { DriftBadge, Kind, notCheckedText } from './Drift/labels';
 import { day } from './format';
-import { Cell, isOutside, MatrixData, Row, rowKey } from './matrixModel';
+import {
+  Cell,
+  driftMarks,
+  isOutside,
+  MatrixData,
+  Row,
+  rowKey,
+} from './matrixModel';
 
 const NAME_WIDTH = 'min(16rem, 40vw)';
 const ENVIRONMENT_REM = 11;
@@ -40,29 +48,54 @@ const Warning = () => (
 
 type Old = { collectedAt: string; revisions: string[] };
 
-function CellText(props: { cell: Cell; outside: boolean; old?: Old }) {
-  const { cell, outside, old } = props;
+/** What runs in the environment, or why that is not known. */
+function Deployed({ cell }: { cell: Cell }) {
   if (cell.status === 'absent') return <Text color="secondary">Absent</Text>;
+  if (cell.status !== 'deployed') {
+    return (
+      <Text weight="bold">
+        {cell.reason === 'environment-not-collected'
+          ? 'Not read'
+          : 'Unknown: partial inventory'}
+      </Text>
+    );
+  }
+  return (
+    <>
+      {cell.revisions.map(r => (
+        <div key={r.revision}>
+          <Text weight="bold">Revision {r.revision}</Text>{' '}
+          {r.deployStartTime ? (
+            <span style={{ display: 'block', whiteSpace: 'nowrap' }}>
+              <Text color="secondary">{day(r.deployStartTime)}</Text>
+            </span>
+          ) : null}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function CellText(props: {
+  cell: Cell;
+  outside: boolean;
+  old?: Old;
+  drift?: Kind;
+  reason?: string;
+}) {
+  const { cell, outside, old, drift, reason } = props;
+  if (cell.status === 'absent' && !drift) {
+    return <Text color="secondary">Absent</Text>;
+  }
   return (
     <Flex direction="column" gap="1">
-      {cell.status === 'deployed' ? (
-        cell.revisions.map(r => (
-          <div key={r.revision}>
-            <Text weight="bold">Revision {r.revision}</Text>{' '}
-            {r.deployStartTime ? (
-              <span style={{ display: 'block', whiteSpace: 'nowrap' }}>
-                <Text color="secondary">{day(r.deployStartTime)}</Text>
-              </span>
-            ) : null}
-          </div>
-        ))
-      ) : (
-        <Text weight="bold">
-          {cell.reason === 'environment-not-collected'
-            ? 'Not read'
-            : 'Unknown: partial inventory'}
-        </Text>
-      )}
+      {drift ? (
+        <DriftBadge
+          kind={drift}
+          text={drift === 'unknown' ? notCheckedText(reason) : undefined}
+        />
+      ) : null}
+      <Deployed cell={cell} />
       {old ? (
         <Text color="secondary">
           Old data of {day(old.collectedAt)}: revision{' '}
@@ -96,6 +129,19 @@ function marks(row: Row): string[] {
   ];
 }
 
+function RowDrift(props: {
+  row: string;
+  drift?: ReturnType<typeof driftMarks>;
+}) {
+  if (props.drift?.deviating.has(props.row)) {
+    return <DriftBadge kind="changed" text="Deviation" />;
+  }
+  if (props.drift?.unknown.has(props.row)) {
+    return <DriftBadge kind="unknown" text="Not checked" />;
+  }
+  return null;
+}
+
 export function MatrixTable(props: {
   label: string;
   environments: MatrixData['environments'];
@@ -103,8 +149,10 @@ export function MatrixTable(props: {
   /** The environments of the Space; absent: no restriction. */
   allowed?: string[];
   old: Map<string, Old>;
+  /** From `driftMarks`; absent when drift is not configured. */
+  drift?: ReturnType<typeof driftMarks>;
 }) {
-  const { environments, rows, allowed, old } = props;
+  const { environments, rows, allowed, old, drift } = props;
   return (
     // Reachable and scrollable by keyboard when the columns do not fit.
     <div
@@ -147,6 +195,7 @@ export function MatrixTable(props: {
               <TableCell style={sticky}>
                 <div style={wrap}>
                   <Text weight="bold">{row.name}</Text>
+                  <RowDrift row={rowKey(row)} drift={drift} />
                   {marks(row).map(mark => (
                     <div key={mark}>
                       <Text color="secondary">{mark}</Text>
@@ -160,6 +209,12 @@ export function MatrixTable(props: {
                     <CellText
                       cell={cell}
                       outside={isOutside(allowed, row, cell)}
+                      drift={drift?.cells.get(
+                        `${rowKey(row)}\n${cell.environment}`,
+                      )}
+                      reason={drift?.reasons.get(
+                        `${rowKey(row)}\n${cell.environment}`,
+                      )}
                       old={old.get(`${rowKey(row)}\n${cell.environment}`)}
                     />
                   </div>

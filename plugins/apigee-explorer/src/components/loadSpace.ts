@@ -4,6 +4,7 @@
  * in no Space, when the API knows them.
  */
 import type {
+  SpaceDriftResponse,
   SpaceMatrixResponse,
   SpacesResponse,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
@@ -57,6 +58,40 @@ async function allRows(
         staleDeployments: stale,
       };
     }
+  }
+  throw new ApigeeApiError(
+    'CHANGING',
+    'The data changed while it was read: retry',
+  );
+}
+
+/** Every finding of the Space, all pages of one evaluation. */
+export async function allFindings(
+  api: ApigeeExplorerApi,
+  spaceId: string,
+  organization: string | undefined,
+): Promise<SpaceDriftResponse> {
+  const evaluationOf = (a: SpaceDriftResponse) =>
+    `${a.status}/${a.evaluation?.evaluatedAt}/${a.page.total}`;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const first = await api.getSpaceDrift(spaceId, {
+      organization,
+      limit: PAGE,
+      offset: 0,
+    });
+    const findings = [...first.findings];
+    let changed = false;
+    while (!changed && findings.length < first.page.total) {
+      const next = await api.getSpaceDrift(spaceId, {
+        organization,
+        limit: PAGE,
+        offset: findings.length,
+      });
+      changed =
+        evaluationOf(next) !== evaluationOf(first) || !next.findings.length;
+      if (!changed) findings.push(...next.findings);
+    }
+    if (!changed) return { ...first, findings };
   }
   throw new ApigeeApiError(
     'CHANGING',

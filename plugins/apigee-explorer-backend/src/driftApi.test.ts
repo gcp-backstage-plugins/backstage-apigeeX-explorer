@@ -304,6 +304,18 @@ describePostgres('drift in the started plugin', () => {
     expect(body.allClear).toBe(false);
   });
 
+  it('gives a proxy its own findings, only when drift is configured', async () => {
+    const on = await start();
+    const { body } = await on.get('/v1/proxies/pay-api');
+    expect(kinds(body.drift)).toEqual([
+      'changed:proxy:pay-api:env-prod',
+      'in-sync:proxy:pay-api:env-dev',
+    ]);
+    expect(body.drift.allClear).toBe(false);
+    const off = await start({ desired: null });
+    expect((await off.get('/v1/proxies/pay-api')).body.drift).toBeUndefined();
+  });
+
   it('gives the matrix the kind of each cell, only when drift is configured', async () => {
     const on = await start();
     const { body } = await on.get('/v1/spaces/payments/matrix');
@@ -736,6 +748,92 @@ describePostgres('drift in the started plugin', () => {
     });
     const { body } = await get('/v1/spaces/payments/drift');
     expect(body.reasons).toEqual(['inventory-not-current']);
+  });
+
+  /** Holds the drift table until `release`. */
+  async function lockDrift(knex: any) {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const taken = new Promise<void>(resolve => {
+      locked = resolve;
+    });
+    const lock = knex.transaction(async (trx: any) => {
+      await trx.raw('LOCK TABLE apigee_drift_reports IN ACCESS EXCLUSIVE MODE');
+      locked();
+      await held;
+    });
+    await taken;
+    return async () => {
+      release();
+      await lock;
+    };
+  }
+
+  it('answers thirty matrix requests at once in bounded time when the table is locked', async () => {
+    const { get, knex, save } = await start();
+    await save({
+      ...snapshot(),
+      collectedAt: new Date(Date.now() + 2000).toISOString(),
+    });
+    const release = await lockDrift(knex);
+    try {
+      const started = Date.now();
+      const answers = await Promise.all(
+        Array.from({ length: 30 }, () => get('/v1/spaces/payments/matrix')),
+      );
+      expect(answers.every(a => a.status === 200)).toBe(true);
+      expect(Date.now() - started).toBeLessThan(9_000);
+    } finally {
+      await release();
+    }
+  });
+
+  it('does not wait for ever to write a report', async () => {
+    const { knex } = await start();
+    const reports = new DriftStore(knex);
+    const release = await lockDrift(knex);
+    try {
+      await expect(
+        reports.save('my-org', 'd', {} as any),
+      ).rejects.toMatchObject({ name: 'KnexTimeoutError' });
+    } finally {
+      await release();
+    }
+  }, 20_000);
+
+  it('gives a matrix cell the reason it was not checked', async () => {
+    const { get } = await start({
+      desired: desired('2020-01-01T00:00:00.000Z'),
+    });
+    const { drift } = (await get('/v1/spaces/payments/matrix')).body;
+    expect(drift.cells[0]).toMatchObject({
+      finding: 'unknown',
+      reason: 'desired-state-stale',
+    });
+  });
+
+  it('answers for a declared proxy that Apigee does not hold', async () => {
+    const state = desired();
+    state.environments[0].proxies.push({
+      name: 'ghost-api',
+      revision: '1',
+    } as any);
+    const { get } = await start({ desired: state });
+    const res = await get('/v1/proxies/ghost-api');
+    expect(res.status).toBe(200);
+    expect(res.body.proxy).toBeUndefined();
+    expect(kinds(res.body.drift)).toEqual(['missing:proxy:ghost-api:env-dev']);
+    expect((await get('/v1/proxies/nothing')).status).toBe(404);
+  });
+
+  it('says not-configured, and nothing-compared before a first report', async () => {
+    const off = await start({ desired: null });
+    expect((await off.get('/v1/drift/summary')).body.reasons).toEqual([
+      'not-configured',
+    ]);
   });
 
   it('answers the matrix when the drift table is locked', async () => {

@@ -1937,6 +1937,7 @@
                               "no-freshness",
                               "inventory-partial",
                               "inventory-not-current",
+                              "collector-off",
                               "products-partial",
                               "products-not-compared",
                               "deviations",
@@ -1974,6 +1975,9 @@
                                   "excluded",
                                   "unknown"
                                 ]
+                              },
+                              "reason": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -2436,6 +2440,7 @@
                           "no-freshness",
                           "inventory-partial",
                           "inventory-not-current",
+                          "collector-off",
                           "products-partial",
                           "products-not-compared",
                           "deviations",
@@ -3127,6 +3132,7 @@
                           "no-freshness",
                           "inventory-partial",
                           "inventory-not-current",
+                          "collector-off",
                           "products-partial",
                           "products-not-compared",
                           "deviations",
@@ -3732,6 +3738,7 @@
                           "no-freshness",
                           "inventory-partial",
                           "inventory-not-current",
+                          "collector-off",
                           "products-partial",
                           "products-not-compared",
                           "deviations",
@@ -4802,6 +4809,190 @@
                         "revisionInfo",
                         "ignoredExceptions",
                         "staleDeployments"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "drift": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "collecting",
+                            "not-configured",
+                            "no-spaces",
+                            "unavailable"
+                          ]
+                        },
+                        "deviations": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "desired-state-stale",
+                              "desired-state-invalid",
+                              "desired-state-absent",
+                              "inventory-incomplete"
+                            ]
+                          }
+                        },
+                        "allClear": {
+                          "type": "boolean"
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "not-configured",
+                              "not-ok",
+                              "drift-unavailable",
+                              "nothing-compared",
+                              "evaluation-failed",
+                              "outdated",
+                              "desired-not-current",
+                              "desired-not-read-again",
+                              "spaces-not-current",
+                              "annotations-not-current",
+                              "configuration-invalid",
+                              "report-deviation",
+                              "environment-not-checked",
+                              "no-freshness",
+                              "inventory-partial",
+                              "inventory-not-current",
+                              "collector-off",
+                              "products-partial",
+                              "products-not-compared",
+                              "deviations",
+                              "unknown-items",
+                              "shared-deviations",
+                              "shared-unknown-items"
+                            ]
+                          }
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "api-products-not-compared",
+                              "operation-groups-not-compared"
+                            ]
+                          }
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "missing",
+                                  "unmanaged",
+                                  "changed",
+                                  "in-sync",
+                                  "excluded",
+                                  "unknown"
+                                ]
+                              },
+                              "resourceType": {
+                                "type": "string",
+                                "enum": [
+                                  "proxy",
+                                  "sharedFlow",
+                                  "targetServer",
+                                  "flowHook",
+                                  "keyValueMap",
+                                  "apiProduct"
+                                ]
+                              },
+                              "environment": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "scope": {
+                                "type": "string",
+                                "enum": [
+                                  "organization",
+                                  "environment",
+                                  "proxy"
+                                ]
+                              },
+                              "attributes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "attribute": {
+                                      "type": "string"
+                                    },
+                                    "expected": {},
+                                    "actual": {},
+                                    "hint": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "attribute"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "notDeclared": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "notCompared": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "const": "operationGroups"
+                                }
+                              },
+                              "unobserved": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "hint": {
+                                "type": "string"
+                              },
+                              "sourceUrl": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "resourceType",
+                              "environment",
+                              "name",
+                              "attributes",
+                              "notDeclared"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "deviations",
+                        "allClear",
+                        "reasons",
+                        "warnings",
+                        "findings"
                       ],
                       "additionalProperties": false
                     }

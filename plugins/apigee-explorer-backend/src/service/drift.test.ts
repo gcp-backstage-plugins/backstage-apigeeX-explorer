@@ -112,6 +112,35 @@ const CONDITIONS: Array<[string, string, Change]> = [
     'warning',
     i => i.freshness!.warnings.push('last-run-failed'),
   ],
+  ['collector-off', 'off', i => i.freshness!.warnings.push('collector-off')],
+  ['inventory-partial', 'warned', i => i.freshness!.warnings.push('partial')],
+  [
+    'environment-not-checked',
+    'by the inventory',
+    i => i.freshness!.warnings.push('environments-not-checked'),
+  ],
+  [
+    'inventory-not-current',
+    'outdated',
+    i => i.freshness!.warnings.push('outdated'),
+  ],
+  [
+    'inventory-not-current',
+    'stale environment',
+    i => i.freshness!.warnings.push('environments-stale'),
+  ],
+  ...['annotations', 'organizations', 'schedules', 'sources'].map(
+    (section): [string, string, Change] => [
+      'configuration-invalid',
+      section,
+      i => i.invalidSections.push(section),
+    ],
+  ),
+  ...['unavailable', 'loading'].map((status): [string, string, Change] => [
+    'annotations-not-current',
+    status,
+    i => (i.sources.annotations.status = status),
+  ]),
   ['no-freshness', 'none', i => (i.freshness = undefined)],
 ];
 
@@ -129,6 +158,26 @@ describe('whyNotClear', () => {
     const input = sound();
     change(input);
     expect(whyNotClear(input)).toContain(reason);
+  });
+});
+
+describe('the freshness reasons', () => {
+  it('say old or failed only for an inventory that is', () => {
+    const input = sound();
+    input.freshness!.warnings = [
+      'partial',
+      'environments-not-checked',
+      'collector-off',
+    ];
+    expect(whyNotClear(input)).not.toContain('inventory-not-current');
+  });
+
+  it('count a source old only past two periods and one run', () => {
+    const input = sound();
+    input.sources.spaces.fetchedAt = ago(33);
+    input.sources.annotations.fetchedAt = ago(33);
+    input.desired.fetchedAt = ago(65);
+    expect(whyNotClear(input)).toEqual([]);
   });
 });
 

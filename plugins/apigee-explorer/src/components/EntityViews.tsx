@@ -35,5 +35,5 @@ export function EntityProxyCard() {
       <MissingAnnotationEmptyState annotation={APIGEE_ANNOTATIONS.proxyName} />
     );
   }
-  return <ProxyCard proxyNames={names} />;
+  return <ProxyCard proxyNames={names} organization={organizationOf(entity)} />;
 }

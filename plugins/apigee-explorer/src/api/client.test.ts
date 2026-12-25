@@ -1,5 +1,11 @@
 import { ApigeeApiError, ApigeeExplorerClient } from '.';
-import { matrixAnswer, spacesAnswer, statusAnswer } from '../testData';
+import {
+  driftAnswer,
+  matrixAnswer,
+  spacesAnswer,
+  statusAnswer,
+  unplacedAnswer,
+} from '../testData';
 
 const BASE = 'http://backend.example.com/api/apigee-explorer';
 
@@ -33,6 +39,24 @@ describe('the API client', () => {
       (api: any) => api.getSpaceMatrix('a/b', { limit: 1000, offset: 1000 }),
       '/v1/spaces/a%2Fb/matrix?limit=1000&offset=1000',
       matrixAnswer(),
+    ],
+    [
+      'getSpaceDrift',
+      (api: any) => api.getSpaceDrift('a/b', { limit: 1000 }),
+      '/v1/spaces/a%2Fb/drift?limit=1000',
+      driftAnswer(),
+    ],
+    [
+      'getUnplacedDrift',
+      (api: any) => api.getUnplacedDrift({ organization: 'o', offset: 50 }),
+      '/v1/drift/unplaced?organization=o&offset=50',
+      unplacedAnswer(),
+    ],
+    [
+      'getProxy',
+      (api: any) => api.getProxy('a/b', {}),
+      '/v1/proxies/a%2Fb',
+      statusAnswer(),
     ],
   ])(
     '%s calls the documented route and returns the answer',

@@ -12,14 +12,47 @@ import {
   Text,
 } from '@backstage/ui';
 import { useCallback } from 'react';
-import { apigeeExplorerApiRef } from '../api';
+import { ApigeeApiError, apigeeExplorerApiRef } from '../api';
+import { CardDrift } from './Drift/CardDrift';
 import { LoadError } from './LoadError';
 import { useLoad } from './useLoad';
 
-export function ProxyCard(props: { proxyNames: string[] }) {
+const noDrift = (status: string) =>
+  status === 'ok'
+    ? 'No desired state is configured: not checked.'
+    : 'Not checked: the inventory is not available.';
+
+export function ProxyCard(props: {
+  proxyNames: string[];
+  organization?: string;
+}) {
   const api = useApi(apigeeExplorerApiRef);
-  const read = useCallback(() => api.getStatus(), [api]);
-  const { loading, error, reload } = useLoad(read);
+  const { proxyNames, organization } = props;
+  const names = proxyNames.join('\n');
+  const read = useCallback(async () => {
+    await api.getStatus();
+    return Promise.all(
+      names.split('\n').map(name =>
+        api.getProxy(name, { organization }).then(
+          answer => ({
+            name,
+            drift: answer.drift,
+            // Why there is no comparison to show: never silent, which would read as "matches".
+            why: answer.drift ? undefined : noDrift(answer.status),
+          }),
+          error => ({
+            name,
+            drift: undefined,
+            why:
+              error instanceof ApigeeApiError && error.status === 404
+                ? 'Not in the inventory of Apigee: not checked against the desired state.'
+                : 'Whether it differs from the desired state could not be read.',
+          }),
+        ),
+      ),
+    );
+  }, [api, names, organization]);
+  const { loading, data, error, reload } = useLoad(read);
   return (
     <Card>
       <CardHeader>
@@ -32,11 +65,20 @@ export function ProxyCard(props: { proxyNames: string[] }) {
           {loading ? <Skeleton width="100%" height={24} /> : null}
           {error ? <LoadError error={error} onRetry={reload} /> : null}
           <ul>
-            {props.proxyNames.map(name => (
-              <li key={name} style={{ overflowWrap: 'anywhere' }}>
-                <Text>{name}</Text>
-              </li>
-            ))}
+            {proxyNames.map(name => {
+              const proxy = data?.find(p => p.name === name);
+              return (
+                <li key={name} style={{ overflowWrap: 'anywhere' }}>
+                  <Text>{name}</Text>
+                  {proxy?.drift ? <CardDrift drift={proxy.drift} /> : null}
+                  {proxy?.why ? (
+                    <div>
+                      <Text>{proxy.why}</Text>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </Flex>
       </CardBody>

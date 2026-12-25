@@ -399,6 +399,7 @@ export const driftReasonSchema = z.enum([
   'no-freshness',
   'inventory-partial',
   'inventory-not-current',
+  'collector-off',
   'products-partial',
   'products-not-compared',
   'deviations',
@@ -511,6 +512,8 @@ const matrixDrift = z.object({
       name: z.string(),
       environment: z.string(),
       finding: driftKind,
+      /** `unknown` only: why it was not checked. */
+      reason: z.string().optional(),
     }),
   ),
 });
@@ -654,6 +657,17 @@ export const proxyResponseSchema = z.object({
       override: overridden.optional(),
       ignoredExceptions: z.array(ignoredException),
       staleDeployments: z.array(staleDeployment),
+    })
+    .optional(),
+  /** Absent when no desired state is configured for the organisation: the findings about this proxy. */
+  drift: z
+    .object({
+      status: dataStatusSchema,
+      deviations: z.array(driftDeviation),
+      allClear: z.boolean(),
+      reasons: z.array(driftReasonSchema),
+      warnings: driftAnswer.warnings,
+      findings: z.array(driftFinding),
     })
     .optional(),
 });

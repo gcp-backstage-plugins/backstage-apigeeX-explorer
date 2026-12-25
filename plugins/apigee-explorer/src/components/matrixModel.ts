@@ -1,5 +1,8 @@
 /** What the table shows, derived from the answer of the API: no I/O. */
-import type { SpaceMatrixResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import type {
+  SpaceDriftResponse,
+  SpaceMatrixResponse,
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 
 export type MatrixData = NonNullable<SpaceMatrixResponse['matrix']>;
 export type Row = MatrixData['rows'][number];
@@ -7,7 +10,13 @@ export type Cell = Row['cells'][number];
 
 export const PAGE_ROWS = 50;
 
-export type ShowFilter = 'all' | 'outside' | 'skew' | 'absent' | 'unread';
+export type ShowFilter =
+  | 'all'
+  | 'deviation'
+  | 'outside'
+  | 'skew'
+  | 'absent'
+  | 'unread';
 export type KindFilter = 'all' | 'proxy' | 'sharedFlow';
 
 export const rowKey = (row: Row) => `${row.kind}/${row.name}`;
@@ -45,10 +54,13 @@ export function filterRows(
   rows: Row[],
   allowed: string[] | undefined,
   filter: { search: string; show: ShowFilter; kind: KindFilter },
+  /** The rows with a deviation, by `rowKey`. */
+  deviating: ReadonlySet<string> = new Set(),
 ): Row[] {
   const search = filter.search.trim().toLowerCase();
   const matches: Record<ShowFilter, (row: Row) => boolean> = {
     all: () => true,
+    deviation: row => deviating.has(rowKey(row)),
     outside: row => row.cells.some(cell => isOutside(allowed, row, cell)),
     skew: row => row.revisionSkew === 'yes',
     absent: row => row.cells.some(cell => cell.status === 'absent'),
@@ -60,4 +72,38 @@ export function filterRows(
       row.name.toLowerCase().includes(search) &&
       matches[filter.show](row),
   );
+}
+
+/** What the drift says of each cell, and of each row as a whole. */
+export function driftMarks(
+  drift: SpaceMatrixResponse['drift'],
+  findings: SpaceDriftResponse['findings'],
+) {
+  const cells = new Map(
+    (drift?.status === 'ok' ? drift.cells : []).map(c => [
+      `${c.kind}/${c.name}\n${c.environment}`,
+      c.finding,
+    ]),
+  );
+  const deviating = new Set<string>();
+  const unknown = new Set<string>();
+  const mark = (row: string, kind: string) => {
+    if (kind === 'unknown') unknown.add(row);
+    else if (kind !== 'in-sync' && kind !== 'excluded') deviating.add(row);
+  };
+  for (const [cell, kind] of cells) mark(cell.split('\n')[0], kind);
+  // A difference the matrix has no cell for, a key value map of a proxy, still marks its row.
+  for (const f of drift?.status === 'ok' ? findings : []) {
+    if (f.resourceType === 'keyValueMap' && f.scope === 'proxy') {
+      mark(`proxy/${f.name.slice(0, f.name.indexOf('/'))}`, f.kind);
+    }
+  }
+  const reasons = new Map<string, string>(
+    (drift?.cells ?? []).flatMap(c =>
+      c.reason
+        ? [[`${c.kind}/${c.name}\n${c.environment}`, c.reason] as const]
+        : [],
+    ),
+  );
+  return { cells, reasons, deviating, unknown };
 }

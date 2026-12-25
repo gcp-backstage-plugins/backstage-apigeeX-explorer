@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApigeeExplorerApi, apigeeExplorerApiRef } from '../api';
 import { DataWarnings } from './DataWarnings';
+import { UnplacedDrift } from './Drift/UnplacedDrift';
 import { LoadError } from './LoadError';
 import { OutsideSpaces } from './Notices';
 import { OrganizationChoice, organizationsOf } from './OrganizationChoice';
@@ -138,6 +139,9 @@ export function ExplorerPage() {
               ))}
             </Flex>
           </nav>
+        ) : null}
+        {data && !space ? (
+          <UnplacedDrift key={organization} organization={organization} />
         ) : null}
       </Flex>
       {space ? (
