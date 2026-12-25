@@ -132,7 +132,7 @@ never compared; `keyStore`, `keyAlias` and `trustStore` are resource identifiers
 | `flowHooks[].point` | `FlowHook.flowHookPoint` | [flowhooks](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.flowhooks) |
 | `flowHooks[].sharedFlow` | `FlowHook.sharedFlow` | same |
 | `proxies[].revision`, `sharedFlows[].revision` | `revision` of a deployment | [deployments.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.deployments/list) |
-| `proxies[].serviceAccount`, `sharedFlows[].serviceAccount` (since 1.1) | `serviceAccount` of a deployment: the full resource name `projects/-/serviceAccounts/<email>`, not the bare e-mail. Declared and not reported by Apigee: `unknown`, never in sync | [Deployment, REST API definition](https://apigee.googleapis.com/$discovery/rest?version=v1) |
+| `proxies[].serviceAccount`, `sharedFlows[].serviceAccount` (since 1.1) | `serviceAccount` of a deployment: the bare e-mail or `projects/-/serviceAccounts/<email>`, one account either way (that exact prefix is removed on both sides); a project id in place of `-` is a difference. Declared and not reported by Apigee: `unknown`, never in sync | [Deployment and `deploy`, REST API definition](https://apigee.googleapis.com/$discovery/rest?version=v1) |
 | `keyValueMaps[].name` (organization, environment, proxy scope) | names from `keyvaluemaps.list` (never the entries) | [apis.keyvaluemaps.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apis.keyvaluemaps/list) |
 
 Presence (an item's `name`, or a hook's `point`) is compared for every resource. The list of compared attributes is

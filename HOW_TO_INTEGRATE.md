@@ -85,8 +85,8 @@ But an item that exists in Apigee and is absent from the document is still repor
 unless you exclude it explicitly in the plugin configuration (`apigeeExplorer.drift.exclusions[]`, with a reason).
 
 If your IaC sets the service account a proxy or a shared flow is deployed with, declare it as `serviceAccount`
-(schema 1.1) in the form Apigee reports, `projects/-/serviceAccounts/<service-account-email>`: the bare e-mail is
-reported as a difference. Where you deploy without one, leave the property out. The drift report that shows it is
+(schema 1.1), as the bare e-mail your IaC holds or as `projects/-/serviceAccounts/<service-account-email>`: both are
+the same account. A resource name with a project id in place of the `-` is reported as a difference. Where you deploy without one, leave the property out. The drift report that shows it is
 planned (issues #28 and #20).
 
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,

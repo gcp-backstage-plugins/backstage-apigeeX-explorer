@@ -724,6 +724,41 @@ function declaredOnly(d: Item, make: Make, incomplete: boolean): DriftFinding {
     : make('missing');
 }
 
+/**
+ * The prefix of `Deployment.serviceAccount` in the REST API definition (`projects/-/serviceAccounts/{email}`). The
+ * `deploy` method, and so IaC tools, take the bare e-mail: the two are one value written two ways.
+ */
+const ACCOUNT_PREFIX = 'projects/-/serviceAccounts/';
+/** The IAM resource name that names a project instead of the `-` wildcard: not a form Apigee documents. */
+const PROJECT_ACCOUNT = /^projects\/[^/]+\/serviceAccounts\//;
+
+/** The value that is compared: the service account without its exact prefix, every other value as it is. */
+function comparable(attribute: string, value: Json): Json {
+  return attribute === 'serviceAccount' &&
+    typeof value === 'string' &&
+    value.startsWith(ACCOUNT_PREFIX)
+    ? value.slice(ACCOUNT_PREFIX.length)
+    : value;
+}
+
+/** Why two different strings may be meant as one; they stay a difference. */
+function valueHint(
+  attribute: string,
+  expected: string,
+  actual: string,
+): string | undefined {
+  const a = comparable(attribute, expected) as string;
+  const b = comparable(attribute, actual) as string;
+  if (
+    attribute === 'serviceAccount' &&
+    a.replace(PROJECT_ACCOUNT, '') === b.replace(PROJECT_ACCOUNT, '')
+  ) {
+    return `the same e-mail, but one value names a project in the resource name: declare the bare e-mail or \`${ACCOUNT_PREFIX}<email>\``;
+  }
+  const how = nearMiss(a, b);
+  return how && `differs only in ${how} from the observed value`;
+}
+
 /** Both present: every declared attribute is compared exactly; an omitted one is listed, never compared. */
 function compare(o: Item, d: Item, make: Make): DriftFinding {
   const attributes: DriftAttributeChange[] = [];
@@ -741,11 +776,12 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
       unobserved.push(attribute);
       continue;
     }
-    if (same(expected, actual)) continue;
+    if (same(comparable(attribute, expected), comparable(attribute, actual)))
+      continue;
     const change: DriftAttributeChange = { attribute, expected, actual };
     if (typeof expected === 'string' && typeof actual === 'string') {
-      const how = nearMiss(expected, actual);
-      if (how) change.hint = `differs only in ${how} from the observed value`;
+      const hint = valueHint(attribute, expected, actual);
+      if (hint) change.hint = hint;
     }
     attributes.push(change);
   }

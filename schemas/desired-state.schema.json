@@ -123,7 +123,7 @@
                 "serviceAccount": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Since schema 1.1. Service account the deployment of the proxy runs as (`Deployment.serviceAccount`), written as Apigee reports it: the full resource name, `projects/-/serviceAccounts/<email>`. Compared by exact match with the value observed in Apigee (case-sensitive, no trimming, no default-value equivalence). Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync."
+                  "description": "Since schema 1.1. Service account the deployment of the proxy runs as (`Deployment.serviceAccount`): the bare e-mail or `projects/-/serviceAccounts/<email>`, the same account either way. Compared by exact match of the e-mail once that exact prefix is removed (case-sensitive, no trimming); a resource name that names a project is a difference. Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync."
                 },
                 "sourceUrl": {
                   "type": "string",
@@ -175,7 +175,7 @@
                 "serviceAccount": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Since schema 1.1. Service account the deployment of the shared flow runs as (`Deployment.serviceAccount`), written as Apigee reports it: the full resource name, `projects/-/serviceAccounts/<email>`. Compared by exact match with the value observed in Apigee (case-sensitive, no trimming, no default-value equivalence). Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync."
+                  "description": "Since schema 1.1. Service account the deployment of the shared flow runs as (`Deployment.serviceAccount`): the bare e-mail or `projects/-/serviceAccounts/<email>`, the same account either way. Compared by exact match of the e-mail once that exact prefix is removed (case-sensitive, no trimming); a resource name that names a project is a difference. Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync."
                 }
               },
               "required": [
