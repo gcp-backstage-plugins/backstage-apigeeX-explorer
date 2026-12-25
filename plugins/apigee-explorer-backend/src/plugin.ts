@@ -147,8 +147,12 @@ export function createApigeeExplorerPlugin(
                     scheduler,
                     memory: reports,
                   });
-                  // What is kept of an organisation goes with its setting; not on a configuration with errors.
-                  if (!invalidSections.length) {
+                  // What is kept of an organisation goes with its setting; not when the settings that say it have errors.
+                  if (
+                    !invalidSections.some(s =>
+                      ['drift', 'organizations', 'sources'].includes(s),
+                    )
+                  ) {
                     const source = desired;
                     await reports
                       .keepOnly(

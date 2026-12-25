@@ -11,6 +11,7 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 - A new table, `apigee_drift_reports` (additive migration), and a task `drift` every minute. It keeps how many
   environments the last good desired state listed, so that an empty export is still refused after a restart. To go
   back to an earlier release, see the playbook ("To go back").
+- `allClear` is `false` with any source not read again, and `reasons` says why.
 - A declared API product reported `missing` carries a hint: it may only be invisible to the identity.
 - **`apigee-explorer.read` now also shows the declared and observed values of the items that differ.**
 

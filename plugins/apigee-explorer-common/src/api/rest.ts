@@ -377,6 +377,38 @@ const driftEvaluation = z.object({
   errorClass: z.string().optional(),
 });
 
+/**
+ * Why `allClear` is `false`, one code per condition that holds.
+ *
+ * @public
+ */
+export const driftReasonSchema = z.enum([
+  'not-configured',
+  'not-ok',
+  'drift-unavailable',
+  'nothing-compared',
+  'evaluation-failed',
+  'outdated',
+  'desired-not-current',
+  'desired-not-read-again',
+  'spaces-not-current',
+  'annotations-not-current',
+  'configuration-invalid',
+  'report-deviation',
+  'environment-not-checked',
+  'no-freshness',
+  'inventory-partial',
+  'inventory-not-current',
+  'products-partial',
+  'products-not-compared',
+  'deviations',
+  'unknown-items',
+  'shared-deviations',
+  'shared-unknown-items',
+]);
+/** @public */
+export type DriftReason = z.infer<typeof driftReasonSchema>;
+
 const driftAnswer = {
   status: dataStatusSchema,
   organization: z.string().optional(),
@@ -386,7 +418,10 @@ const driftAnswer = {
   evaluation: driftEvaluation.optional(),
   /** Report-level deviations: why the comparison is impossible or incomplete. */
   deviations: z.array(driftDeviation),
-  warnings: z.array(z.literal('api-products-not-compared')),
+  /** `operation-groups-not-compared`: a product binds proxies through operation groups, which are not compared. */
+  warnings: z.array(
+    z.enum(['api-products-not-compared', 'operation-groups-not-compared']),
+  ),
   coverage: z.enum(['complete', 'partial']),
   notCheckedEnvironments: z.array(z.string()),
   apiProducts: z
@@ -397,6 +432,8 @@ const driftAnswer = {
    * `false` in every other case; it is never to be inferred from an empty list.
    */
   allClear: z.boolean(),
+  /** Empty exactly when `allClear` is `true`. */
+  reasons: z.array(driftReasonSchema),
 };
 
 const environmentCounts = z.object({
@@ -467,6 +504,7 @@ const matrixDrift = z.object({
   status: dataStatusSchema,
   deviations: z.array(driftDeviation),
   allClear: z.boolean(),
+  reasons: z.array(driftReasonSchema),
   cells: z.array(
     z.object({
       kind: z.enum(['proxy', 'sharedFlow']),

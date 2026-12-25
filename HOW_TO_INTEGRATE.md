@@ -404,11 +404,18 @@ A desired state configured, the backend compares it with the stored inventory ev
 either changed. The permission also shows what was declared and observed on the items that differ (hosts, TLS
 settings, service account names), never a key value map value.
 
-- **`allClear`** is the only way to read "nothing differs". An empty list alone says nothing. It is `false` as soon as
-  one of these holds: a Spaces source or the drift is not available; nothing was compared; the evaluation failed or the
-  report is outdated; the desired state is not current or its last read failed; a deviation of the whole report; an
-  environment not compared; the inventory partial, old or not being refreshed; API products partial, or declared while
-  `compareApiProducts` is off; a finding in question that deviates or is `unknown`. Excluded findings do not count.
+- **`allClear`** is the only way to read "nothing differs". An empty list alone says nothing. `reasons` says why it
+  is `false`, one code each, on the drift routes and on the matrix:
+  - `not-configured`, `not-ok`, `drift-unavailable`, `nothing-compared`;
+  - `evaluation-failed`, `outdated`;
+  - `desired-not-current`, `desired-not-read-again`;
+  - `spaces-not-current`, `annotations-not-current`: the last read of `spaces.json` or of the catalog failed, was
+    refused, or is older than two periods and one run;
+  - `configuration-invalid`: a section that decides the content has errors;
+  - `report-deviation`, `environment-not-checked`, `no-freshness`, `inventory-partial`, `inventory-not-current`;
+  - `products-partial`, `products-not-compared` (declared while `compareApiProducts` is off);
+  - `deviations`, `unknown-items`, `shared-deviations`, `shared-unknown-items`. Excluded findings do not count.
+- `warnings` says `operation-groups-not-compared` when a product binds proxies that way; it does not block `allClear`.
 - **`desired`** (also in `/v1/status`): `not-configured`, `loading` (not read yet, as after a restart: nothing is
   compared), `absent`, `invalid`, `stale` or `loaded`, with the date of the export; `lastRead` other than `ok` beside
   `loaded` means an earlier document is kept.
@@ -422,7 +429,8 @@ settings, service account names), never a key value map value.
   in the Space that would claim it (by name, pattern or annotation; in each when several do). Shared ones: the shared
   flows its revisions name, every missing shared flow, the environment and organisation resources.
 - What no Space holds (proxies in none, shared flows nothing is told to use) is at `GET /v1/drift/unplaced`.
-- The matrix never fails because of the drift: its `drift.status` is then `unavailable`. A request writes nothing;
+- The matrix never fails or waits long because of the drift (5 seconds at most on its table): its `drift.status` is
+  then `unavailable`. A request writes nothing;
   the reports are written by the `drift` task.
 
 ##### To go back
