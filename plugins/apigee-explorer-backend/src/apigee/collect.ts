@@ -16,7 +16,7 @@ import {
 } from './errors';
 import type { RequestContext } from './http';
 import { Pool } from './pool';
-import type { Reads } from './reads';
+import type { ApiProductsListing, Reads } from './reads';
 import type {
   CollectOptions,
   InventoryCollection,
@@ -32,6 +32,22 @@ export interface CollectDeps {
 }
 
 type Deployments = NonNullable<RawDeploymentsList['deployments']>;
+
+/** The part of the time limit of a run that the listing of the API products may take. */
+const API_PRODUCTS_SHARE = 0.25;
+
+function whyPartial({ failure, invalid }: ApiProductsListing): string {
+  if (failure !== undefined) {
+    const { name } = failure as Error;
+    return failure instanceof ApigeeClientError
+      ? `${name}: ${failure.message}`
+      : name;
+  }
+  if (invalid.length) {
+    return `${invalid.length} product(s) left out, the first one for ${invalid[0]}`;
+  }
+  return 'the listing was not finished';
+}
 
 /** The two reads made per proxy. */
 type ProxyRead = 'revision metadata' | 'key value map names';
@@ -155,18 +171,25 @@ export async function collectInventory(
         : [...environmentsArg];
     const configured = new Set(environments);
 
-    // Only when asked. A refusal or a failure leaves the rest of the inventory whole, and the products partial.
+    // Only when asked. Whatever goes wrong with them leaves the rest of the inventory whole, and the products
+    // partial, under a time limit of their own. Only the end of the run ends this read with an error.
     const productsRead = options.apiProducts
       ? pool.run(async () => {
+          const own = new AbortController();
+          const limit = Math.ceil(timeoutMs * API_PRODUCTS_SHARE);
+          const ownTimer = setTimeout(
+            () => own.abort(new ApigeeTimeoutError('run', limit)),
+            limit,
+          );
           try {
-            return await reads.apiProducts(organization, ctx);
-          } catch (error) {
-            if (!local(error)) throw error;
-            warnings.push({
-              code: 'api-products-partial',
-              message: `The API products were not read (${error.name}): ${error.message}`,
+            const listing = await reads.apiProducts(organization, {
+              ...ctx,
+              signal: AbortSignal.any([run.signal, own.signal]),
             });
-            return { items: [], complete: false };
+            run.signal.throwIfAborted();
+            return listing;
+          } finally {
+            clearTimeout(ownTimer);
           }
         })
       : undefined;
@@ -453,10 +476,12 @@ export async function collectInventory(
     });
 
     const products = await productsRead;
-    if (products && !products.complete && products.items.length) {
+    if (products && !products.complete) {
       warnings.push({
         code: 'api-products-partial',
-        message: `The API products are partial: ${products.items.length} were read and the listing was not finished`,
+        message: `The API products are partial (${
+          products.items.length
+        } read): ${whyPartial(products)}`,
       });
     }
 

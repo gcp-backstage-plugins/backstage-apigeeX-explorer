@@ -7,7 +7,7 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 ### The API products are read when their comparison is on (#154)
 
 - With `apigeeExplorer.drift.compareApiProducts: true` the inventory collector also reads the API products: grant
-  `apigee.apiproducts.list` on the organisation. A refused read is said and does not fail the inventory. Nothing shows
+  `apigee.apiproducts.list` on the organisation. A refused or unreadable listing is said and does not fail the inventory. Nothing shows
   the comparison yet.
 
 ### The first screens (#22, #23)

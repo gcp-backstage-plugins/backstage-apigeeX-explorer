@@ -67,7 +67,7 @@ describePostgres('the inventory task in the started plugin', () => {
   });
 
   it.each([
-    [true, 1],
+    [true, 2],
     [false, 0],
   ])(
     'with compareApiProducts %s, reads the API products %i time(s) and says what it does',
@@ -102,6 +102,21 @@ describePostgres('the inventory task in the started plugin', () => {
       ).toBe(compareApiProducts);
     },
   );
+
+  it('says that no API product is read when the collector is off', async () => {
+    const logger = mockServices.logger.mock();
+    await start(
+      {
+        demo: true,
+        organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+        drift: { compareApiProducts: true },
+      },
+      logger,
+    );
+    expect(logger.info.mock.calls.map(c => String(c[0])).join('\n')).toContain(
+      'the collector is off: no API product is read',
+    );
+  });
 
   it.each([
     [
@@ -162,6 +177,7 @@ describe('the plugin without a usable database', () => {
             data: {
               apigeeExplorer: {
                 organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+                drift: { compareApiProducts: true },
               },
             },
           }),
@@ -174,6 +190,9 @@ describe('the plugin without a usable database', () => {
       expect(logger.error).toHaveBeenCalledWith(
         expect.stringContaining('the inventory is not collected'),
       );
+      const said = logger.info.mock.calls.map(c => String(c[0])).join('\n');
+      expect(said).toContain('the collector is off: no API product is read');
+      expect(said).not.toContain('the API products are read');
     },
   );
 });

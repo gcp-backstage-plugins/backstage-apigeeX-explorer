@@ -120,7 +120,7 @@ export function fixtureTransport(
 
 /**
  * Requests the fixtures record for the inventory, as keys: neither Analytics (LOT-021) nor API products, which are
- * not read unless their comparison is on (issue #127; the collector does not read them yet, issue #15).
+ * not read unless their comparison is on (issue #127; the collector reads them then, issue #154).
  */
 export function recordedInventoryKeys(): string[] {
   return dataset.files

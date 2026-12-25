@@ -8,6 +8,7 @@ import {
   RawTargetServer,
   validateRawIssues,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import { raceAbort } from './abort';
 import { ApigeeResponseError } from './errors';
 import type { ApigeeHttp, RequestContext } from './http';
 import {
@@ -18,7 +19,7 @@ import {
 } from './requests';
 import type { DeploymentsListing, KeyValueMapScope } from './types';
 
-/** The bound of the product listing: twenty full pages. */
+/** The bound of the product listing: twenty full pages, and the call that confirms the end. */
 export const MAX_API_PRODUCT_PAGES = 20;
 
 /**
@@ -31,6 +32,64 @@ const TOLERATED: ReadonlyArray<RawIssue['code']> = [
   'unknown-field',
   'not-in-enum',
 ];
+
+type Product = NonNullable<RawApiProductsList['apiProduct']>[number];
+
+export interface ApiProductsListing {
+  items: Product[];
+  /** False when a product was left out, the listing was not finished or a read failed. */
+  complete: boolean;
+  /** One per product left out, naming the field, never its value. */
+  invalid: string[];
+  failure?: unknown;
+}
+
+/** The fields the normaliser reads: no other one is a reason to refuse a product. */
+const USED_PRODUCT_FIELDS = [
+  'name',
+  'displayName',
+  'approvalType',
+  'environments',
+  'proxies',
+  'quota',
+  'quotaInterval',
+  'quotaTimeUnit',
+  'operationGroup',
+  'graphqlOperationGroup',
+  'grpcOperationGroup',
+  'llmOperationGroup',
+  'payloadOperationGroup',
+] as const;
+
+function productPage(body: unknown): unknown[] {
+  const isObject =
+    typeof body === 'object' && body !== null && !Array.isArray(body);
+  const list = isObject
+    ? (body as { apiProduct?: unknown }).apiProduct ?? []
+    : undefined;
+  if (!Array.isArray(list)) {
+    throw new ApigeeResponseError('organizations.apiproducts.list', [
+      isObject ? '$.apiProduct: expected an array' : '$: expected an object',
+    ]);
+  }
+  return list;
+}
+
+function usedFieldsOf(raw: unknown): {
+  name?: string;
+  product?: Product;
+  issue?: string;
+} {
+  const all = (raw ?? {}) as Record<string, unknown>;
+  const used = Object.fromEntries(
+    USED_PRODUCT_FIELDS.filter(f => all[f] !== undefined).map(f => [f, all[f]]),
+  );
+  const name = typeof all.name === 'string' ? all.name : undefined;
+  const [issue] = validateRawIssues('apiproducts.list', { apiProduct: [used] })
+    .filter(i => !TOLERATED.includes(i.code))
+    .map(i => i.message);
+  return issue ? { name, issue } : { name, product: used as Product };
+}
 
 /** Checks the shape of an answer with the strict schemas of the fixtures (`rawSchemas.ts`), minus the tolerated. */
 function checkShape(request: ApigeeRequest, body: unknown): void {
@@ -87,30 +146,56 @@ export function createReads(http: ApigeeHttp) {
     return { response, unfollowedPageToken: hasPageToken(response) };
   };
 
-  /** Every API product, page by page; `complete` is false when the bound stopped the read. */
-  const apiProducts = async (organization: string, context: RequestContext) => {
-    const items: NonNullable<RawApiProductsList['apiProduct']> = [];
+  /**
+   * Every API product, page by page. A short page is confirmed by one more call, from its last name: the reference
+   * does not say that it is the last one. A failure keeps what was read and is returned, never thrown.
+   */
+  const apiProducts = async (
+    organization: string,
+    context: RequestContext,
+  ): Promise<ApiProductsListing> => {
+    const items: Product[] = [];
+    const invalid: string[] = [];
     const seen = new Set<string>();
     let startKey: string | undefined;
-    for (let page = 0; page < MAX_API_PRODUCT_PAGES; page++) {
-      const response = await read<RawApiProductsList>(
-        apigeeRequest.apiProductsList(organization, startKey),
-        context,
-      );
-      const answered = response.apiProduct ?? [];
-      // The page that starts at `startKey` repeats it.
-      const added = answered.filter(p => !seen.has(p.name));
-      for (const product of added) {
-        seen.add(product.name);
-        items.push(product);
+    let complete = false;
+    try {
+      for (let call = 0; call <= MAX_API_PRODUCT_PAGES; call++) {
+        // Raced here too: the limit holds whatever the transport does with the signal.
+        const answered = productPage(
+          await raceAbort(
+            http.getJson(
+              apigeeRequest.apiProductsList(organization, startKey),
+              context,
+            ),
+            context.signal,
+          ),
+        );
+        let added = 0;
+        let last: string | undefined;
+        for (const raw of answered) {
+          const { name, product, issue } = usedFieldsOf(raw);
+          if (name !== undefined) {
+            last = name;
+            // The page that starts at `startKey` repeats it.
+            if (seen.has(name)) continue;
+            seen.add(name);
+            added++;
+          }
+          if (product) items.push(product);
+          else invalid.push(issue!);
+        }
+        // Nothing new: the end after a short page, a listing that does not advance after a full one.
+        if (!added || last === undefined) {
+          complete = answered.length < API_PRODUCTS_PAGE;
+          break;
+        }
+        startKey = last;
       }
-      if (answered.length < API_PRODUCTS_PAGE) {
-        return { items, complete: true };
-      }
-      if (!added.length) break;
-      startKey = answered[answered.length - 1].name;
+    } catch (failure) {
+      return { items, complete: false, invalid, failure };
     }
-    return { items, complete: false };
+    return { items, complete: complete && !invalid.length, invalid };
   };
 
   return {
