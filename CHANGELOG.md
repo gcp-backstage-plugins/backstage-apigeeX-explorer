@@ -4,6 +4,12 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### The backend reads the desired state (#26)
+
+- With `apigeeExplorer.sources.desiredState` (or `organizations[].desiredState`, a new key, needed with several
+  organisations) set, the backend reads the document on `schedules.desiredState` and logs when it is stale, invalid or
+  unreadable. Nothing shows drift yet.
+
 ### The first screens (#22, #23)
 
 - The frontend plugin adds the page `/apigee-explorer` with a navigation entry, a tab on the `System` of a Space and a

@@ -195,7 +195,7 @@ function readOrganizations(
     const p = `${path}[${i}]`;
     const o = r.object(item, p);
     if (!o) return;
-    r.keys(o, ['name', 'environments'], p);
+    r.keys(o, ['name', 'environments', 'desiredState'], p);
     let name: string | undefined;
     if (o.name === undefined) r.add(`${p}.name`, MISSING_HINT);
     else name = r.string(o.name, `${p}.name`);
@@ -634,6 +634,21 @@ export function readApigeeExplorerConfig(
   config.organizations = r.run('organizations', [], () =>
     readOrganizations(r, root.organizations, config.demo),
   );
+  // A drift setting written under the organisation: a mistake in one leaves the organisation and its inventory on.
+  const listed = Array.isArray(root.organizations) ? root.organizations : [];
+  listed.forEach((item, i) => {
+    if (!isObj(item) || item.desiredState === undefined) return;
+    const organization = config.organizations.find(o => o.name === item.name);
+    if (!organization) return;
+    const source = r.run('drift', undefined, () =>
+      readSource(
+        r,
+        item.desiredState,
+        `${ROOT}.organizations[${i}].desiredState`,
+      ),
+    );
+    if (source) organization.desiredState = source;
+  });
   // With `environments: all` somewhere the names are not known here: rule environments are not cross-checked.
   const envNames = new Set(
     config.organizations.some(o => o.environments === 'all')

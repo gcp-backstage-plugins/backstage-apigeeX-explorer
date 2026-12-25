@@ -53,6 +53,11 @@ export interface Config {
       name: string;
       /** Environment names, at least one, in column order; or the string "all", an explicit opt-in. */
       environments: string[] | 'all';
+      /**
+       * The desired state of this organisation: exactly one of `url` or `path`, under the rules of `sources`. With one
+       * organisation `sources.desiredState` is enough; with several, each needs its own.
+       */
+      desiredState?: { url?: string; path?: string };
     }>;
 
     /**

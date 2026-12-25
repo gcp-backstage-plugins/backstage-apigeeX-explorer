@@ -50,7 +50,7 @@ Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)
 configuration, reads `spaces.json` when a source is configured, reads the annotated entities of the catalog, stores
 an inventory of the configured organisations on a schedule, and serves it, with the Spaces and the matrix, through a
 read API. The frontend shows it: a page of the Spaces and the matrix of a Space, also as a tab of its `System`. The
-`desired-state.json` reader and the drift engine are written and tested, but the plugin does not call them yet.
+plugin reads `desired-state.json` too; the drift engine is written and tested, but not called yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
@@ -65,7 +65,7 @@ read API. The frontend shows it: a page of the Spaces and the matrix of a Space,
 | Snapshot | One organization, normalized: what runs in each environment, stored in PostgreSQL by a scheduled task; a failed run keeps the previous one | Yes |
 | Spaces source | Reads `spaces.json` from a file or an allowed `https` URL on a schedule, and keeps the last valid one in memory | Yes |
 | Annotation source | Reads the `apigee.googleapis.com/` annotations of the catalog (read only) and turns them into Space claims per organization | Yes |
-| Contract readers | Turn the adopter's `spaces.json` and `desired-state.json` into typed data, or into located errors | `spaces.json` only |
+| Contract readers | Turn the adopter's `spaces.json` and `desired-state.json` into typed data, or into located errors | Yes |
 | Spaces engine | From the proxy names, `spaces.json` and the annotations: one Space per proxy, unassigned, or a conflict | Yes |
 | Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Yes |
 | Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Not yet |
