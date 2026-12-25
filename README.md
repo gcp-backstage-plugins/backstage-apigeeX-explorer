@@ -51,7 +51,10 @@ configuration, reads `spaces.json` when a source is configured, reads the annota
 an inventory of the configured organisations on a schedule, and serves it, with the Spaces and the matrix, through a
 read API. The frontend shows it: a page of the Spaces and the matrix of a Space, also as a tab of its `System`. The
 plugin reads `desired-state.json` on a schedule, compares it with the inventory and serves the differences through
-the read API; no screen shows them yet.
+the read API. The Space page and tab show them first, and the card of an entity that names a proxy says where it
+differs.
+
+<img src="docs/assets/drift.png" width="100%" alt="The differences of a Space with its desired state, on sample data: the counts, then each difference with its word and icon (changed, missing, not declared, excluded), what is declared and observed, and the link to the IaC source; below, the matrix with a badge on each cell.">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
@@ -72,7 +75,7 @@ the read API; no screen shows them yet.
 | Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Yes |
 | Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Yes |
 
-Not there yet: the content of the entity card, drift on the screens, and the dormancy engine.
+Not there yet: the content of the entity card, what runs where on the card, and the dormancy engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">

@@ -5,6 +5,11 @@
 import {
   buildMatrix,
   checkAllowedEnvironments,
+  computeDrift,
+  countDriftFindings,
+  DriftFinding,
+  parseDesiredState,
+  SpaceDriftResponse,
   ObservedSnapshot,
   resolveSpaces,
   SpaceMatrixResponse,
@@ -211,6 +216,113 @@ export function spacesAnswer(
   };
 }
 
+const OBSERVED = '2026-01-15T09:00:00.000Z';
+
+/**
+ * A desired state beside `fixtureSnapshot` of three proxies: `billing-api` differs in test and prod, `refunds-api`
+ * is not declared, `ledger-api` is declared and missing.
+ */
+export function driftFindings(generatedAt = COLLECTED_AT): DriftFinding[] {
+  const declared = [
+    {
+      name: 'billing-api',
+      revision: '3',
+      sourceUrl: 'https://git.example.com/billing.tf',
+    },
+    { name: 'invoices-api', revision: '3' },
+  ];
+  const parsed = parseDesiredState({
+    schemaVersion: '1.1',
+    organization: 'example-org',
+    generatedAt,
+    generator: 'ci',
+    environments: ['dev', 'test', 'prod'].map(name => ({
+      name,
+      proxies:
+        name === 'dev'
+          ? [...declared, { name: 'ledger-api', revision: '1' }]
+          : declared,
+    })),
+  });
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+  return computeDrift(
+    { status: 'loaded', document: parsed.data },
+    fixtureSnapshot(proxyNames(3), ['dev', 'test', 'prod']),
+    {
+      now: OBSERVED,
+      maxDesiredAgeHours: 48,
+      exclusions: [
+        {
+          resourceType: 'sharedFlow',
+          name: 'common-security',
+          reason: 'owned by the platform team',
+        },
+      ],
+    },
+  ).findings;
+}
+
+const RANK = ['changed', 'missing', 'unmanaged', 'unknown', 'excluded'];
+const rank = (f: DriftFinding) =>
+  RANK.includes(f.kind) ? RANK.indexOf(f.kind) : RANK.length;
+
+export function driftAnswer(
+  overrides: Partial<SpaceDriftResponse> = {},
+  findings: DriftFinding[] = driftFindings(),
+): SpaceDriftResponse {
+  return {
+    status: 'ok',
+    organization: 'example-org',
+    sources: { spaces: { status: 'ok' }, annotations: { status: 'ok' } },
+    desired: {
+      status: 'loaded',
+      generatedAt: COLLECTED_AT,
+      lastRead: 'ok',
+      errorCount: 0,
+    },
+    evaluation: { evaluatedAt: OBSERVED, outdated: false },
+    deviations: [],
+    warnings: [],
+    coverage: 'complete',
+    notCheckedEnvironments: [],
+    allClear: false,
+    space: { id: 'payments', title: 'Payments' },
+    findings: [...findings].sort((a, b) => rank(a) - rank(b)),
+    counts: countDriftFindings(
+      findings.filter(f => f.resourceType === 'proxy'),
+    ),
+    sharedCounts: countDriftFindings(
+      findings.filter(f => f.resourceType !== 'proxy'),
+    ),
+    page: { limit: 1000, offset: 0, total: findings.length },
+    ...overrides,
+  };
+}
+
+/** The `drift` field of the matrix that goes with these findings. */
+export function matrixDrift(
+  findings: DriftFinding[] = driftFindings(),
+): NonNullable<SpaceMatrixResponse['drift']> {
+  return {
+    status: 'ok',
+    deviations: [],
+    allClear: false,
+    cells: findings.flatMap(f =>
+      (f.resourceType === 'proxy' || f.resourceType === 'sharedFlow') &&
+      f.environment !== null
+        ? [
+            {
+              kind: f.resourceType,
+              name: f.name,
+              environment: f.environment,
+              finding: f.kind,
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
 export function statusAnswer(): StatusResponse {
   return {
     status: 'ok',
@@ -236,6 +348,19 @@ export function fakeApi(
     listSpaces: jest.fn(overrides.listSpaces ?? (async () => spacesAnswer())),
     getSpaceMatrix: jest.fn(
       overrides.getSpaceMatrix ?? (async () => matrixAnswer()),
+    ),
+    getSpaceDrift: jest.fn(
+      overrides.getSpaceDrift ?? (async () => driftAnswer()),
+    ),
+    getProxy: jest.fn(
+      overrides.getProxy ??
+        (async () => ({
+          status: 'ok' as const,
+          sources: {
+            spaces: { status: 'ok' as const },
+            annotations: { status: 'ok' as const },
+          },
+        })),
     ),
   };
 }

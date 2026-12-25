@@ -42,6 +42,7 @@ import {
   deviationsFirst,
   DriftService,
   placeFindings,
+  proxyOfFinding,
   whyNotClear,
 } from './service/drift';
 import { freshnessOf } from './service/freshness';
@@ -869,9 +870,20 @@ export function createRouter(options: RouterOptions): Router {
       selectOrganization(query.organization),
       'proxy',
     );
+    const proxy = loaded.view && proxyOf(seen, loaded.view, name);
+    const drift = loaded.view && (await driftOf(loaded));
+    const findings = deviationsFirst(
+      (drift?.report?.findings ?? []).filter(f => proxyOfFinding(f) === name),
+    );
     return {
       ...head(seen, loaded),
-      proxy: loaded.view && proxyOf(seen, loaded.view, name),
+      proxy,
+      drift: drift && {
+        status: drift.status,
+        deviations: drift.head.deviations,
+        allClear: drift.sound && nothingDiffers(countsOf(findings)),
+        findings: findings.slice(0, MAX_PAGE_LIMIT),
+      },
     };
   });
 

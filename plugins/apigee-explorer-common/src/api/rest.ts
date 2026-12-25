@@ -618,6 +618,15 @@ export const proxyResponseSchema = z.object({
       staleDeployments: z.array(staleDeployment),
     })
     .optional(),
+  /** Absent when no desired state is configured for the organisation: the findings about this proxy. */
+  drift: z
+    .object({
+      status: dataStatusSchema,
+      deviations: z.array(driftDeviation),
+      allClear: z.boolean(),
+      findings: z.array(driftFinding),
+    })
+    .optional(),
 });
 /** @public */
 export type ProxyResponse = z.infer<typeof proxyResponseSchema>;

@@ -484,7 +484,11 @@ The frontend plugin gives, built with `@backstage/ui`:
 - **a tab** "Apigee" on a `System` annotated `apigee.googleapis.com/space`: the matrix of that Space, one row per proxy
   or shared flow and one column per environment, with search and filters;
 - **a card** on an `API`, `Component` or `Resource` annotated `apigee.googleapis.com/proxy-name`. It only names the
-  proxies for now (issue #24).
+  proxies (what each runs where is issue #24) and, with a desired state configured, where each differs from it.
+
+With a [desired state](#drift-answers) configured, the Space page and tab open on the differences, deviations first,
+each said with a word and an icon; nothing with a deviation is folded away. The matrix marks cells and rows. A red
+banner says when the comparison is not reliable. Without one, a single line says how to set it up.
 
 **The navigation entry and the tab are visible to everybody** who opens the application, whatever their permissions:
 somebody without `apigee-explorer.read` reads "You do not have access to the Apigee explorer (permission

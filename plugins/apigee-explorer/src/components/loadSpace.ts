@@ -4,6 +4,7 @@
  * in no Space, when the API knows them.
  */
 import type {
+  SpaceDriftResponse,
   SpaceMatrixResponse,
   SpacesResponse,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
@@ -14,6 +15,8 @@ const ATTEMPTS = 3;
 
 export interface LoadedSpace {
   answer: SpaceMatrixResponse;
+  /** Only when a desired state is configured; `unreadable`: the differences could not be read. */
+  drift?: SpaceDriftResponse | 'unreadable';
   /** Absent: not known. */
   unassigned?: { names: string[]; count: number };
   /** Ignored lifecycle exceptions of the proxies in no Space or in a conflict. */
@@ -64,6 +67,40 @@ async function allRows(
   );
 }
 
+/** Every finding of the Space, all pages of one evaluation. */
+async function allFindings(
+  api: ApigeeExplorerApi,
+  spaceId: string,
+  organization: string | undefined,
+): Promise<SpaceDriftResponse> {
+  const evaluationOf = (a: SpaceDriftResponse) =>
+    `${a.status}/${a.evaluation?.evaluatedAt}/${a.page.total}`;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const first = await api.getSpaceDrift(spaceId, {
+      organization,
+      limit: PAGE,
+      offset: 0,
+    });
+    const findings = [...first.findings];
+    let changed = false;
+    while (!changed && findings.length < first.page.total) {
+      const next = await api.getSpaceDrift(spaceId, {
+        organization,
+        limit: PAGE,
+        offset: findings.length,
+      });
+      changed =
+        evaluationOf(next) !== evaluationOf(first) || !next.findings.length;
+      if (!changed) findings.push(...next.findings);
+    }
+    if (!changed) return { ...first, findings };
+  }
+  throw new ApigeeApiError(
+    'CHANGING',
+    'The data changed while it was read: retry',
+  );
+}
+
 export async function loadSpace(
   api: ApigeeExplorerApi,
   spaceId: string,
@@ -74,8 +111,14 @@ export async function loadSpace(
   const spaces = await api
     .listSpaces({ organization: answer.organization, limit: 1 })
     .catch(() => undefined);
+  const drift = answer.drift
+    ? await allFindings(api, spaceId, answer.organization).catch(
+        () => 'unreadable' as const,
+      )
+    : undefined;
   return {
     answer,
+    drift,
     ignored: spaces?.ignoredExceptions ?? [],
     unassigned:
       spaces?.unassigned && spaces.unassignedCount !== undefined

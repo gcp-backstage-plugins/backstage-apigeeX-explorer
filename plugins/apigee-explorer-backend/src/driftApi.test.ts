@@ -300,6 +300,18 @@ describePostgres('drift in the started plugin', () => {
     expect(body.allClear).toBe(false);
   });
 
+  it('gives a proxy its own findings, only when drift is configured', async () => {
+    const on = await start();
+    const { body } = await on.get('/v1/proxies/pay-api');
+    expect(kinds(body.drift)).toEqual([
+      'changed:proxy:pay-api:env-prod',
+      'in-sync:proxy:pay-api:env-dev',
+    ]);
+    expect(body.drift.allClear).toBe(false);
+    const off = await start({ desired: null });
+    expect((await off.get('/v1/proxies/pay-api')).body.drift).toBeUndefined();
+  });
+
   it('gives the matrix the kind of each cell, only when drift is configured', async () => {
     const on = await start();
     const { body } = await on.get('/v1/spaces/payments/matrix');

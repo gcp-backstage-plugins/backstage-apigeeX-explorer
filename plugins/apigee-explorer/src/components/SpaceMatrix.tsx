@@ -1,14 +1,25 @@
 /** The matrix of a Space: what to know before reading it, search and filters over every row, a page of rows. */
-import { Button, Flex, SearchField, Select, Text } from '@backstage/ui';
+import {
+  Alert,
+  Button,
+  Flex,
+  Link,
+  SearchField,
+  Select,
+  Text,
+} from '@backstage/ui';
 import { useMemo, useState } from 'react';
 import { caveatsOf, DataWarnings } from './DataWarnings';
+import { DriftPanel } from './Drift/DriftPanel';
 import { minute } from './format';
 import type { LoadedSpace } from './loadSpace';
 import {
+  driftMarks,
   filterRows,
   KindFilter,
   oldDeployments,
   PAGE_ROWS,
+  rowKey,
   ShowFilter,
 } from './matrixModel';
 import { MatrixTable } from './MatrixTable';
@@ -16,8 +27,12 @@ import { Notices } from './Notices';
 import { Resources } from './Resources';
 import { Restriction } from './Restriction';
 
+const HOW_TO_DRIFT =
+  'https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/blob/HEAD/HOW_TO_INTEGRATE.md';
+
 const SHOW: Array<{ id: ShowFilter; label: string }> = [
   { id: 'all', label: 'All rows' },
+  { id: 'deviation', label: 'With a deviation' },
   { id: 'outside', label: 'Outside allowed environments' },
   { id: 'skew', label: 'Revisions differ' },
   { id: 'absent', label: 'Absent somewhere' },
@@ -31,7 +46,7 @@ const KINDS: Array<{ id: KindFilter; label: string }> = [
 const field = { flex: '1 1 14rem', minWidth: 0 } as const;
 
 export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
-  const { answer, unassigned, ignored } = loaded;
+  const { answer, unassigned, ignored, drift } = loaded;
   const matrix = answer.matrix!;
   const space = answer.space!;
   const title = space.title ?? space.id;
@@ -47,10 +62,25 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
   };
   const allowed = answer.environmentRestriction?.allowedEnvironments;
   const old = useMemo(() => oldDeployments(answer), [answer]);
-  const rows = useMemo(
-    () => filterRows(matrix.rows, allowed, filter),
-    [matrix, allowed, filter],
+  const marks = useMemo(
+    () =>
+      answer.drift
+        ? driftMarks(
+            answer.drift,
+            typeof drift === 'object' ? drift.findings : [],
+          )
+        : undefined,
+    [answer, drift],
   );
+  // Deviations first; the order of the answer is kept otherwise.
+  const rows = useMemo(() => {
+    const deviating = marks?.deviating ?? new Set<string>();
+    const rank = (row: (typeof matrix.rows)[number]) =>
+      deviating.has(rowKey(row)) ? 0 : 1;
+    return filterRows(matrix.rows, allowed, filter, deviating).sort(
+      (a, b) => rank(a) - rank(b),
+    );
+  }, [matrix, allowed, filter, marks]);
   const shown = rows.slice(first, first + PAGE_ROWS);
   return (
     <Flex direction="column" gap="3">
@@ -67,6 +97,26 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
         </Text>
       </Flex>
       <DataWarnings answer={answer} />
+      {typeof drift === 'object' ? <DriftPanel answer={drift} /> : null}
+      {drift === 'unreadable' ? (
+        <section aria-label="Drift">
+          <Alert
+            status="danger"
+            icon
+            title="The differences could not be read"
+            description="Nothing can be concluded about what differs from the desired state."
+          />
+        </section>
+      ) : null}
+      {answer.drift ? null : (
+        <Text as="p" color="secondary">
+          No comparison with your infrastructure code:{' '}
+          <Link href={HOW_TO_DRIFT} target="_blank" rel="noreferrer">
+            declare a desired state
+          </Link>
+          .
+        </Text>
+      )}
       <Restriction answer={answer} />
       <Notices answer={answer} unassigned={unassigned} ignored={ignored} />
       {matrix.rows.length === 0 ? (
@@ -94,7 +144,9 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
               value={filter.show}
               onChange={key => change({ show: key as ShowFilter })}
               options={SHOW.filter(
-                o => o.id !== 'outside' || answer.environmentRestriction,
+                o =>
+                  (o.id !== 'outside' || answer.environmentRestriction) &&
+                  (o.id !== 'deviation' || marks),
               )}
             />
             <Select
@@ -119,6 +171,7 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
               rows={shown}
               allowed={allowed}
               old={old}
+              drift={marks}
             />
           )}
           {rows.length > PAGE_ROWS ? (

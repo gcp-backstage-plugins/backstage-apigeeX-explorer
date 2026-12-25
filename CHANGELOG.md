@@ -4,6 +4,14 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### The screens show the drift (#29)
+
+- With a desired state configured, the Space page and tab open on the differences (deviations first), the matrix marks
+  each cell and row, and the card of a proxy says where it differs, with the link to the IaC source. Without one, one
+  line says how to set it up.
+- `GET /v1/proxies/{name}` gets a `drift` field. `ApigeeExplorerApi` of the frontend package has two new methods,
+  `getSpaceDrift` and `getProxy`.
+
 ### Drift in the read API (#28)
 
 - New routes `GET /v1/spaces/{id}/drift`, `GET /v1/drift/summary` and `GET /v1/drift/unplaced`; the matrix gets a `drift` field and each

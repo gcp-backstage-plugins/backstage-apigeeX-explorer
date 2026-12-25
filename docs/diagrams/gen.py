@@ -203,7 +203,7 @@ def functional(dark):
     s.arrow([(770, 640), (770, 890)], start=snap, end=engines)
     s.text(690, 700, "what is", size=18)
 
-    s.text(60, 1112, "Not there yet: card content, drift on the screens, dormancy.", size=20, color="stop")
+    s.text(60, 1112, "Not there yet: card content (what runs where), dormancy.", size=20, color="stop")
     return s.doc()
 
 
