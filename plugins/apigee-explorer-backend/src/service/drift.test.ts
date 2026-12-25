@@ -3,7 +3,7 @@ import type {
   DriftFinding,
   MatrixRow,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import { ClearInput, placeFindings, whyNotClear } from './drift';
+import { ClearInput, driftStatus, placeFindings, whyNotClear } from './drift';
 
 const sound = (): ClearInput => ({
   status: 'ok',
@@ -177,5 +177,18 @@ describe('placeFindings', () => {
       'orphan-api',
       'unused-flow',
     ]);
+  });
+});
+
+describe('driftStatus', () => {
+  const none = { outdated: false };
+  it.each([
+    ['ok', undefined, 'unavailable'],
+    ['ok', none, 'collecting'],
+    ['ok', { ...none, failedAt: 'now' }, 'unavailable'],
+    ['ok', { ...none, evaluation: {} as any }, 'ok'],
+    ['collecting', none, 'collecting'],
+  ] as const)('of %s with %j is %s', (loaded, result, expected) => {
+    expect(driftStatus(loaded, result)).toBe(expected);
   });
 });

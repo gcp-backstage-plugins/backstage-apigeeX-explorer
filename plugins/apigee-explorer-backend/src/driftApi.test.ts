@@ -195,7 +195,8 @@ describePostgres('drift in the started plugin', () => {
         revisions: [],
       });
     };
-    await save(snapshot());
+    // A restart finds the inventory as it was left.
+    if (!options.knex) await save(snapshot());
 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drift-api-'));
     dirs.push(dir);
@@ -563,6 +564,49 @@ describePostgres('drift in the started plugin', () => {
     });
     expect(body.sharedCounts.unknown).toBe(1);
     expect(body.allClear).toBe(false);
+  });
+
+  it('says products that were not read make the comparison partial', async () => {
+    // None declared: no report-level deviation says it.
+    const { get } = await start({
+      desired: matching(),
+      drift: { compareApiProducts: true },
+    });
+    const { body } = await get('/v1/drift/summary');
+    expect(body.apiProducts).toEqual({ coverage: 'partial' });
+    expect(body.coverage).toBe('partial');
+  });
+
+  it('is not all clear while an item is unknown and nothing differs', async () => {
+    const state = matching() as any;
+    state.environments[0].proxies[0].serviceAccount = '<service-account-email>';
+    const { get, save } = await start({ desired: state });
+    await save({
+      ...snapshot(),
+      collectedAt: new Date(Date.now() + 2000).toISOString(),
+      deployments: snapshot().deployments.map(
+        ({ serviceAccount: _, ...d }) => d,
+      ),
+    });
+    const { body } = await get('/v1/spaces/payments/drift');
+    expect(body.counts).toMatchObject({ deviations: 0, unknown: 1 });
+    expect(body.allClear).toBe(false);
+  });
+
+  it('does not serve a report made with other settings', async () => {
+    const same = desired();
+    const first = await start({ desired: same });
+    const again = await start({
+      knex: first.knex,
+      desired: same,
+      drift: {
+        exclusions: [
+          { resourceType: 'proxy', name: 'order-api', reason: 'by hand' },
+        ],
+      },
+    });
+    const { body } = await again.get('/v1/drift/summary');
+    expect(body.counts.byKind.excluded).toBe(2);
   });
 
   it('leaves the matrix as it is when the drift table cannot be read', async () => {

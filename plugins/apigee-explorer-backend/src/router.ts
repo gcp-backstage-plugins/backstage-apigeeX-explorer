@@ -38,6 +38,7 @@ import type { DocumentState } from './sources/documentSource';
 import {
   countsOf,
   desiredSummary,
+  driftStatus,
   deviationsFirst,
   DriftService,
   placeFindings,
@@ -511,16 +512,11 @@ export function createRouter(options: RouterOptions): Router {
     const report = result?.evaluation?.report;
     const deviations = report?.deviations ?? [];
     const { freshness } = loaded;
-    let status: DataStatus = result ? loaded.status : 'unavailable';
-    if (status === 'ok' && !report) {
-      // A document that was never readable is compared as absent: only one not read yet is waited for.
-      status = result?.failedAt ? 'unavailable' : 'collecting';
-    }
+    const status = driftStatus(loaded.status, result);
     const complete =
       !deviations.includes('inventory-incomplete') &&
       !report?.notCheckedEnvironments.length &&
-      freshness?.coverage === 'complete' &&
-      report?.apiProducts?.coverage !== 'partial';
+      freshness?.coverage === 'complete';
     return {
       report,
       status,

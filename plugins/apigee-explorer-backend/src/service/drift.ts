@@ -166,6 +166,17 @@ export class DriftService {
   }
 }
 
+/** The status of a drift answer: `result` is absent when the drift could not be had. */
+export function driftStatus(
+  loaded: DataStatus,
+  result: DriftResult | undefined,
+): DataStatus {
+  if (!result) return 'unavailable';
+  if (loaded !== 'ok' || result.evaluation) return loaded;
+  // A document that was never readable is compared as absent: only one not read yet is waited for.
+  return result.failedAt ? 'unavailable' : 'collecting';
+}
+
 /** What "all clear" rests on, beside the findings in question. */
 export interface ClearInput {
   status: DataStatus;
@@ -235,8 +246,8 @@ export interface PlacedFindings {
 }
 
 /**
- * Where each finding belongs. Proxies are placed by the resolver of the Spaces over every name that is observed,
- * declared by `spaces.json` or has a finding, so that a declared proxy that does not exist is in the Space its rule
+ * Where each finding belongs. Proxies are placed by the resolver of the Spaces over every name that is observed or
+ * has a finding, so that a declared proxy that does not exist is in the Space its rule
  * names; one claimed by several is in each. Shared, in a Space: the shared flows its revisions name and every
  * missing one, and the environment and organisation resources.
  */
@@ -247,7 +258,6 @@ export function placeFindings(
 ): PlacedFindings {
   const names = new Set([
     ...view.proxyRows.keys(),
-    ...view.document.spaces.flatMap(s => s.proxies?.map(p => p.name) ?? []),
     ...findings.flatMap(f => proxyOfFinding(f) ?? []),
   ]);
   const resolution = resolveSpaces(view.document, [...names], claims);
