@@ -41,16 +41,28 @@
     "postpack": "backstage-cli package postpack"
   },
   "dependencies": {
+    "@backstage/catalog-model": "^1.10.3",
+    "@backstage/core-plugin-api": "^1.13.0",
     "@backstage/frontend-plugin-api": "^1.0.0",
+    "@backstage/plugin-catalog-react": "^4.0.0",
     "@gcp-backstage/backstage-plugin-apigee-explorer-common": "workspace:^"
   },
   "peerDependencies": {
+    "@backstage/ui": "^0.20.0",
     "react": "^18.0.0",
     "react-dom": "^18.0.0",
     "react-router-dom": "^6.30.2 || ^7.18.3"
   },
   "devDependencies": {
     "@backstage/cli": "^0.36.8",
+    "@backstage/test-utils": "^1.8.0",
+    "@backstage/ui": "^0.20.0",
+    "@testing-library/dom": "^10.0.0",
+    "@testing-library/jest-dom": "^6.0.0",
+    "@testing-library/react": "^16.0.0",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "axe-core": "^4.10.0",
     "eslint": "^8.57.1",
     "react": "^18.0.2",
     "react-dom": "^18.0.2",
