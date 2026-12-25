@@ -129,59 +129,61 @@ export function createRouter(options: RouterOptions): Router {
 
   const sourcesInvalid = options.invalidSections.includes('sources');
 
-  function sources(): Sources {
+  /**
+   * The two sources as they are now. A request takes them once, before anything it waits for, and answers from that
+   * alone: a source that ends a read meanwhile shows in the next answer, never in half of this one.
+   */
+  function capture() {
     const file = options.spaces?.();
     const catalog = options.annotations?.();
-    const status = file?.status ?? 'not-configured';
-    return {
+    const fileStatus = file?.status ?? 'not-configured';
+    const claims = annotationsStatus(catalog);
+    const sources: Sources = {
       spaces: {
-        status: sourcesInvalid ? 'invalid-configuration' : status,
+        status: sourcesInvalid ? 'invalid-configuration' : fileStatus,
         fetchedAt: file?.fetchedAt,
       },
-      annotations: {
-        status: annotationsStatus(catalog),
-        fetchedAt: catalog?.fetchedAt,
+      annotations: { status: claims, fetchedAt: catalog?.fetchedAt },
+    };
+
+    // `spaces.json`, when one is configured and none was read yet, or when its configuration is invalid: nothing is
+    // concluded about the placements.
+    let fileMissing: DataStatus | undefined;
+    if (sourcesInvalid) fileMissing = 'unavailable';
+    else if (fileStatus !== 'not-configured' && !file?.document) {
+      fileMissing = fileStatus === 'loading' ? 'collecting' : 'unavailable';
+    }
+    // The annotation claims, when they were never read.
+    let claimsMissing: DataStatus | undefined;
+    if (claims === 'loading') claimsMissing = 'collecting';
+    else if (claims === 'unavailable') claimsMissing = 'unavailable';
+
+    const document = file?.document ?? NO_SPACES;
+    const claimsOf = (organization: string) =>
+      catalog?.annotations?.byOrganization.get(organization);
+    return {
+      file,
+      catalog,
+      sources,
+      document,
+      claimsOf,
+      fileMissing,
+      claimsMissing,
+      /** Why the Spaces sources are not all read. */
+      missing: fileMissing ?? claimsMissing,
+      /** Whether a Space is declared for one of these organisations: else why it cannot be told, or `no-spaces`. */
+      declaredStatus(names: OrganizationConfig[]): DataStatus | undefined {
+        if (
+          document.spaces.length ||
+          names.some(o => claimsOf(o.name)?.spaces.length)
+        ) {
+          return undefined;
+        }
+        return claimsMissing ?? 'no-spaces';
       },
     };
   }
-
-  /**
-   * `spaces.json`, when one is configured and none was read yet, or when its configuration is invalid: nothing is
-   * concluded about the placements.
-   */
-  function fileMissing(): DataStatus | undefined {
-    if (sourcesInvalid) return 'unavailable';
-    const file = options.spaces?.();
-    if (!file || file.status === 'not-configured' || file.document) {
-      return undefined;
-    }
-    return file.status === 'loading' ? 'collecting' : 'unavailable';
-  }
-
-  /** Why the annotation claims are not known, when they were never read. */
-  function claimsMissing(): DataStatus | undefined {
-    const status = annotationsStatus(options.annotations?.());
-    if (status === 'loading') return 'collecting';
-    return status === 'unavailable' ? 'unavailable' : undefined;
-  }
-
-  /** Why the Spaces sources are not all read. */
-  const sourcesMissing = () => fileMissing() ?? claimsMissing();
-
-  const documentNow = () => options.spaces?.().document ?? NO_SPACES;
-  const claimsOf = (organization: string) =>
-    options.annotations?.().annotations?.byOrganization.get(organization);
-
-  /** Whether a Space is declared for one of these organisations: else why it cannot be told, or `no-spaces`. */
-  function declaredStatus(names: OrganizationConfig[]): DataStatus | undefined {
-    if (
-      documentNow().spaces.length ||
-      names.some(o => claimsOf(o.name)?.spaces.length)
-    ) {
-      return undefined;
-    }
-    return claimsMissing() ?? 'no-spaces';
-  }
+  type Captured = ReturnType<typeof capture>;
 
   function selectOrganization(
     name: string | undefined,
@@ -209,6 +211,7 @@ export function createRouter(options: RouterOptions): Router {
    * Apigee says of it; the inventory, which a consumer may mirror, holds nothing.
    */
   async function load(
+    seen: Captured,
     organization: OrganizationConfig | undefined,
     route: 'status' | 'spaces' | 'matrix' | 'proxy' | 'inventory',
   ): Promise<Loaded> {
@@ -220,8 +223,8 @@ export function createRouter(options: RouterOptions): Router {
       const view = await views.get(
         store,
         organization,
-        documentNow(),
-        claimsOf(organization.name),
+        seen.document,
+        seen.claimsOf(organization.name),
       );
       const freshness = freshnessOf({
         organization,
@@ -235,12 +238,12 @@ export function createRouter(options: RouterOptions): Router {
         now: now(),
       });
       const loaded = { organization, freshness };
-      const missing = route === 'status' ? undefined : sourcesMissing();
+      const missing = route === 'status' ? undefined : seen.missing;
       let early: DataStatus | undefined;
       if (route === 'spaces') {
-        early = fileMissing() ?? declaredStatus([organization]);
+        early = seen.fileMissing ?? seen.declaredStatus([organization]);
       } else if (route === 'matrix') {
-        early = fileMissing();
+        early = seen.fileMissing;
       } else if (route === 'inventory') {
         early = missing;
       }
@@ -260,11 +263,11 @@ export function createRouter(options: RouterOptions): Router {
     }
   }
 
-  const head = (loaded: Loaded) => ({
+  const head = (seen: Captured, loaded: Loaded) => ({
     status: loaded.status,
     organization: loaded.organization?.name,
     freshness: loaded.freshness,
-    sources: sources(),
+    sources: seen.sources,
     revision: loaded.view?.revision,
   });
 
@@ -316,17 +319,19 @@ export function createRouter(options: RouterOptions): Router {
 
   get('/v1/status', statusResponseSchema, async req => {
     input(z.strictObject({}), req.query);
-    const file = options.spaces?.();
-    const catalog = options.annotations?.();
+    const seen = capture();
+    const { file, catalog } = seen;
+    const short = seen.sources;
     const warnings = catalog?.annotations?.warnings ?? [];
-    const short = sources();
-    const states = await Promise.all(organizations.map(o => load(o, 'status')));
+    const states = await Promise.all(
+      organizations.map(o => load(seen, o, 'status')),
+    );
     const worst = (wanted: DataStatus) =>
       states.some(s => s.status === wanted) ? wanted : undefined;
     const status: DataStatus = organizations.length
       ? worst('unavailable') ??
-        sourcesMissing() ??
-        declaredStatus(organizations) ??
+        seen.missing ??
+        seen.declaredStatus(organizations) ??
         worst('collecting') ??
         worst('not-configured') ??
         'ok'
@@ -374,7 +379,12 @@ export function createRouter(options: RouterOptions): Router {
 
   get('/v1/spaces', spacesResponseSchema, async req => {
     const query = input(listQuery, req.query);
-    const loaded = await load(selectOrganization(query.organization), 'spaces');
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'spaces',
+    );
     // `no-spaces` and the other states come with no view: nothing is listed with them.
     const { view } = loaded;
     const { items, page } = pageOf(
@@ -392,7 +402,7 @@ export function createRouter(options: RouterOptions): Router {
         })
       : [];
     return {
-      ...head(loaded),
+      ...head(seen, loaded),
       spaces: items,
       conflicts: bounded(conflicts),
       conflictCount: conflicts.length,
@@ -404,7 +414,7 @@ export function createRouter(options: RouterOptions): Router {
     };
   });
 
-  function restrictionOf(view: OrganizationView, id: string) {
+  function restrictionOf(seen: Captured, view: OrganizationView, id: string) {
     const allowed = view.spaces.get(id)!.summary.allowedEnvironments;
     if (!allowed) return undefined;
     const { restriction, resolution } = view;
@@ -416,7 +426,7 @@ export function createRouter(options: RouterOptions): Router {
       allowedEnvironments: allowed,
       // A source not read may hold proxies of this Space.
       coverage:
-        notCheckedProxies.length || sourcesMissing()
+        notCheckedProxies.length || seen.missing
           ? ('partial' as const)
           : restriction.coverage,
       notCheckedEnvironments: restriction.notCheckedEnvironments,
@@ -470,10 +480,15 @@ export function createRouter(options: RouterOptions): Router {
   get('/v1/spaces/:id/matrix', spaceMatrixResponseSchema, async req => {
     const query = input(listQuery, req.query);
     const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
-    const loaded = await load(selectOrganization(query.organization), 'matrix');
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'matrix',
+    );
     const { view } = loaded;
     const none = {
-      ...head(loaded),
+      ...head(seen, loaded),
       page: pageOf([], query).page,
       conflicts: [],
       staleDeployments: [],
@@ -482,14 +497,14 @@ export function createRouter(options: RouterOptions): Router {
     const space = view.spaces.get(id);
     if (!space) {
       // It may be declared by an annotation that was not read yet.
-      const missing = sourcesMissing();
+      const { missing } = seen;
       if (missing) return { ...none, status: missing };
       throw new NotFoundError('Unknown Space');
     }
     const { items, page } = pageOf(space.rows, query);
     const shown = new Set(items.map(r => `${r.kind}\n${r.name}`));
     return {
-      ...head(loaded),
+      ...head(seen, loaded),
       space: space.summary,
       matrix: {
         ...view.matrix,
@@ -502,7 +517,7 @@ export function createRouter(options: RouterOptions): Router {
           c.spaces.some(s => key(s) === id),
         ),
       ),
-      environmentRestriction: restrictionOf(view, id),
+      environmentRestriction: restrictionOf(seen, view, id),
       overrides: overridesOf(view, id),
       staleDeployments: staleOf(view, (kind, name) =>
         shown.has(`${kind}\n${name}`),
@@ -521,7 +536,7 @@ export function createRouter(options: RouterOptions): Router {
     );
   }
 
-  function proxyOf(view: OrganizationView, name: string) {
+  function proxyOf(seen: Captured, view: OrganizationView, name: string) {
     const row = view.proxyRows.get(name);
     if (!row) throw new NotFoundError('Unknown API proxy');
     const { snapshot } = view.stored;
@@ -533,7 +548,7 @@ export function createRouter(options: RouterOptions): Router {
       .find(p => p.name === name)?.source;
     const conflict = view.resolution.conflicts.find(c => c.proxy === name);
     const byFile = (conflict?.layer ?? source ?? 'annotation') !== 'annotation';
-    const known = !fileMissing() && (byFile || !claimsMissing());
+    const known = !seen.fileMissing && (byFile || !seen.claimsMissing);
     const placed = known ? row.space : undefined;
     const spaceId = placed?.status === 'assigned' ? placed.space : undefined;
     const space =
@@ -545,7 +560,7 @@ export function createRouter(options: RouterOptions): Router {
       restriction = {
         status: 'checked' as const,
         allowedEnvironments: space.summary.allowedEnvironments,
-        coverage: sourcesMissing()
+        coverage: seen.missing
           ? ('partial' as const)
           : view.restriction.coverage,
         notCheckedEnvironments: view.restriction.notCheckedEnvironments,
@@ -572,7 +587,7 @@ export function createRouter(options: RouterOptions): Router {
       lifecycleException: placed ? exceptionOf(view, name, spaceId) : undefined,
       environmentRestriction: restriction,
       override: view.claims.overridden.find(o => o.proxy === name),
-      ignoredExceptions: fileMissing()
+      ignoredExceptions: seen.fileMissing
         ? []
         : bounded(view.claims.ignoredExceptions.filter(e => e.proxy === name)),
       staleDeployments: staleOf(
@@ -585,10 +600,15 @@ export function createRouter(options: RouterOptions): Router {
   get('/v1/proxies/:name', proxyResponseSchema, async req => {
     const query = input(proxyQuery, req.query);
     const name = input(z.string().regex(PROXY_NAME), req.params.name, 'name');
-    const loaded = await load(selectOrganization(query.organization), 'proxy');
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'proxy',
+    );
     return {
-      ...head(loaded),
-      proxy: loaded.view && proxyOf(loaded.view, name),
+      ...head(seen, loaded),
+      proxy: loaded.view && proxyOf(seen, loaded.view, name),
     };
   });
 
@@ -597,7 +617,9 @@ export function createRouter(options: RouterOptions): Router {
     inventoryResponseSchema,
     async req => {
       const query = input(listQuery, req.query);
+      const seen = capture();
       const loaded = await load(
+        seen,
         selectOrganization(query.organization),
         'inventory',
       );
@@ -612,7 +634,7 @@ export function createRouter(options: RouterOptions): Router {
         ),
       );
       return {
-        ...head(loaded),
+        ...head(seen, loaded),
         spaces: [...ids].sort().map(id => view!.spaces.get(id)!.summary),
         proxies: items.map(r => ({
           name: r.name,

@@ -220,8 +220,10 @@ export class ViewCache {
     }
     const view = store.getStored(name).then(({ snapshot, ...rest }) => {
       if (!snapshot) return undefined;
+      // The version of the content read, which a write may have changed since it was asked: two instances never
+      // give one revision to two contents.
       const revision = createHash('sha256')
-        .update(JSON.stringify([version, document, annotations ?? null]))
+        .update(JSON.stringify([rest.version, document, annotations ?? null]))
         .digest('hex')
         .slice(0, 16);
       return {

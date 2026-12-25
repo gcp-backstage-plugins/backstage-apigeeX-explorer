@@ -164,7 +164,7 @@ export class SnapshotStore {
   constructor(private readonly knex: Knex) {}
 
   async getLatest(organization: string): Promise<LatestInventory> {
-    const stored = await this.getStored(organization);
+    const { version, ...stored } = await this.getStored(organization);
     const lastRun = await this.lastRun('inventory', organization);
     return { ...stored, ...(lastRun ? { lastRun } : {}) };
   }
@@ -182,12 +182,17 @@ export class SnapshotStore {
     return row?.version;
   }
 
-  async getStored(organization: string): Promise<StoredInventory> {
+  /** The stored content with the version of the row it was read from, in one read. */
+  async getStored(
+    organization: string,
+  ): Promise<StoredInventory & { version?: string }> {
     const row = await this.knex('apigee_snapshots')
       .where({ organization })
+      .select('*', this.knex.raw('xmin::text as version'))
       .first();
     const data: StoredData | undefined = row && JSON.parse(row.data);
     return {
+      ...(row ? { version: row.version } : {}),
       ...(data ? { snapshot: data.snapshot } : {}),
       staleEnvironments: data?.staleEnvironments ?? [],
       failedEnvironments: data?.failedEnvironments ?? [],
