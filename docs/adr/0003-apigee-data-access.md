@@ -502,7 +502,7 @@ Source: the REST API definition (`https://apigee.googleapis.com/$discovery/rest?
 
 ## Amendment, issue #127 (2026-12-24): API products
 
-Only with `apigeeExplorer.drift.compareApiProducts`, the collector (issue #15, not written) reads:
+Only with `apigeeExplorer.drift.compareApiProducts`, the collector reads (see the amendment of #154):
 
 | Call | Permission |
 |---|---|
@@ -521,6 +521,7 @@ With `apigeeExplorer.drift.compareApiProducts` on, and only then, the client cal
 [`organizations.apiproducts.list`](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list)
 (`apigee.apiproducts.list` on the organisation), with `expand=true`, `count=1000` ("The limit is 1000") and, past a
 full page, `startKey`, the name of the product the next page starts with (the parameter "gets a list of API products
-starting with a specific API product"; the repeated product is counted once). At most 20 pages. A refused or failed
-read, or the bound reached, leaves the products `partial` (warning `api-products-partial`) and the rest of the
+starting with a specific API product"; the repeated product is counted once). A page that is not full is confirmed by one more call, the page not saying that a short
+answer is the last one. At most 21 calls, within a quarter of the run's time limit. A refused or failed
+read, a product whose compared field has another type, or the bound reached, leaves the products `partial` (warning `api-products-partial`) and the rest of the
 inventory whole. The page warns that a resource with the `space` attribute may be left out.

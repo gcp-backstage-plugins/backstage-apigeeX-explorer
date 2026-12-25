@@ -11,7 +11,7 @@ import type {
 import { ApigeeClientError, ApigeeInventoryClient } from '../apigee';
 import { withAdvisoryLock } from '../store/advisoryLock';
 import type { Knex } from '../store/database';
-import { SnapshotStore } from '../store/snapshotStore';
+import { SnapshotStore, PRODUCTS_DROPPED } from '../store/snapshotStore';
 
 export const INVENTORY_TASK_ID = 'inventory';
 const LOCK_NAME = 'apigee-explorer:inventory';
@@ -131,6 +131,9 @@ async function collectOne(
         `Inventory of "${name}": not stored, a newer collection is already there`,
       );
       return;
+    }
+    if (outcome.productsDropped) {
+      logger.warn(`Inventory of "${name}": ${PRODUCTS_DROPPED}`);
     }
     if (outcome.emptied) {
       logger.warn(

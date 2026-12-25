@@ -165,6 +165,20 @@ describe('assertReadOnly', () => {
     ).toThrow(ApigeeReadOnlyViolation);
   });
 
+  it('allows the listing of the API products, not a path under it', () => {
+    const list = apigeeRequest.apiProductsList('my-org', 'a product');
+    expect(() => assertReadOnly(list)).not.toThrow();
+    for (const path of [
+      '/v1/organizations/my-org/apiproducts/shop',
+      '/v1/organizations/my-org/apiproducts/shop/attributes',
+      '/v1/organizations/my-org/x/apiproducts',
+    ]) {
+      expect(() => assertReadOnly({ ...list, path })).toThrow(
+        ApigeeReadOnlyViolation,
+      );
+    }
+  });
+
   it('refuses the entries of a key value map only: a resource that is named "entries" is a normal path', () => {
     expect(() =>
       assertReadOnly(apigeeRequest.targetServersList('my-org', 'entries')),

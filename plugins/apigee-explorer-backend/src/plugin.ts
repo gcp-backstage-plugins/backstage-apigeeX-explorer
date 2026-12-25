@@ -137,13 +137,6 @@ export function createApigeeExplorerPlugin(
             else if (invalidSections.includes('apigee')) {
               collectorOff = 'invalid-apigee-section';
             } else collectorOff = undefined;
-            if (loaded.drift.compareApiProducts) {
-              logger.info(
-                collectorOff
-                  ? 'apigeeExplorer.drift.compareApiProducts is on and the collector is off: no API product is read'
-                  : 'apigeeExplorer.drift.compareApiProducts is on: the API products are read; nothing compares them until drift is evaluated (issue #28)',
-              );
-            }
             // What is stored is served whether or not the collector runs.
             if (loaded.organizations.length) {
               // A database that cannot be reached or migrated stops the collector, not the Backstage backend.
@@ -225,6 +218,13 @@ export function createApigeeExplorerPlugin(
                   )}`,
                 );
               }
+            }
+            if (loaded.drift.compareApiProducts) {
+              logger.info(
+                collectorOff
+                  ? 'apigeeExplorer.drift.compareApiProducts is on and the collector is off: no API product is read'
+                  : 'apigeeExplorer.drift.compareApiProducts is on: the API products are read; nothing compares them until drift is evaluated (issue #28)',
+              );
             }
           }
 

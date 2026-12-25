@@ -87,15 +87,18 @@ unless you exclude it explicitly in the plugin configuration (`apigeeExplorer.dr
 If your IaC sets the service account a proxy or a shared flow is deployed with, declare it as `serviceAccount`
 (schema 1.1), as the bare e-mail your IaC holds or as `projects/-/serviceAccounts/<service-account-email>`: both are
 the same account. A resource name with a project id in place of the `-` is reported as a difference. Where you deploy without one, leave the property out. The drift report that shows it is
-planned (issues #28 and #20).
+planned (issues #28 and #29).
 
 API products can be compared too. It is off by default: set `apigeeExplorer.drift.compareApiProducts: true` and
 declare them in `apiProducts` (schema 1.1) only if your IaC manages them, because every observed product you do not
 declare is then `unmanaged`. `environments` and `proxies` are compared as sets (their order means nothing), and operation groups are not compared: the finding of a product that has one says so.
 With the switch on, the inventory collector reads the products
 ([organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list),
-`expand=true`, 1,000 a page, at most 20 pages). A refused or failed read, or a listing past that bound, makes the
-products `partial` and the run log says why; the rest of the inventory is unaffected. A product of a Space that the
+`expand=true`, 1,000 a page, at most 21 calls; a page that is not full is confirmed by one more). The listing may take
+a quarter of the time limit of a run. A refused, failed or late read, an answer or a product that cannot be read, a
+listing past the bound, or products that push the snapshot over 32 MB (then none is stored) make the products
+`partial` and the run log says why; the rest of the inventory is stored. Only the fields that are compared are
+checked. A product of a Space that the
 identity cannot list is not returned: grant the role at organisation level. Showing the result is planned (issue #28).
 
 **Where the plugin reads it.** `apigeeExplorer.sources.desiredState` (`url` or `path`, the rules of

@@ -75,6 +75,34 @@ describePostgres('SnapshotStore on PostgreSQL 16', () => {
     });
   }
 
+  it('drops the API products, and says so, when they push a snapshot over the bound', async () => {
+    const { knex, store } = await open();
+    const items = [
+      {
+        name: 'huge',
+        displayName: 'x'.repeat(MAX_SNAPSHOT_BYTES),
+        environments: [],
+        proxies: [],
+      },
+    ];
+    const outcome = await save(
+      store,
+      snapshot(T0, ['dev'], {
+        apiProducts: { coverage: 'complete', items },
+      }),
+    );
+    expect(outcome).toMatchObject({ stored: true, productsDropped: true });
+    const latest = await store.getLatest('demo-org');
+    expect(latest.snapshot?.apiProducts).toEqual({
+      coverage: 'partial',
+      items: [],
+    });
+    expect(latest.snapshot?.deployments).toHaveLength(1);
+    expect(latest.lastRun?.status).toBe('succeeded');
+    const [run] = await knex('apigee_collector_runs');
+    expect(run.warnings).toContain('api-products-partial');
+  }, 30_000);
+
   it('has nothing for an organisation it never collected', async () => {
     const { store } = await open();
 

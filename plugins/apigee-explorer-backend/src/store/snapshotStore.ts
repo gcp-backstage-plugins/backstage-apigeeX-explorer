@@ -80,6 +80,8 @@ export interface InventoryResult {
 /** The stored row of an organisation, without the run log. */
 export type StoredInventory = Omit<LatestInventory, 'lastRun'>;
 
+export const PRODUCTS_DROPPED = `The API products are not stored: with them the snapshot is over ${MAX_SNAPSHOT_BYTES} bytes`;
+
 /** The snapshot is over {@link MAX_SNAPSHOT_BYTES}. */
 export class SnapshotTooLargeError extends Error {
   constructor() {
@@ -99,6 +101,8 @@ export interface SaveOutcome {
   stored: boolean;
   /** The collection holds nothing and replaced one that did: stored with `coverage: partial`. */
   emptied: boolean;
+  /** The API products were left out: with them the snapshot is over its bound. */
+  productsDropped?: boolean;
 }
 
 /** No proxy, no shared flow, no deployment. */
@@ -285,10 +289,10 @@ export class SnapshotStore {
         previous !== undefined &&
         !isEmpty(previous.snapshot) &&
         isEmpty(result.snapshot);
-      const snapshot: ObservedSnapshot = emptied
+      let snapshot: ObservedSnapshot = emptied
         ? { ...result.snapshot, coverage: 'partial' }
         : result.snapshot;
-      const warnings = emptied
+      let warnings = emptied
         ? [
             {
               code: 'inventory-empty',
@@ -299,13 +303,35 @@ export class SnapshotStore {
           ]
         : result.warnings;
 
+      let productsDropped = false;
       if (stored) {
         const staleEnvironments = carried(previous, failed);
-        const data = JSON.stringify({
-          snapshot,
-          ...(staleEnvironments.length ? { staleEnvironments } : {}),
-          ...(failedEnvironments.length ? { failedEnvironments } : {}),
-        } satisfies StoredData);
+        const serialize = () =>
+          JSON.stringify({
+            snapshot,
+            ...(staleEnvironments.length ? { staleEnvironments } : {}),
+            ...(failedEnvironments.length ? { failedEnvironments } : {}),
+          } satisfies StoredData);
+        let data = serialize();
+        // The products are the part that can be left out: the inventory is stored without them.
+        if (
+          Buffer.byteLength(data) > MAX_SNAPSHOT_BYTES &&
+          snapshot.apiProducts?.items.length
+        ) {
+          productsDropped = true;
+          snapshot = {
+            ...snapshot,
+            apiProducts: { coverage: 'partial', items: [] },
+          };
+          warnings = [
+            {
+              code: 'api-products-partial',
+              message: PRODUCTS_DROPPED,
+            },
+            ...warnings,
+          ];
+          data = serialize();
+        }
         if (Buffer.byteLength(data) > MAX_SNAPSHOT_BYTES) {
           throw new SnapshotTooLargeError();
         }
@@ -340,7 +366,11 @@ export class SnapshotStore {
             })),
           ),
         });
-      return { stored, emptied };
+      return {
+        stored,
+        emptied,
+        ...(productsDropped ? { productsDropped } : {}),
+      };
     });
   }
 
