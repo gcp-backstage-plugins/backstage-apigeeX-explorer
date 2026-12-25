@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1.1",
+  "generatedAt": "2026-01-15T03:00:00Z",
+  "generator": "example-exporter",
+  "organization": "my-org",
+  "environments": [],
+  "apiProducts": [
+    {
+      "displayName": "Product A"
+    }
+  ]
+}

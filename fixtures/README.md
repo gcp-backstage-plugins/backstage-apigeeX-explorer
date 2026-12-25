@@ -19,6 +19,7 @@ fixtures/apigee/
   expected/
     snapshot.json           the expected normalised `ObservedSnapshot` (`src/model/types.ts`)
     usage-series.json       the expected `UsageSeries` and the state of each Analytics run
+    api-products.json       the expected API products, read only when their comparison is on
     usage.json              expected window totals, last call date and verdict per proxy and environment
     declared.json           what the adopter's IaC intends, a valid `desired-state` document
     drift.json              the expected finding of every observed or declared item
@@ -123,6 +124,7 @@ the source, named "definition" below. "ADR" is a measurement recorded in ADR 000
 | Kind (`dataset.json`) | Request | Fields used | Source |
 |---|---|---|---|
 | `environments.list` | `organizations.environments.list` | JSON array of environment names | `organizations.environments/list` (response `ListValue`); element type: see "Unverified" |
+| `apiproducts.list` | `organizations.apiproducts.list` with `expand=true` | `apiProduct[]`: `name`, `displayName`, `approvalType`, `environments[]`, `proxies[]`, `quota`, `quotaInterval`, `quotaTimeUnit` | `organizations.apiproducts/list`, `organizations.apiproducts` (`ApiProduct`); an omitted list is empty |
 | `apis.list` | `organizations.apis.list` with `includeRevisions`, `includeMetaData` | `proxies[]`: `name`, `revision[]`, `latestRevisionId`, `metaData.createdAt`, `metaData.lastModifiedAt`, `readOnly`, `apiProxyType` | `organizations.apis/list` (`ListApiProxiesResponse`), `organizations.apis` (`ApiProxy`); `EntityMetadata`: definition |
 | `sharedflows.list` | `organizations.sharedflows.list` | `sharedFlows[]`: `name`, `revision[]`, `latestRevisionId`, `metaData.createdAt`, `metaData.lastModifiedAt` | `organizations.sharedflows/list`; `SharedFlow`: definition |
 | `deployments.list` | `organizations.deployments.list`, without and with `sharedFlows=true` | `deployments[]`: `environment`, `apiProxy`, `revision`, `deployStartTime` (epoch milliseconds as an int64 string), `proxyDeploymentType`, `serviceAccount` (a few items; whether a listing returns it is unverified, ADR 0003) | `organizations.deployments/list` (parameters); `ListDeploymentsResponse` and `Deployment`: definition; observed shape: ADR 0003, M7 |

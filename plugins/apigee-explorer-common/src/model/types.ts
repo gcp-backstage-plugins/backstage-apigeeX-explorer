@@ -92,6 +92,21 @@ export interface EnvironmentResources {
   keyValueMaps: string[];
 }
 
+/**
+ * An API product, the fields drift compares. Read with `apiproducts.list?expand=true`: a list the response omits is
+ * empty (protobuf JSON mapping), a value it omits is absent.
+ */
+export interface ApiProductInfo {
+  name: string;
+  displayName?: string;
+  approvalType?: string;
+  environments: string[];
+  proxies: string[];
+  /** Set when the product has an operation group of any kind; its content is not kept. */
+  operationGroups?: boolean;
+  quota?: { limit?: string; interval?: string; timeUnit?: string };
+}
+
 /** The observed state of one organisation at `collectedAt`. */
 export interface ObservedSnapshot {
   organization: string;
@@ -116,6 +131,11 @@ export interface ObservedSnapshot {
   organizationKeyValueMaps: string[];
   proxyKeyValueMaps: Array<{ proxy: string; name: string }>;
   environments: EnvironmentResources[];
+  /**
+   * Present only when API products were asked for (`apigeeExplorer.drift.compareApiProducts`). `partial` when the read
+   * was refused or truncated; it says nothing about the coverage of the rest of the snapshot.
+   */
+  apiProducts?: { coverage: SnapshotCoverage; items: ApiProductInfo[] };
 }
 
 /** Requests and errors of one UTC day. */

@@ -1,4 +1,5 @@
 import type {
+  RawApiProductsList,
   RawApiProxyRevision,
   RawApisList,
   RawDeploymentsList,
@@ -8,6 +9,7 @@ import type {
   RawTargetServer,
 } from './rawSchemas';
 import type {
+  ApiProductInfo,
   Deployment,
   EnvironmentResources,
   FlowHookPoint,
@@ -37,6 +39,11 @@ export interface RawOrganization {
     flowHooks: RawFlowHook[];
     keyValueMaps: string[];
   }>;
+  /**
+   * `apiproducts.list?expand=true`, when asked for. `complete` is false when the read was refused or truncated (the
+   * caller knows; the response carries no page token).
+   */
+  apiProducts?: { response?: RawApiProductsList; complete: boolean };
 }
 
 const iso = (ms: string | number): string => new Date(Number(ms)).toISOString();
@@ -77,6 +84,32 @@ function targetServer(t: RawTargetServer): TargetServer {
   if (t.isEnabled !== undefined) out.enabled = t.isEnabled;
   if (t.protocol !== undefined) out.protocol = t.protocol;
   if (t.sSLInfo !== undefined) out.tls = tls(t.sSLInfo);
+  return out;
+}
+
+function apiProduct(
+  p: NonNullable<RawApiProductsList['apiProduct']>[number],
+): ApiProductInfo {
+  const out: ApiProductInfo = {
+    name: p.name,
+    environments: p.environments ?? [],
+    proxies: p.proxies ?? [],
+  };
+  const groups = [
+    p.operationGroup,
+    p.graphqlOperationGroup,
+    p.grpcOperationGroup,
+    p.llmOperationGroup,
+    p.payloadOperationGroup,
+  ];
+  if (groups.some(g => g !== undefined)) out.operationGroups = true;
+  if (p.displayName !== undefined) out.displayName = p.displayName;
+  if (p.approvalType !== undefined) out.approvalType = p.approvalType;
+  const quota: NonNullable<ApiProductInfo['quota']> = {};
+  if (p.quota !== undefined) quota.limit = p.quota;
+  if (p.quotaInterval !== undefined) quota.interval = p.quotaInterval;
+  if (p.quotaTimeUnit !== undefined) quota.timeUnit = p.quotaTimeUnit;
+  if (Object.keys(quota).length) out.quota = quota;
   return out;
 }
 
@@ -170,6 +203,16 @@ export function normalizeSnapshot(
       ([proxy, names]) => names.map(name => ({ proxy, name })),
     ),
     environments,
+    ...(raw.apiProducts
+      ? {
+          apiProducts: {
+            coverage: raw.apiProducts.complete
+              ? ('complete' as const)
+              : ('partial' as const),
+            items: (raw.apiProducts.response?.apiProduct ?? []).map(apiProduct),
+          },
+        }
+      : {}),
   };
 }
 

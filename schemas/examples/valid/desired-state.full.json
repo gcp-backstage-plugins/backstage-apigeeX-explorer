@@ -9,9 +9,19 @@
   },
   "coverage": {
     "environments": ["env-a", "env-b"],
-    "resourceTypes": ["proxy", "sharedFlow", "targetServer", "flowHook", "keyValueMap"]
+    "resourceTypes": ["proxy", "sharedFlow", "targetServer", "flowHook", "keyValueMap", "apiProduct"]
   },
   "keyValueMaps": [{ "name": "org-settings" }],
+  "apiProducts": [
+    {
+      "name": "product-a",
+      "displayName": "Product A",
+      "approvalType": "manual",
+      "environments": ["env-a"],
+      "proxies": ["proxy-a"],
+      "quota": { "limit": "100", "interval": "1", "timeUnit": "minute" }
+    }
+  ],
   "environments": [
     {
       "name": "env-a",

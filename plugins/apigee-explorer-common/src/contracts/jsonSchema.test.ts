@@ -146,6 +146,8 @@ describe('generated JSON Schemas', () => {
       'environments[].targetServers[].tls.commonName': [],
       'environments[].flowHooks[]': ['point'],
       'environments[].keyValueMaps[]': ['name'],
+      'apiProducts[]': ['name'],
+      'apiProducts[].quota': [],
     });
   });
 
@@ -197,6 +199,22 @@ describe('generated JSON Schemas', () => {
         .sort(),
     ).toEqual([...identity, ...informational].sort());
 
+    // API products are declared at the organisation level (issue #127), compared behind a switch.
+    const products = leaves(desired.properties.apiProducts.items);
+    const adrProducts = [
+      'approvalType',
+      'displayName',
+      'environments',
+      'proxies',
+      'quota.interval',
+      'quota.limit',
+      'quota.timeUnit',
+    ];
+    expect(products.filter(l => l !== 'name').sort()).toEqual(adrProducts);
+    adrCompared.push(...adrProducts.map(a => `apiProducts[].${a}`));
+    adrCompared.sort();
+    identity.push('apiProducts[].name');
+
     // The table the drift engine shares says the same.
     const fromTable = Object.values(DESIRED_STATE_COMPARED_RESOURCES).flatMap(
       r => r.attributes.map(a => `${r.collection}[].${a}`),
@@ -209,7 +227,12 @@ describe('generated JSON Schemas', () => {
   });
 
   it('desired-state: every compared attribute says it is compared by exact match', () => {
-    const byPath = new Map(properties(desired.properties.environments.items));
+    const byPath = new Map([
+      ...properties(desired.properties.environments.items),
+      ...properties(desired.properties.apiProducts.items).map(
+        ([at, s]) => [`apiProducts[].${at}`, s] as [string, any],
+      ),
+    ]);
     const infos: string[] = [];
     for (const r of Object.values(DESIRED_STATE_COMPARED_RESOURCES)) {
       for (const a of r.attributes) {
@@ -222,7 +245,7 @@ describe('generated JSON Schemas', () => {
         infos.push(a);
       }
     }
-    expect(infos.length).toBe(20);
+    expect(infos.length).toBe(27);
   });
 
   it('desired-state: the lists say they are compared element by element, order included', () => {

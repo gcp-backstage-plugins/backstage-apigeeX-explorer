@@ -147,7 +147,12 @@ export interface ApigeeExplorerConfig {
     desiredState: ScheduleConfig;
     spaces: ScheduleConfig;
   };
-  drift: { maxDesiredAgeHours: number; exclusions: DriftExclusion[] };
+  drift: {
+    maxDesiredAgeHours: number;
+    /** Compare API products too (decision `drift.api-products`). Off by default. */
+    compareApiProducts: boolean;
+    exclusions: DriftExclusion[];
+  };
   refresh: {
     enabled: boolean;
     minIntervalSeconds: number;

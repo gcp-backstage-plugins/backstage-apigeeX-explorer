@@ -73,3 +73,6 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   organisation configured, since the file names none.
 - `ui.matrix-loading` (2026-12-25, #23): the screen reads every page of a Space and searches and filters itself, fifty
   rows drawn at a time; the API gets no search parameter.
+- `drift.tls-lists` (2026-12-25, #127): whether `drift.same-value` ("a list in another order") also covers
+  `tls.protocols` and `tls.ciphers`, which are still compared in order (ADR 0004 §5: the cipher syntax orders by
+  preference).

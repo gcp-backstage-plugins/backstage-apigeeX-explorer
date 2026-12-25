@@ -71,6 +71,7 @@ const expectedPath: Record<string, string> = {
   'desired-state.missing-generator.json': '/generator',
   'desired-state.missing-organization.json': '/organization',
   'desired-state.missing-environments.json': '/environments',
+  'desired-state.missing-api-product-name.json': '/apiProducts/0/name',
   'desired-state.missing-environment-name.json': '/environments/0/name',
   'desired-state.missing-proxy-name.json': '/environments/0/proxies/0/name',
   'desired-state.missing-shared-flow-name.json':
@@ -121,6 +122,7 @@ describe('examples folder', () => {
 
   it('holds one invalid example per cross-field rule of ADR 0002 section 7', () => {
     expect(exampleNames('invalid', 'semantic')).toEqual([
+      'desired-state.duplicate-api-product-name.json',
       'desired-state.duplicate-environment.json',
       'desired-state.duplicate-flow-hook-point.json',
       'desired-state.duplicate-key-value-map-name.json',
@@ -224,6 +226,19 @@ describe('valid examples', () => {
     const hooks = doc.environments[0].flowHooks;
     expect(hooks.some((h: any) => h.sharedFlow)).toBe(true);
     expect(doc.environments[0].proxies[0].sourceUrl).toBeDefined();
+    expect(Object.keys(doc.apiProducts[0]).sort()).toEqual([
+      'approvalType',
+      'displayName',
+      'environments',
+      'name',
+      'proxies',
+      'quota',
+    ]);
+    expect(Object.keys(doc.apiProducts[0].quota).sort()).toEqual([
+      'interval',
+      'limit',
+      'timeUnit',
+    ]);
   });
 });
 
@@ -275,6 +290,7 @@ describe('schemas README', () => {
     expect(readme).toContain('case-insensitive');
     for (const rule of [
       'proxy name',
+      'API product name',
       'shared flow name',
       'target server name',
       'key value map name',

@@ -499,3 +499,18 @@ Source: the REST API definition (`https://apigee.googleapis.com/$discovery/rest?
 - **Unverified:** whether those listings actually fill it. The items observed for M7 did not carry it, and it is not
   known whether those deployments had a service account. To check with one recorded response of a deployment made with
   a service account; until then an absent value is `unknown` in drift (ADR 0004).
+
+## Amendment, issue #127 (2026-12-24): API products
+
+Only with `apigeeExplorer.drift.compareApiProducts`, the collector (issue #15, not written) reads:
+
+| Call | Permission |
+|---|---|
+| `GET /v1/organizations/{org}/apiproducts?expand=true` | `apigee.apiproducts.list` |
+
+Source:
+[organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list)
+(read 2026-12-24): permission on the organisation, `expand=true` for the details, at most 1,000 products per answer,
+paged with `startKey` and `count`; the response carries no page token, so a full page means there may be more. "If the
+resource has the `space` attribute set, the response may not return all resources": grant at organisation level (§9).
+A refused or truncated read is `partial`, never `complete`.

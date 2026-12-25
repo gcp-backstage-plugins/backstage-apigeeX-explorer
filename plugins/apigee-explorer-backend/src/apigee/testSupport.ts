@@ -118,9 +118,15 @@ export function fixtureTransport(
   return { transport, requests, unknown };
 }
 
-/** Requests the fixtures record, other than Analytics (LOT-021), as keys. */
+/**
+ * Requests the fixtures record for the inventory, as keys: neither Analytics (LOT-021) nor API products, which are
+ * not read unless their comparison is on (issue #127; the collector does not read them yet, issue #15).
+ */
 export function recordedInventoryKeys(): string[] {
   return dataset.files
-    .filter((f: Json) => !f.variant && f.kind !== 'stats.get')
+    .filter(
+      (f: Json) =>
+        !f.variant && !['stats.get', 'apiproducts.list'].includes(f.kind),
+    )
     .map((f: Json) => requestKey(f.request.path, f.request.query));
 }

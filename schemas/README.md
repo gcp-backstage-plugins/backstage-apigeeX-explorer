@@ -97,6 +97,7 @@ included.
 | `source.repository`, `source.revision` | no | where the state comes from; informational |
 | `coverage.environments[]`, `coverage.resourceTypes[]` | no | what your export says it covers; informational only |
 | `keyValueMaps[].name` | no | organization-scope key value map names (presence) |
+| `apiProducts[]`: `name` (yes), `displayName`, `approvalType`, `environments[]`, `proxies[]`, `quota.limit`, `quota.interval`, `quota.timeUnit` | no | since 1.1: API products of the organization, compared only with `apigeeExplorer.drift.compareApiProducts` (off by default). `environments` and `proxies` are compared as sets. Operation groups and their quotas are not compared, and the finding of a product that has one says so (`notCompared`) |
 | `environments[].name` | yes | environment name, listed once |
 | `environments[].proxies[]`: `name` (yes), `revision`, `serviceAccount`, `sourceUrl`, `keyValueMaps[].name` | no | proxy deployments; `sourceUrl` (http or https) feeds the "IaC source" link and is not compared |
 | `environments[].sharedFlows[]`: `name` (yes), `revision`, `serviceAccount` | no | shared-flow deployments |
@@ -105,7 +106,7 @@ included.
 | `environments[].keyValueMaps[].name` | no | environment-scope key value map names (presence) |
 | `extensions` | no | your own data; never read |
 
-`coverage.resourceTypes` takes `proxy`, `sharedFlow`, `targetServer`, `flowHook`, `keyValueMap`.
+`coverage.resourceTypes` takes `proxy`, `sharedFlow`, `targetServer`, `flowHook`, `keyValueMap`, `apiProduct`.
 
 Key value map **entries** and the **content** of keystores and truststores (keys, certificates) are never read and
 never compared; `keyStore`, `keyAlias` and `trustStore` are resource identifiers (strings).
@@ -133,6 +134,8 @@ never compared; `keyStore`, `keyAlias` and `trustStore` are resource identifiers
 | `flowHooks[].sharedFlow` | `FlowHook.sharedFlow` | same |
 | `proxies[].revision`, `sharedFlows[].revision` | `revision` of a deployment | [deployments.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.deployments/list) |
 | `proxies[].serviceAccount`, `sharedFlows[].serviceAccount` (since 1.1) | `serviceAccount` of a deployment: the bare e-mail or `projects/-/serviceAccounts/<email>`, one account either way (that exact prefix is removed on both sides); a project id in place of `-` is a difference. Declared and not reported by Apigee: `unknown`, never in sync | [Deployment and `deploy`, REST API definition](https://apigee.googleapis.com/$discovery/rest?version=v1) |
+| `apiProducts[].name`, `.displayName`, `.approvalType`, `.environments`, `.proxies` | `ApiProduct` fields of the same names | [apiproducts](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts) |
+| `apiProducts[].quota.limit`, `.interval`, `.timeUnit` (strings) | `ApiProduct.quota`, `quotaInterval`, `quotaTimeUnit` | same |
 | `keyValueMaps[].name` (organization, environment, proxy scope) | names from `keyvaluemaps.list` (never the entries) | [apis.keyvaluemaps.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apis.keyvaluemaps/list) |
 
 Presence (an item's `name`, or a hook's `point`) is compared for every resource. The list of compared attributes is
@@ -151,6 +154,7 @@ Names are compared exactly, except Space ids:
 |---|---|---|
 | duplicate Space id: every `spaces[].id` is unique, **case-insensitive** | `spaces.json` | [`spaces.duplicate-space-id.json`](examples/invalid/semantic/spaces.duplicate-space-id.json), [`spaces.duplicate-space-id-case.json`](examples/invalid/semantic/spaces.duplicate-space-id-case.json) |
 | environment listed twice: every `environments[].name` is unique | `desired-state.json` | [`desired-state.duplicate-environment.json`](examples/invalid/semantic/desired-state.duplicate-environment.json) |
+| duplicate API product name | `desired-state.json` | [`desired-state.duplicate-api-product-name.json`](examples/invalid/semantic/desired-state.duplicate-api-product-name.json) |
 | duplicate proxy name in one environment | `desired-state.json` | [`desired-state.duplicate-proxy-name.json`](examples/invalid/semantic/desired-state.duplicate-proxy-name.json) |
 | duplicate shared flow name in one environment | `desired-state.json` | [`desired-state.duplicate-shared-flow-name.json`](examples/invalid/semantic/desired-state.duplicate-shared-flow-name.json) |
 | duplicate target server name in one environment | `desired-state.json` | [`desired-state.duplicate-target-server-name.json`](examples/invalid/semantic/desired-state.duplicate-target-server-name.json) |

@@ -249,3 +249,38 @@ describe('fixtures/apigee: variants', () => {
     );
   });
 });
+
+describe('fixtures/apigee: API products', () => {
+  const withProducts: ObservedSnapshot = {
+    ...snapshot,
+    apiProducts: read('expected/api-products.json'),
+  };
+  const report = run(withProducts, declared, {
+    ...options,
+    compareApiProducts: true,
+  } as typeof options);
+
+  it('switch off (the golden above): the declared products are only warned about', () => {
+    const off = run(withProducts);
+    expect(off).toEqual(run());
+    expect(off.findings).toEqual(expectedDrift);
+    expect(off.warnings).toEqual(['api-products-not-compared']);
+  });
+
+  it('switch on: the same findings, plus the products', () => {
+    expect(
+      report.findings.filter(f => f.resourceType !== 'apiProduct'),
+    ).toEqual(expectedDrift);
+    expect(
+      report.findings
+        .filter(f => f.resourceType === 'apiProduct')
+        .map(f => [f.name, f.kind, f.attributes.map(a => a.attribute)]),
+    ).toEqual([
+      ['shop-internal', 'unmanaged', []],
+      ['shop-partner', 'changed', ['approvalType', 'quota.limit']],
+      ['shop-public', 'in-sync', []],
+      ['shop-retired', 'missing', []],
+    ]);
+    expect(report.apiProducts).toEqual({ coverage: 'complete' });
+  });
+});

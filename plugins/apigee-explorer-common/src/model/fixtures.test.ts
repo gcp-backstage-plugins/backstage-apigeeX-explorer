@@ -19,7 +19,7 @@ const ROOT = path.resolve(__dirname, '../../../../fixtures/apigee');
 const DAY = 86_400_000;
 
 const KIND_NAMES =
-  /^(environments|apis|sharedflows|deployments|keyvaluemaps|targetservers|flowhooks|stats)\.(revisions\.)?(list|get)$/;
+  /^(environments|apiproducts|apis|sharedflows|deployments|keyvaluemaps|targetservers|flowhooks|stats)\.(revisions\.)?(list|get)$/;
 
 type Json = any; // fixture files are arbitrary JSON, checked by the schemas below
 
@@ -343,6 +343,21 @@ describe('fixtures/apigee', () => {
       const snapshot = normalizeSnapshot(rawOrganization(), dataset.now);
       expect(snapshot).toEqual(read('expected/snapshot.json'));
       expect(snapshot.coverage).toBe('complete');
+    });
+
+    // Read only behind `drift.compareApiProducts`: the snapshot above has none.
+    it('the expected API products are what the list normalises to', () => {
+      const file = dataset.files.find(
+        (f: Json) => f.kind === 'apiproducts.list',
+      );
+      const snapshot = normalizeSnapshot(
+        {
+          ...rawOrganization(),
+          apiProducts: { response: read(file.path), complete: true },
+        },
+        dataset.now,
+      );
+      expect(snapshot.apiProducts).toEqual(read('expected/api-products.json'));
     });
 
     it('a list that omits a proxy named by a deployment gives a partial snapshot', () => {
