@@ -62,6 +62,11 @@ export interface DocumentSourceOptions<T> {
   /** Bound on one read. */
   timeoutMs: number;
   now?: () => Date;
+  /**
+   * Why a document that reads and matches its contract cannot be used, given the one in use: it is then refused as an
+   * invalid update, and the one in use stays.
+   */
+  refuse?: (next: T, current: T | undefined) => ContractIssue | undefined;
 }
 
 class SourceFailure extends Error {
@@ -150,14 +155,24 @@ export class DocumentSource<T> {
     const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const at = () => (this.options.now?.() ?? new Date()).toISOString();
     try {
-      const body =
+      // Raced as a whole: a file system that never answers does not end a read on its own either.
+      const body = await raceAbort(
         'url' in config
-          ? await this.readUrl(config.url, bounded)
-          : await this.readFile(config.path, bounded);
+          ? this.readUrl(config.url, bounded)
+          : this.readFile(config.path, bounded),
+        bounded,
+      );
       // A byte order mark is not JSON; some tools that write UTF-8 add one.
       const result = parse(body.toString('utf8').replace(/^\uFEFF/, ''));
       const checkedAt = at();
-      if (result.ok) {
+      const refusal = result.ok
+        ? this.options.refuse?.(result.data, this.state.document)
+        : undefined;
+      if (refusal) {
+        this.state = this.kept('invalid-update', checkedAt, {
+          errors: [refusal],
+        });
+      } else if (result.ok) {
         this.state = {
           status: 'ok',
           document: result.data,
