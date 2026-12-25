@@ -44,8 +44,10 @@ export async function createSpacesSource(options: {
   reader: UrlReaderService;
   logger: LoggerService;
   scheduler: SchedulerService;
+  /** Called after each attempt. */
+  onRefresh?: () => void;
 }): Promise<SpacesSource> {
-  const { config, reader, logger, scheduler } = options;
+  const { config, reader, logger, scheduler, onRefresh } = options;
   const { frequencyMinutes, timeoutMinutes } = config.schedules.spaces;
   const source = new DocumentSource<SpacesDocument>({
     config: config.sources.spaces,
@@ -63,7 +65,10 @@ export async function createSpacesSource(options: {
       scope: 'local',
       frequency: { minutes: frequencyMinutes },
       timeout: { minutes: timeoutMinutes },
-      fn: async signal => report(logger, await source.refresh(signal)),
+      fn: async signal => {
+        report(logger, await source.refresh(signal));
+        onRefresh?.();
+      },
     });
   }
 

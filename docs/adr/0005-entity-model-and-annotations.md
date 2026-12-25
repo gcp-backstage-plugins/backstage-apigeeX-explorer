@@ -131,8 +131,9 @@ Facts (read 2026-11-28):
      organisation removed from (or renamed in) the configuration leaves an orphaned provider whose entities the
      catalog removes by default, unless the adopter sets `catalog.orphanProviderStrategy: keep`
      ([catalog configuration](https://backstage.io/docs/features/software-catalog/configuration/)). Each entity has
-     `locationKey` `apigee-explorer:<organization>` and location annotations `url:` pointing at the Apigee
-     organisation.
+     `locationKey` `apigee-explorer:<organization>` and location annotations
+     `apigee-explorer:<organization>` (corrected 2026-12-25, LOT-034: the annotation source ignores the entities so
+     marked; a `url:` location could not be told apart from the adopter's own entities).
    - Proxy names that are not valid entity names are skipped and reported; nothing is silently renamed.
    - If an organisation's inventory cannot be read, its instance applies no mutation (the catalog keeps that
      organisation's previous entities).
@@ -272,8 +273,6 @@ otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" fo
 - **Proposed, awaiting the operator:**
   - the organisation annotation is required, with several organisations, on an entity **that names proxies**; a `System`
     without it and without proxy names still declares its Space;
-  - two entities that give one proxy different lifecycle exceptions give it none;
-  - the refresh period is `schedules.spaces`, shared with `spaces.json`;
-  - for the reader to ignore it, the provider of §3 (LOT-016) gives its entities location annotations that start with
-    `apigee-explorer:`, as issue #19 says, where §3 says `url:`.
-
+  - a lifecycle exception counts only for a proxy placed in the entity's own Space, and two different classes there
+    give none (`checkAnnotationClaims` of `-common`);
+  - the refresh period is `schedules.spaces`, shared with `spaces.json`.

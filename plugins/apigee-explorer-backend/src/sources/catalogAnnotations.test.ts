@@ -1,6 +1,7 @@
 import {
   coreServices,
   createServiceFactory,
+  SchedulerService,
 } from '@backstage/backend-plugin-api';
 import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
 import { Entity } from '@backstage/catalog-model';
@@ -11,13 +12,18 @@ import {
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 import {
   APIGEE_ANNOTATIONS,
+  ApigeeExplorerConfig,
   parseSpaces,
   resolveSpaces,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { apigeeExplorerPlugin } from '../plugin';
 import {
   CATALOG_PAGE_SIZE,
   CatalogAnnotationsSource,
+  createCatalogAnnotationsSource,
   MAX_ENTITIES,
   MAX_NAMES_PER_ENTITY,
   MAX_WARNINGS,
@@ -87,8 +93,19 @@ describe('readAnnotations', () => {
         id: 'commerce',
         declared: false,
         proxies: [
-          { name: 'orders', source: 'annotation' },
-          { name: 'refunds', source: 'annotation' },
+          {
+            name: 'orders',
+            source: 'annotation',
+            entities: [
+              'component:default/orders-service',
+              'component:default/refunds-service',
+            ],
+          },
+          {
+            name: 'refunds',
+            source: 'annotation',
+            entities: ['component:default/refunds-service'],
+          },
         ],
       },
     ]);
@@ -230,8 +247,8 @@ describe('readAnnotations', () => {
     const out = readAnnotations(entities, TWO);
 
     expect(out.warnings).toEqual([
-      { code: 'unknown-organization', entity: 'component:default/lost' },
       { code: 'missing-organization', entity: 'component:default/member' },
+      { code: 'unknown-organization', entity: 'component:default/lost' },
     ]);
     expect(out.byOrganization.get('demo-org')!.spaces).toEqual([
       { space: 'commerce', proxies: [], origin: 'system:default/shop' },
@@ -258,29 +275,71 @@ describe('readAnnotations', () => {
     ]);
   });
 
-  it('reads lifecycle exceptions, and applies none when two entities disagree', () => {
+  it('reads lifecycle exception claims with the Space of their entity', () => {
     const exception = (value: string) => ({
       [APIGEE_ANNOTATIONS.lifecycleException]: value,
     });
     const entities = [
-      component('a', 'orders', 'x', exception('seasonal')),
-      component('b', 'stock', 'x', exception('seasonal')),
-      component('c', 'stock', 'x', exception('archive')),
+      system('shop', 'commerce'),
+      component('a', 'orders', 'shop', exception('seasonal')),
+      component('b', 'stock', 'x', exception('archive')),
       component('d', 'refunds', 'x', exception('  ')),
     ];
     const out = readAnnotations(entities, ONE);
 
-    expect(out.byOrganization.get('demo-org')!.lifecycleExceptions).toEqual([
+    expect(
+      out.byOrganization.get('demo-org')!.lifecycleExceptionClaims,
+    ).toEqual([
       {
         proxy: 'orders',
         exception: 'seasonal',
         origin: 'component:default/a',
+        space: 'commerce',
+      },
+      { proxy: 'stock', exception: 'archive', origin: 'component:default/b' },
+    ]);
+    expect(out.warnings).toEqual([
+      { code: 'invalid-lifecycle-exception', entity: 'component:default/d' },
+    ]);
+  });
+
+  it('warns about a member from another namespace than its System', () => {
+    const entities = [
+      system('shop', 'commerce', {}, 'team-a'),
+      component('visitor', 'stock', 'system:team-a/shop'),
+    ];
+    expect(warningsOf(entities)).toEqual([
+      {
+        code: 'member-from-other-namespace',
+        entity: 'component:default/visitor',
+        other: 'system:team-a/shop',
       },
     ]);
-    expect(out.warnings.map(w => [w.code, w.entity])).toEqual([
-      ['conflicting-lifecycle-exception', 'component:default/c'],
-      ['invalid-lifecycle-exception', 'component:default/d'],
+  });
+
+  it('reads a short spec.system in the namespace of the member', () => {
+    const member = component('member', 'stock', 'shop');
+    member.metadata.namespace = 'team-a';
+    const entities = [system('shop', 'commerce', {}, 'team-a'), member];
+    expect(spacesOf(entities).bySpace[0].proxies.map(p => p.name)).toEqual([
+      'stock',
     ]);
+  });
+
+  it('keeps warnings of each kind when one kind is very frequent', () => {
+    const entities = [
+      ...Array.from({ length: 300 }, (_, i) => system(`a${i}`, '')),
+      system('shop', 'commerce'),
+      component('z-bad-name', 'a b'),
+    ];
+    const out = readAnnotations(entities, ONE);
+
+    expect(out.warnings).toHaveLength(MAX_WARNINGS);
+    expect(out.warnings.slice(0, 2).map(w => w.code)).toEqual([
+      'invalid-proxy-name',
+      'invalid-space',
+    ]);
+    expect(out.omittedWarnings).toBe(301 - MAX_WARNINGS);
   });
 
   it('does not depend on the order of the entities', () => {
@@ -464,5 +523,171 @@ describe('the annotation source in the started plugin', () => {
       ),
     );
     expect(lines(logger.warn).join('\n')).not.toContain('s3cr3t');
+  });
+});
+
+function scheduled(queryEntities: CatalogService['queryEntities']) {
+  const scheduler = {
+    scheduleTask: jest.fn(),
+    triggerTask: jest.fn(async () => undefined),
+  };
+  const config = {
+    organizations: ONE,
+    schedules: { spaces: { frequencyMinutes: 30, timeoutMinutes: 1 } },
+  } as unknown as ApigeeExplorerConfig;
+  const created = createCatalogAnnotationsSource({
+    config,
+    catalog: { queryEntities } as unknown as CatalogService,
+    auth: mockServices.auth(),
+    logger: mockServices.logger.mock(),
+    scheduler: scheduler as unknown as SchedulerService,
+  });
+  return { scheduler, created };
+}
+const down = async () => {
+  throw new Error('down');
+};
+
+describe('the annotation task', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('runs on every instance, at the period of the Spaces', async () => {
+    const { scheduler, created } = scheduled(down);
+    await created;
+
+    expect(scheduler.scheduleTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: 'local',
+        frequency: { minutes: 30 },
+        timeout: { minutes: 1 },
+      }),
+    );
+  });
+
+  it('retries sooner, four times at most, until a first read succeeds', async () => {
+    jest.useFakeTimers();
+    const { scheduler, created } = scheduled(down);
+    await created;
+    const { fn } = scheduler.scheduleTask.mock.calls[0][0];
+
+    for (const delay of [10_000, 30_000, 60_000, 120_000]) {
+      scheduler.triggerTask.mockClear();
+      await fn(new AbortController().signal);
+      await jest.advanceTimersByTimeAsync(delay - 1);
+      expect(scheduler.triggerTask).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(scheduler.triggerTask).toHaveBeenCalledTimes(1);
+    }
+    scheduler.triggerTask.mockClear();
+    await fn(new AbortController().signal);
+    await jest.advanceTimersByTimeAsync(3_600_000);
+    expect(scheduler.triggerTask).not.toHaveBeenCalled();
+  });
+
+  it('does not retry sooner once a read succeeded', async () => {
+    jest.useFakeTimers();
+    let fail = false;
+    const { scheduler, created } = scheduled(async () => {
+      if (fail) throw new Error('down');
+      return { items: [], pageInfo: {}, totalItems: 0 };
+    });
+    await created;
+    const { fn } = scheduler.scheduleTask.mock.calls[0][0];
+    await fn(new AbortController().signal);
+    fail = true;
+
+    await fn(new AbortController().signal);
+    await jest.advanceTimersByTimeAsync(3_600_000);
+
+    expect(scheduler.triggerTask).not.toHaveBeenCalled();
+  });
+
+  it('stops with the signal of the scheduler', async () => {
+    const { scheduler, created } = scheduled(() => new Promise(() => {}));
+    const source = await created;
+    const { fn } = scheduler.scheduleTask.mock.calls[0][0];
+    const abort = new AbortController();
+
+    const run = fn(abort.signal);
+    abort.abort();
+    await run;
+
+    expect(source.getState()).toMatchObject({
+      stale: true,
+      errorClass: 'AbortError',
+    });
+  });
+});
+
+describe('what the started plugin logs about the claims', () => {
+  async function start(entities: Entity[], file?: object) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apigee-annotations-'));
+    const sources = file
+      ? { baseDir: dir, spaces: { path: 'spaces.json' } }
+      : {};
+    if (file) {
+      fs.writeFileSync(path.join(dir, 'spaces.json'), JSON.stringify(file));
+    }
+    const logger = mockServices.logger.mock();
+    await startTestBackend({
+      features: [
+        apigeeExplorerPlugin,
+        logger.factory,
+        catalogServiceMock.factory({ entities }),
+        mockServices.rootConfig.factory({
+          data: { apigeeExplorer: { organizations: ONE, sources } },
+        }),
+      ],
+    });
+    return logger;
+  }
+  const exception = { [APIGEE_ANNOTATIONS.lifecycleException]: 'seasonal' };
+
+  it('logs a conflict between Spaces and an exception that does not count, by entity', async () => {
+    const logger = await start([
+      system('shop', 'commerce'),
+      component('orders-service', 'orders'),
+      system('other', 'logistics'),
+      component('claimant', 'orders', 'other'),
+      component('outsider', 'stock', 'nowhere', exception),
+    ]);
+
+    await until(() => {
+      const warnings = lines(logger.warn).join('\n');
+      expect(warnings).toMatch(
+        /Spaces "commerce" and "logistics" claim one proxy \(component:default\/claimant, component:default\/orders-service\)/,
+      );
+      expect(warnings).toMatch(
+        /lifecycle exception of component:default\/outsider is ignored/,
+      );
+    });
+  });
+
+  it('knows the placements of spaces.json: the exception of its Space counts, a joiner is told', async () => {
+    const logger = await start(
+      [
+        system('shop', 'commerce'),
+        component('owner', 'orders', 'shop', exception),
+        component('joiner', 'stock', 'shop'),
+      ],
+      {
+        schemaVersion: '1.0',
+        spaces: [
+          {
+            id: 'commerce',
+            title: 'Commerce',
+            owner: 'group:default/team-a',
+            proxies: [{ name: 'orders' }],
+          },
+        ],
+      },
+    );
+
+    await until(() =>
+      expect(lines(logger.warn).join('\n')).toContain(
+        'component:default/joiner puts a proxy in Space "commerce", which spaces.json declares',
+      ),
+    );
+    expect(lines(logger.warn).join('\n')).not.toContain('is ignored');
   });
 });

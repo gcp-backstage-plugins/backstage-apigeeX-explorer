@@ -272,13 +272,23 @@ With or without a `spaces.json`, a Space can come from entities you already have
 | `apigee.googleapis.com/organization` | any of these | The Apigee organisation; needed on an entity that names proxies when several are configured |
 | `apigee.googleapis.com/lifecycle-exception` | `API`, `Component`, `Resource` | Exception class of the proxies the entity names |
 
+**What an annotation can and cannot change.** Anyone who may write an entity may write these annotations, so treat them
+as claims:
+
+- `spaces.json` always wins for the proxies it places. **Rely on a Space's `allowedEnvironments` only for proxies that
+  `spaces.json` places**: a proxy placed by annotation leaves its Space when a second Space claims it, and is then not
+  checked. The log says so, and the Space resolution lists the conflict (the API of issue #20 will show "not checked:
+  conflict").
+- A lifecycle exception counts only for the entity's own Space: the proxy must be placed in the Space of the entity
+  (its annotated `System`). Otherwise it is ignored, and two different classes inside that Space apply neither.
+- An entity can name any `System`. The log tells when a member comes from another namespace than its `System`, and when
+  an annotation puts a proxy in a Space that `spaces.json` declares; the placement keeps the entity references.
+
 Nothing is written to the catalog. The backend reads it with its own service credentials, at start-up and every
 `schedules.spaces.frequencyMinutes`, asking only for entities that carry one of these annotations, 500 at a time (more
-than 50 000 is refused rather than read in part). The keys are not configurable yet (issue #70). `spaces.json` wins over
-an annotation for the proxies it places, and the log does not report that case. A proxy that two annotated Spaces claim
-is in neither, and the Space resolution reports the conflict (shown once the API serves it, issue #20). The log names
-each entity whose annotation is refused, never the value. If the catalog cannot be read, the last result is kept, with
-its date; after a restart there is none until a read succeeds.
+than 50 000 is refused rather than read in part). The keys are not configurable yet (issue #70). The log names entities
+and Spaces, never the value of an annotation. If the catalog cannot be read, the last result is kept, with its date;
+after a restart there is none until a read succeeds.
 
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 

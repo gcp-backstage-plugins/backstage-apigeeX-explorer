@@ -52,8 +52,10 @@ export const apigeeExplorerPlugin = createBackendPlugin({
           for (const issue of result.issues) {
             logger.error(`Invalid configuration, ${formatConfigIssue(issue)}`);
           }
-          // Served by the REST API of LOT-011.
-          await createSpacesSource({
+          // Served by the REST API of LOT-011. Both sources tell what the annotations change once placed.
+          let onSpaces = () => {};
+          const spaces = await createSpacesSource({
+            onRefresh: () => onSpaces(),
             config: result.config,
             reader: urlReader,
             logger,
@@ -61,13 +63,15 @@ export const apigeeExplorerPlugin = createBackendPlugin({
           });
           // Claims are per organisation: without one there is nothing to read them for.
           if (result.config.organizations.length) {
-            await createCatalogAnnotationsSource({
+            const annotations = await createCatalogAnnotationsSource({
+              spaces: spaces.getSpaces,
               config: result.config,
               catalog,
               auth,
               logger,
               scheduler,
             });
+            onSpaces = annotations.reportPlacements;
           }
         }
 

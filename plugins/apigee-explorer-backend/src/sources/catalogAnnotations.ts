@@ -24,9 +24,14 @@ import {
   AnnotationSpaceClaim,
   APIGEE_ANNOTATIONS as A,
   ApigeeExplorerConfig,
+  checkAnnotationClaims,
+  LifecycleExceptionClaim,
   OrganizationConfig,
+  resolveSpaces,
+  SpacesDocument,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { raceAbort } from '../apigee/abort';
+import type { DocumentState } from './documentSource';
 
 export const ANNOTATIONS_TASK_ID = 'annotations-refresh';
 export const CATALOG_PAGE_SIZE = 500;
@@ -43,6 +48,7 @@ const OWN_LOCATION = 'apigee-explorer:';
 /** Until a first read succeeds: the catalog may still be starting. */
 const FIRST_READ_RETRIES_MS = [10_000, 30_000, 60_000, 120_000];
 const LOGGED_WARNINGS = 20;
+const NO_SPACES: SpacesDocument = { schemaVersion: '1.0', spaces: [] };
 
 export type AnnotationWarningCode =
   | 'invalid-space'
@@ -52,7 +58,7 @@ export type AnnotationWarningCode =
   | 'missing-organization'
   | 'unknown-organization'
   | 'invalid-lifecycle-exception'
-  | 'conflicting-lifecycle-exception';
+  | 'member-from-other-namespace';
 
 export interface AnnotationWarning {
   code: AnnotationWarningCode;
@@ -62,23 +68,18 @@ export interface AnnotationWarning {
   other?: string;
 }
 
-export interface LifecycleExceptionClaim {
-  proxy: string;
-  exception: string;
-  origin: string;
-}
-
 export interface OrganizationAnnotations {
   /** The `annotations` input of `resolveSpaces`. A System gives a claim even with no proxy of its own. */
   spaces: AnnotationSpaceClaim[];
-  lifecycleExceptions: LifecycleExceptionClaim[];
+  /** Claims only: `checkAnnotationClaims` says which count, once the proxies have their place. */
+  lifecycleExceptionClaims: LifecycleExceptionClaim[];
 }
 
 export interface CatalogAnnotations {
   /** One entry per configured organisation. */
   byOrganization: Map<string, OrganizationAnnotations>;
   warnings: AnnotationWarning[];
-  /** Warnings beyond the first {@link MAX_WARNINGS}. */
+  /** Warnings beyond {@link MAX_WARNINGS}; each kind keeps its share. */
   omittedWarnings: number;
 }
 
@@ -117,17 +118,25 @@ export function readAnnotations(
   organizations: readonly OrganizationConfig[],
 ): CatalogAnnotations {
   const byOrganization = new Map<string, OrganizationAnnotations>(
-    organizations.map(o => [o.name, { spaces: [], lifecycleExceptions: [] }]),
+    organizations.map(o => [
+      o.name,
+      { spaces: [], lifecycleExceptionClaims: [] },
+    ]),
   );
-  const warnings: AnnotationWarning[] = [];
-  let omittedWarnings = 0;
+  /** Per kind, so that a frequent one does not push the others out. */
+  const found = new Map<AnnotationWarningCode, AnnotationWarning[]>();
+  let total = 0;
   const warn = (
     code: AnnotationWarningCode,
     entity: string,
     other?: string,
   ) => {
-    if (warnings.length >= MAX_WARNINGS) omittedWarnings++;
-    else warnings.push({ code, entity, ...(other ? { other } : {}) });
+    total++;
+    const list = found.get(code) ?? [];
+    found.set(code, list);
+    if (list.length < MAX_WARNINGS) {
+      list.push({ code, entity, ...(other ? { other } : {}) });
+    }
   };
 
   const sorted = entities
@@ -151,12 +160,6 @@ export function readAnnotations(
     systems.set(ref, space);
   }
 
-  /** `null` once two entities disagree on the class of a proxy. */
-  const exceptions = new Map<
-    string,
-    Map<string, LifecycleExceptionClaim | null>
-  >(organizations.map(o => [o.name, new Map()]));
-
   for (const { entity, ref } of sorted) {
     const annotations = entity.metadata.annotations ?? {};
     const isSystem = entity.kind.toLowerCase() === 'system';
@@ -178,6 +181,16 @@ export function readAnnotations(
         warn('too-many-proxy-names', ref);
       }
       names.push(...valid.slice(0, MAX_NAMES_PER_ENTITY).sort(byCodeUnit));
+    }
+
+    if (
+      !isSystem &&
+      space !== undefined &&
+      names.length &&
+      (entity.metadata.namespace ?? 'default').toLowerCase() !==
+        parseEntityRef(systemRef!).namespace.toLowerCase()
+    ) {
+      warn('member-from-other-namespace', ref, systemRef);
     }
 
     let organization = annotations[A.organization];
@@ -218,26 +231,34 @@ export function readAnnotations(
       continue;
     }
     if (!organization) continue;
-    const known = exceptions.get(organization)!;
-    for (const proxy of names) {
-      const previous = known.get(proxy);
-      if (previous === undefined) {
-        known.set(proxy, { proxy, exception: exception.trim(), origin: ref });
-      } else if (previous && previous.exception !== exception.trim()) {
-        // An exception only makes a verdict less severe: in doubt, none.
-        warn('conflicting-lifecycle-exception', ref, previous.origin);
-        known.set(proxy, null);
+    byOrganization.get(organization)!.lifecycleExceptionClaims.push(
+      ...names.map(proxy => ({
+        proxy,
+        exception: exception.trim(),
+        origin: ref,
+        ...(space !== undefined ? { space } : {}),
+      })),
+    );
+  }
+
+  const byKind = [...found.entries()]
+    .sort(([a], [b]) => byCodeUnit(a, b))
+    .map(([, list]) => list);
+  const warnings: AnnotationWarning[] = [];
+  // One of each kind in turn: the first lines logged show every kind.
+  for (let i = 0; i < MAX_WARNINGS && warnings.length < MAX_WARNINGS; i++) {
+    for (const list of byKind) {
+      if (i < list.length && warnings.length < MAX_WARNINGS) {
+        warnings.push(list[i]);
       }
     }
   }
 
-  for (const [organization, known] of exceptions) {
-    byOrganization.get(organization)!.lifecycleExceptions = [...known.values()]
-      .filter((c): c is LifecycleExceptionClaim => c !== null)
-      .sort((a, b) => byCodeUnit(a.proxy, b.proxy));
-  }
-
-  return { byOrganization, warnings, omittedWarnings };
+  return {
+    byOrganization,
+    warnings,
+    omittedWarnings: total - warnings.length,
+  };
 }
 
 export interface CatalogAnnotationsState {
@@ -254,7 +275,7 @@ export interface CatalogAnnotationsState {
 
 const hasClaims = (annotations: CatalogAnnotations | undefined) =>
   [...(annotations?.byOrganization.values() ?? [])].some(
-    o => o.spaces.length || o.lifecycleExceptions.length,
+    o => o.spaces.length || o.lifecycleExceptionClaims.length,
   );
 
 export class TooManyEntitiesError extends Error {
@@ -404,6 +425,56 @@ function report(logger: LoggerService, state: CatalogAnnotationsState) {
 }
 
 /**
+ * What the claims change once each proxy they name is placed: `spaces.json` first, then the annotations. Lines name
+ * entities and Spaces, never a value of an annotation. The inventory is not needed: placing depends on the name only.
+ */
+export function placementFindings(
+  annotations: CatalogAnnotations,
+  spaces: SpacesDocument,
+): string[] {
+  const lines = new Set<string>();
+  for (const claims of annotations.byOrganization.values()) {
+    const names = [
+      ...claims.spaces.flatMap(c => c.proxies),
+      ...claims.lifecycleExceptionClaims.map(c => c.proxy),
+    ];
+    const resolution = resolveSpaces(spaces, names, claims.spaces);
+    const report = checkAnnotationClaims(
+      resolution,
+      claims.spaces,
+      claims.lifecycleExceptionClaims,
+    );
+    for (const conflict of resolution.conflicts) {
+      const entities = [
+        ...new Set(conflict.claims.flatMap(c => c.detail ?? [])),
+      ].sort(byCodeUnit);
+      lines.add(
+        `Spaces ${conflict.spaces
+          .map(id => `"${id}"`)
+          .join(' and ')} claim one proxy${
+          entities.length ? ` (${entities.join(', ')})` : ''
+        }: it is in neither, and its allowed environments are not checked`,
+      );
+    }
+    for (const ignored of report.ignoredExceptions) {
+      lines.add(
+        ignored.reason === 'conflicting'
+          ? `lifecycle exceptions of ${ignored.other} and ${ignored.entity} differ for one proxy: none applies`
+          : `lifecycle exception of ${ignored.entity} is ignored: it counts only for a proxy placed in the entity's own Space`,
+      );
+    }
+    for (const join of report.joined) {
+      lines.add(
+        `${join.entities.join(', ')} puts a proxy in Space "${
+          join.space
+        }", which spaces.json declares`,
+      );
+    }
+  }
+  return [...lines];
+}
+
+/**
  * Creates the source and schedules its refresh, at the period of the Spaces sources. The scope is `local`: the result
  * lives in memory, so every instance reads its own.
  */
@@ -413,7 +484,9 @@ export async function createCatalogAnnotationsSource(options: {
   auth: AuthService;
   logger: LoggerService;
   scheduler: SchedulerService;
-}): Promise<CatalogAnnotationsSource> {
+  /** The `spaces.json` source. */
+  spaces?: () => DocumentState<SpacesDocument>;
+}): Promise<CatalogAnnotationsSource & { reportPlacements(): void }> {
   const { config, catalog, auth, logger, scheduler } = options;
   const { frequencyMinutes, timeoutMinutes } = config.schedules.spaces;
   const source = new CatalogAnnotationsSource({
@@ -423,6 +496,30 @@ export async function createCatalogAnnotationsSource(options: {
     timeoutMs: timeoutMinutes * 60_000,
   });
   let retries = 0;
+  let logged = '';
+  // Called after each read of either source; says something only when the findings change.
+  const reportPlacements = () => {
+    const { annotations } = source.getState();
+    const file = options.spaces?.();
+    // Until the configured spaces.json is read, its placements are unknown: nothing is concluded.
+    if (
+      !annotations ||
+      (file && file.status !== 'not-configured' && !file.document)
+    )
+      return;
+    const lines = placementFindings(annotations, file?.document ?? NO_SPACES);
+    const all = lines.join('\n');
+    if (all === logged) return;
+    logged = all;
+    for (const line of lines.slice(0, LOGGED_WARNINGS)) {
+      logger.warn(`Annotation source: ${line}`);
+    }
+    if (lines.length > LOGGED_WARNINGS) {
+      logger.warn(
+        `Annotation source: ${lines.length - LOGGED_WARNINGS} more finding(s)`,
+      );
+    }
+  };
   await scheduler.scheduleTask({
     id: ANNOTATIONS_TASK_ID,
     scope: 'local',
@@ -431,6 +528,7 @@ export async function createCatalogAnnotationsSource(options: {
     fn: async signal => {
       const state = await source.refresh(signal);
       report(logger, state);
+      reportPlacements();
       if (!state.fetchedAt && retries < FIRST_READ_RETRIES_MS.length) {
         setTimeout(() => {
           // The task may be running or gone: the next period reads anyway.
@@ -439,5 +537,5 @@ export async function createCatalogAnnotationsSource(options: {
       }
     },
   });
-  return source;
+  return Object.assign(source, { reportPlacements });
 }

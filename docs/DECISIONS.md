@@ -41,3 +41,16 @@ answers that are not standing rules.
 | 2026-11-28 | `deploy.reference` | Reference deployment, documented and tested first (never hard-coded, per `repo.genericity`): Backstage runs on Google Cloud with Google / Workspace federated sign-in; the backend reaches Apigee with its runtime identity (ADC, no key); GitHub Actions reach Google Cloud through Workload Identity Federation (OIDC, no long-lived key), and call "refresh now" with a short-lived federated token, no static secret. Other setups stay possible through configuration. | Operator, chat 2026-11-28 | in force |
 | 2026-11-28 | `agents.privileges` | The orchestrator and the sub-agents it starts share the same privileges: each may push its own `<type>/<short-name>` lot branch and open a draft PR for it; protected branches, merges, releases and repository settings stay operator-confirmed. | Operator, chat 2026-11-28 | in force |
 | 2026-11-28 | `review.coderabbit` | Agents request a CodeRabbit review with a `@coderabbitai review` comment when it is relevant (a PR moved to Ready, or a new head after a review round), since CodeRabbit does not review this repository automatically; `.harness/config.json` › `coderabbit.agent_requests_review` is `true`. | Operator, chat 2026-11-28 | in force |
+
+## Proposed, awaiting the operator (not binding)
+
+Choices a lot had to make. None is a decision until the operator accepts it and it gets a row above.
+
+- `annotations.organization` (2026-12-25, #19, PR #147): with several organisations configured, the
+  `apigee.googleapis.com/organization` annotation is required on an entity that names proxies; a `System` with neither
+  still declares its Space.
+- `annotations.lifecycle-exception` (2026-12-25, #19, PR #147): an exception from an annotation counts only for a proxy
+  placed in the entity's own Space; two different classes there give none.
+- `annotations.refresh` (2026-12-25, #19, PR #147): the catalog is read at the period of `schedules.spaces`; no key of
+  its own.
+
