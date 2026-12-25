@@ -1,83 +1,58 @@
 # Changelog
 
-Changes an adopter has to know about. Nothing is released yet: entries are by pull request.
+For adopters. There is no release yet: you install a commit of `master` (README › Install), so changes are listed by
+the date they reached `master` (UTC). The plugin has not been tried against a real Apigee organization.
 
-## Unreleased
+Database migrations are additive and run when the backend starts. A version older than the database does not start:
+read [To go back](HOW_TO_INTEGRATE.md#to-go-back) before you return to an older commit.
 
-### The screens show the drift (#29)
+## 2026-12-25
 
+### Added
+
+- The screens: the page `/apigee-explorer` with its navigation entry, the Space tab on a `System` and a card on the
+  entities that name a proxy ([playbook](HOW_TO_INTEGRATE.md#the-screens)) (#152).
 - With a desired state configured, the Space page and tab open on the differences (deviations first), the matrix marks
-  each cell and row, and the card of a proxy says where it differs, with the link to the IaC source. Without one, one
-  line says how to set it up.
-- `/apigee-explorer` lists the differences that belong to no Space. The card says when it cannot tell that a proxy
-  matches, a declared proxy that Apigee does not hold included (`GET /v1/proxies/{name}` then answers without `proxy`).
-- `reasons` gets `collector-off`; `inventory-not-current` is now only for an old or failed inventory. A matrix cell
-  that is `unknown` carries its `reason`.
-- `GET /v1/proxies/{name}` gets a `drift` field. `ApigeeExplorerApi` of the frontend package has three new methods,
-  `getSpaceDrift`, `getUnplacedDrift` and `getProxy`.
+  each cell and row, the card says where a proxy differs or that it cannot tell, and `/apigee-explorer` lists the
+  differences that belong to no Space (#160).
+- A read API under `/api/apigee-explorer/v1` ([playbook](HOW_TO_INTEGRATE.md#the-read-api)): status, Spaces, the
+  matrix of a Space, a proxy, the inventory (#150); `GET /v1/spaces/{id}/drift`, `/v1/drift/summary`,
+  `/v1/drift/unplaced`, a `drift` field on the matrix and on a proxy (#157, #160). Read `allClear`, never an empty
+  list; `reasons` says why it is `false`.
+- The desired state is read from `apigeeExplorer.sources.desiredState`, or `organizations[].desiredState` with several
+  organisations (#155), and compared with the inventory by a task `drift` every minute (#157).
+- The inventory is collected on a schedule and stored (#145); Spaces come from `spaces.json` (#144) and from the
+  annotations of the software catalog (#147).
+- Allowed environments of a Space (#140), the service account of deployments (#141), and API products behind
+  `drift.compareApiProducts`, off by default (#142, #156).
+- Installation from GitHub, before npm (#136).
 
-### Drift in the read API (#28)
+### Changed
 
-- New routes `GET /v1/spaces/{id}/drift`, `GET /v1/drift/summary` and `GET /v1/drift/unplaced`; the matrix gets a `drift` field and each
-  organisation of `/v1/status` a `desiredState`. Read `allClear`, never an empty list ([playbook](HOW_TO_INTEGRATE.md#the-read-api)).
-- A new table, `apigee_drift_reports` (additive migration), and a task `drift` every minute. It keeps how many
-  environments the last good desired state listed, so that an empty export is still refused after a restart. To go
-  back to an earlier release, see the playbook ("To go back").
-- `allClear` is `false` with any source not read again, and `reasons` says why.
-- A declared API product reported `missing` carries a hint: it may only be invisible to the identity.
-- **`apigee-explorer.read` now also shows the declared and observed values of the items that differ.**
-
-### The API products are read when their comparison is on (#154)
-
-- With `apigeeExplorer.drift.compareApiProducts: true` the inventory collector also reads the API products: grant
-  `apigee.apiproducts.list` on the organisation. A refused or unreadable listing is said and does not fail the inventory. Nothing shows
-  the comparison yet.
-
-### The backend reads the desired state (#26)
-
-- With `apigeeExplorer.sources.desiredState` (or `organizations[].desiredState`, a new key, needed with several
-  organisations) set, the backend reads the document on `schedules.desiredState` and logs when it is stale, invalid or
-  unreadable. Nothing shows drift yet.
-- An export dated ahead, or one with no environment after one that had some, does not replace the good one.
-
-### The first screens (#22, #23)
-
-- The frontend plugin adds the page `/apigee-explorer` with a navigation entry, a tab on the `System` of a Space and a
-  card (names only) on entities that name a proxy ([playbook](HOW_TO_INTEGRATE.md#the-screens)).
-- The entry and the tab are visible to everybody; without `apigee-explorer.read` they say "no access".
-- New peer dependency of the frontend package: `@backstage/ui`; the application imports its style sheet.
-
-### The backend serves a read API (#20)
-
-- New routes under `/api/apigee-explorer/v1` ([playbook](HOW_TO_INTEGRATE.md#the-read-api)). **With Backstage
-  permissions enabled, allow `apigee-explorer.read`** to whoever may see the organisation's proxy inventory.
-- `GET /v1/health` is public (suite contract). `GET /health` stays, behind the default policy.
-- The database is now used whenever `organizations` is set, also in demo mode or with an invalid `apigee` section, so
-  that what is stored can be served.
-- With one organisation configured, a proxy name of `spaces.json` that Apigee does not list now makes the inventory
-  `partial`, and the empty cells `unknown`.
+- `GET /v1/health` is public (suite contract). `GET /health` stays, behind the default policy (#150).
 - No answer is `ok` while a Spaces source was not read
-  ([table](HOW_TO_INTEGRATE.md#sources-and-answers)).
+  ([table](HOW_TO_INTEGRATE.md#sources-and-answers)) (#150).
+- With one organisation configured, a proxy name of `spaces.json` that Apigee does not list makes the inventory
+  `partial`, and the empty cells `unknown` (#150).
+- A desired state dated ahead, or one with no environment after one that had some, does not replace the good one
+  (#155). A declared API product reported `missing` carries a hint: it may only be invisible to the identity (#157).
+- `GET /v1/proxies/{name}` answers without `proxy` for a declared proxy that Apigee does not hold, instead of `404`.
+  `ApigeeExplorerApi` of the frontend package has `getSpaceDrift`, `getUnplacedDrift` and `getProxy` (#160).
 
-### Read this before upgrading: the backend now calls Apigee and uses its database (#145)
+### To do when you upgrade
 
-Until now the backend plugin only checked its configuration. **With `apigeeExplorer.organizations` set, the upgrade
-makes it read those Apigee organisations on a schedule and store the result**, with no other switch. Before you
-upgrade ([playbook](HOW_TO_INTEGRATE.md#upgrading-to-the-inventory-collector)):
-
-- **Grant** the backend's identity the read permissions of
-  [phase 4](HOW_TO_INTEGRATE.md#phase-4-iam) on each organisation, and give it Application Default Credentials.
-- **Database:** `backend.database` must be PostgreSQL. The plugin creates three tables at start, so its database user
-  needs what Backstage needs for any plugin database. With SQLite (or another client) the backend starts, the plugin
-  logs why, and nothing is collected.
-- **To upgrade without collecting:** remove `apigeeExplorer.organizations`, or set `apigeeExplorer.demo: true`.
-- A database that cannot be reached or migrated does not stop Backstage: the plugin logs it and collects nothing until
-  the next restart.
-
-### The backend reads the software catalog (#19)
-
-With `apigeeExplorer.organizations` set, the upgrade makes it query,
-with its own service credentials and on `schedules.spaces`, the entities that carry an `apigee.googleapis.com/`
-annotation ([playbook](HOW_TO_INTEGRATE.md#spaces-from-catalog-annotations)). Read only; nothing to grant in Google
-Cloud. Lifecycle exceptions set by annotation are ignored unless `apigeeExplorer.annotations.lifecycleExceptions` is
-`true`.
+- **With `apigeeExplorer.organizations` set, the backend now calls Apigee and uses its database** (#145), with no
+  other switch ([playbook](HOW_TO_INTEGRATE.md#upgrading-to-the-inventory-collector)): grant the backend's identity
+  the read permissions of [phase 4](HOW_TO_INTEGRATE.md#phase-4-iam) on each organisation and give it Application
+  Default Credentials. To upgrade without collecting, remove `organizations`, or set `apigeeExplorer.demo: true`.
+- **Database:** `backend.database` must be PostgreSQL. The plugin creates its tables at start (the last one,
+  `apigee_drift_reports`, with the drift, #157), so its database user needs what Backstage needs for any plugin
+  database. With another client the backend starts, the plugin says why, and nothing is collected. A database that
+  cannot be reached or migrated does not stop Backstage.
+- With `organizations` set, the backend also queries the software catalog with its own service credentials, on
+  `schedules.spaces` (#147).
+- **With Backstage permissions enabled, allow `apigee-explorer.read`** to whoever may see the proxy inventory of the
+  organisation. It also shows the declared and observed values of the items that differ (#157). The navigation entry
+  and the tab are visible to everybody; without the permission they say "no access".
+- The frontend package has a peer dependency, `@backstage/ui`: the application imports its style sheet (#152).
+- With `compareApiProducts` on, grant `apigee.apiproducts.list` as well (#156).
