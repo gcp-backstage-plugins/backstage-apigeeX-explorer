@@ -151,7 +151,12 @@ catalog entity reference, `group:default/<team>`); `proxies[]` and `proxyPattern
 is matched against the whole proxy name, case-sensitive, and `*` is its only wildcard (`team-a-*`, `*-batch`); the
 schema refuses `?`, brackets, braces, `**`, a bare `*`, spaces, non-ASCII characters and the other special
 characters (`schemas/README.md` lists them), so your JSON Schema validator catches them. An explicit name beats a pattern. Write
-`"schemaVersion": "1.0"`. Validate the file before committing it, with any JSON Schema validator that supports draft
+`"schemaVersion": "1.1"`. If the platform team restricts where a Space deploys, list the environment names in its
+`allowedEnvironments` (leave it out for no restriction; never an empty list). The deployments outside the list will be
+reported once the plugin's API and matrix show them (planned, issues #20 and #23); the check itself exists
+(`checkAllowedEnvironments`). The plugin reads the configured environments only: the others that a deployment
+names are reported as "not checked", never as compliant, so configure every environment you want checked (or
+`environments: all`). Validate the file before committing it, with any JSON Schema validator that supports draft
 2020-12, against the schema file. Some rules cannot be expressed in JSON Schema and are checked by the plugin's reader
 when it reads the file: Space ids are unique (compared case-insensitively, `Orders` and `orders` collide); in
 `desired-state.json`, an environment is listed once, and within one environment each proxy, shared flow, target server

@@ -51,6 +51,11 @@ const expectedPath: Record<string, string> = {
   'spaces.missing-proxy-name.json': '/spaces/0/proxies/0/name',
   'spaces.unknown-property.json': '/spaces/0/titel',
   'spaces.wrong-type-proxies.json': '/spaces/0/proxies',
+  'spaces.empty-allowed-environments.json': '/spaces/0/allowedEnvironments',
+  'spaces.empty-allowed-environment-name.json':
+    '/spaces/0/allowedEnvironments/0',
+  'spaces.duplicate-allowed-environment.json':
+    '/spaces/0/allowedEnvironments/1',
   'spaces.bad-owner-ref.json': '/spaces/0/owner',
   'spaces.bad-space-id.json': '/spaces/0/id',
   'spaces.bad-pattern-question-mark.json': '/spaces/0/proxyPatterns/1',

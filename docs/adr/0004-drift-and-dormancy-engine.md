@@ -305,3 +305,36 @@ None changes the policy or the compared list; each is additive and can be revisi
   only in case or whitespace, and `reason` (the exclusion's, or the cause of an `unknown`). Report-level deviations count
   in the report's deviation total, not in the per-environment counts. Counts per Space are computed by LOT-019 from the
   findings (`countDriftFindings`) and the Spaces resolver (LOT-009), since the engine does not take the Spaces.
+
+## Amendment, issue #125 (2026-12-24): environments a Space may deploy in
+
+`spaces.json` 1.1 adds `spaces[].allowedEnvironments` (ADR 0002). `checkAllowedEnvironments(spaces, resolution,
+observed, { knownEnvironments })`, a pure function of `-common`, gives one finding per proxy and environment outside the
+list of the proxy's Space. It is an additional finding: `computeDrift`, its counts and the decision `drift.policy` are
+unchanged, and `drift.exclusions[]` does not apply to it.
+
+- A Space without the list has no restriction; neither has a Space known only from the catalog annotations.
+- A proxy in a conflict between Spaces, or unassigned, is not evaluated.
+- Shared flows are not in a Space and are not evaluated.
+- Environment names are compared exactly. A name of the list that is not in `knownEnvironments` (all the environments
+  of the organisation, not only the configured ones) is a warning with its JSON pointer.
+- The report lists in `notCheckedEnvironments` the environments that exist and that the snapshot did not read
+  (`knownEnvironments`, the snapshot's own list and those its deployments name): a deployment there gives no finding,
+  so they are "not checked". Its `coverage` is then `partial`, as with a partial snapshot: no finding does not mean no
+  deployment outside.
+
+The API and the matrix do not show it yet: issues #20 and #23.
+
+## Amendment, PR #140 (2026-12-24): environments that are not checked
+
+The plugin reads the configured environments only (ADR 0003). Nothing about the others is an all-clear:
+
+- The snapshot carries `notCheckedEnvironments` (absent when empty): the environments that a deployment listing names
+  and that the run did not read, and those that answered 404. It is part of the completeness of the snapshot and does
+  not change `coverage`, which says whether what was read is complete.
+- `computeDrift`, `buildMatrix` and `checkAllowedEnvironments` each give `notCheckedEnvironments`: the snapshot's
+  list, the environments of its deployments and those they are asked about (declared ones, columns, known ones) that
+  the snapshot did not read. `computeDrift` counts no deviation for one that is not declared.
+- Limit: the names come from the deployment listings, so an environment that holds no deployment (only target
+  servers, flow hooks or key value maps) is not listed unless it is named otherwise; with a truncated listing
+  (`coverage: partial`) a name may be missing too.

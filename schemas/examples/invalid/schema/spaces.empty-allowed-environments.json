@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "1.1",
+  "spaces": [
+    {
+      "id": "space-a",
+      "title": "Space A",
+      "owner": "group:default/team-a",
+      "allowedEnvironments": []
+    }
+  ]
+}

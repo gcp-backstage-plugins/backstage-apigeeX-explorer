@@ -12,7 +12,7 @@
     "schemaVersion": {
       "type": "string",
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
-      "description": "Version of this document format, \"<major>.<minor>\", starting at \"1.0\". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major 1."
+      "description": "Version of this document format, \"<major>.<minor>\", starting at \"1.0\"; this release writes \"1.1\". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major 1."
     },
     "generatedAt": {
       "type": "string",

@@ -151,6 +151,12 @@ export async function collectInventory(
     let deployedAnywhere: string[] = (
       proxyListing.response.deployments ?? []
     ).map(d => d.apiProxy as string);
+    // Likewise every environment a deployment names, configured or not: those the run does not read are said
+    // "not checked" in the snapshot.
+    const namedEnvironments = [
+      ...(proxyListing.response.deployments ?? []),
+      ...(flowListing.response.deployments ?? []),
+    ].map(d => d.environment as string);
     const configuredOnly = (list: Deployments) =>
       list.filter(d => configured.has(d.environment as string));
     // A listing without a token is complete: its rows are kept. Only a kind whose listing carries a token is read
@@ -421,8 +427,16 @@ export async function collectInventory(
       ...deployedAnywhere.filter(n => !listedSet.has(n)),
       ...(options.alsoNamedProxies ?? []).filter(n => !listedSet.has(n)),
     ]).sort();
+    const readEnvironments = new Set(
+      base.environments.map(e => e.environment),
+    );
+    const notChecked = unique([
+      ...(base.notCheckedEnvironments ?? []),
+      ...namedEnvironments.filter(n => n && !readEnvironments.has(n)),
+    ]).sort();
     const snapshot: ObservedSnapshot = {
       ...base,
+      ...(notChecked.length ? { notCheckedEnvironments: notChecked } : {}),
       unlisted,
       coverage: unlisted.length || listingTruncated ? 'partial' : 'complete',
     };

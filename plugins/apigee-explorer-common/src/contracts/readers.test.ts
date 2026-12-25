@@ -4,6 +4,7 @@ import {
   parseSpaces,
   SCHEMA_VERSION,
   SUPPORTED_SCHEMA_MAJOR,
+  SUPPORTED_SCHEMA_MINOR,
 } from './index';
 import { example, exampleText } from './testExamples';
 
@@ -25,8 +26,9 @@ const documents = [
 ] as const;
 
 describe('contract constants', () => {
-  it('start at schemaVersion 1.0, major 1, with a 10 MB bound', () => {
-    expect(SCHEMA_VERSION).toBe('1.0');
+  it('write schemaVersion 1.1, major 1, with a 10 MB bound', () => {
+    expect(SCHEMA_VERSION).toBe('1.1');
+    expect(SUPPORTED_SCHEMA_MINOR).toBe(1);
     expect(SUPPORTED_SCHEMA_MAJOR).toBe(1);
     expect(MAX_DOCUMENT_BYTES).toBe(10 * 1024 * 1024);
   });
@@ -679,7 +681,7 @@ describe('sourceUrl and the envelope, round 2', () => {
 
   it('sets aside many unknown values of one array in order, keeping the rest', () => {
     const doc = example('valid', 'desired-state.full.json');
-    doc.schemaVersion = '1.1';
+    doc.schemaVersion = '1.2';
     const n = 20000;
     doc.coverage.resourceTypes = [
       ...Array(n).fill('x'),
@@ -698,7 +700,7 @@ describe('sourceUrl and the envelope, round 2', () => {
 
   it('reports a second-pass error at the index of the submitted document', () => {
     const doc = example('valid', 'desired-state.full.json');
-    doc.schemaVersion = '1.1';
+    doc.schemaVersion = '1.2';
     doc.environments[0].flowHooks = [
       { point: 'FutureHook', sharedFlow: 'flow-a' },
       { point: 'PreProxyFlowHook', sharedFlow: 42 },
@@ -713,7 +715,7 @@ describe('sourceUrl and the envelope, round 2', () => {
 
   it('maps the related path of a duplicate found after cleanup to the submitted document', () => {
     const doc = example('valid', 'desired-state.minimal.json');
-    doc.schemaVersion = '1.1';
+    doc.schemaVersion = '1.2';
     doc.coverage = { resourceTypes: ['futureKind', 'proxy', 'x', 'proxy'] };
     doc.environments[0].flowHooks = [
       { point: 'FutureHook' },
@@ -730,5 +732,44 @@ describe('sourceUrl and the envelope, round 2', () => {
     expect(result.errors[0].message).toContain(
       '/environments/0/flowHooks/1/point',
     );
+  });
+});
+
+describe('parseSpaces: allowedEnvironments (schema 1.1)', () => {
+  const withList = (list: unknown, schemaVersion = '1.1') => {
+    const doc = example('valid', 'spaces.minimal.json');
+    doc.schemaVersion = schemaVersion;
+    doc.spaces[0].allowedEnvironments = list;
+    return doc;
+  };
+
+  it('keeps the list, and leaves a 1.0 document without one as it was', () => {
+    const result = parseSpaces(withList(['env-a', 'env-b']));
+    expect(result.ok && result.data.spaces[0].allowedEnvironments).toEqual([
+      'env-a',
+      'env-b',
+    ]);
+    const old = example('valid', 'spaces.minimal.json');
+    expect(old.schemaVersion).toBe('1.0');
+    expect(parseSpaces(old)).toEqual({ ok: true, data: old, warnings: [] });
+  });
+
+  it.each([
+    ['an empty list', [], '/spaces/0/allowedEnvironments'],
+    ['an empty name', [''], '/spaces/0/allowedEnvironments/0'],
+    [
+      'a name listed twice',
+      ['env-a', 'env-a'],
+      '/spaces/0/allowedEnvironments/1',
+    ],
+  ])('refuses %s', (_label, list, pointer) => {
+    const result = parseSpaces(withList(list));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.map(e => e.path)).toEqual([pointer]);
+  });
+
+  it('keeps two names that differ only in case: Apigee names are case-sensitive', () => {
+    expect(parseSpaces(withList(['env-a', 'ENV-A'])).ok).toBe(true);
   });
 });
