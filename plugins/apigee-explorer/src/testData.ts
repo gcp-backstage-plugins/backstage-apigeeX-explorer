@@ -8,6 +8,7 @@ import {
   computeDrift,
   countDriftFindings,
   DriftFinding,
+  DriftUnplacedResponse,
   parseDesiredState,
   SpaceDriftResponse,
   ObservedSnapshot,
@@ -300,6 +301,21 @@ export function driftAnswer(
   };
 }
 
+export function unplacedAnswer(
+  overrides: Partial<DriftUnplacedResponse> = {},
+  findings: DriftFinding[] = [],
+): DriftUnplacedResponse {
+  const { space, sharedCounts, ...answer } = driftAnswer({}, findings);
+  return {
+    ...answer,
+    counts: countDriftFindings(findings),
+    reasons: findings.some(f => ['changed', 'missing'].includes(f.kind))
+      ? ['deviations']
+      : [],
+    ...overrides,
+  };
+}
+
 /** The `drift` field of the matrix that goes with these findings. */
 export function matrixDrift(
   findings: DriftFinding[] = driftFindings(),
@@ -353,6 +369,15 @@ export function fakeApi(
     ),
     getSpaceDrift: jest.fn(
       overrides.getSpaceDrift ?? (async () => driftAnswer()),
+    ),
+    getUnplacedDrift: jest.fn(
+      overrides.getUnplacedDrift ??
+        (async () =>
+          unplacedAnswer({
+            status: 'not-configured',
+            counts: undefined,
+            reasons: ['not-configured'],
+          })),
     ),
     getProxy: jest.fn(
       overrides.getProxy ??

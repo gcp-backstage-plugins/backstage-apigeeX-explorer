@@ -17,6 +17,11 @@ import { CardDrift } from './Drift/CardDrift';
 import { LoadError } from './LoadError';
 import { useLoad } from './useLoad';
 
+const noDrift = (status: string) =>
+  status === 'ok'
+    ? 'No desired state is configured: not checked.'
+    : 'Not checked: the inventory is not available.';
+
 export function ProxyCard(props: {
   proxyNames: string[];
   organization?: string;
@@ -29,12 +34,19 @@ export function ProxyCard(props: {
     return Promise.all(
       names.split('\n').map(name =>
         api.getProxy(name, { organization }).then(
-          answer => ({ name, drift: answer.drift, unread: false }),
-          // A proxy the inventory does not hold has nothing to compare; any other failure is said.
+          answer => ({
+            name,
+            drift: answer.drift,
+            // Why there is no comparison to show: never silent, which would read as "matches".
+            why: answer.drift ? undefined : noDrift(answer.status),
+          }),
           error => ({
             name,
             drift: undefined,
-            unread: !(error instanceof ApigeeApiError && error.status === 404),
+            why:
+              error instanceof ApigeeApiError && error.status === 404
+                ? 'Not in the inventory of Apigee: not checked against the desired state.'
+                : 'Whether it differs from the desired state could not be read.',
           }),
         ),
       ),
@@ -59,12 +71,9 @@ export function ProxyCard(props: {
                 <li key={name} style={{ overflowWrap: 'anywhere' }}>
                   <Text>{name}</Text>
                   {proxy?.drift ? <CardDrift drift={proxy.drift} /> : null}
-                  {proxy?.unread ? (
+                  {proxy?.why ? (
                     <div>
-                      <Text>
-                        Whether it differs from the desired state could not be
-                        read.
-                      </Text>
+                      <Text>{proxy.why}</Text>
                     </div>
                   ) : null}
                 </li>

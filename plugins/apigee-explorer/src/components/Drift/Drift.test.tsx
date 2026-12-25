@@ -7,15 +7,22 @@ import {
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { fireEvent, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { apigeeExplorerApiRef, ApigeeExplorerApi } from '../../api';
+import {
+  ApigeeApiError,
+  apigeeExplorerApiRef,
+  ApigeeExplorerApi,
+} from '../../api';
 import {
   driftAnswer,
   driftFindings,
   fakeApi,
   matrixAnswer,
   matrixDrift,
+  spacesAnswer,
+  unplacedAnswer,
 } from '../../testData';
 import { ProxyCard } from '../ProxyCard';
+import { ExplorerPage } from '../ExplorerPage';
 import { SpaceView } from '../SpaceView';
 import { REASON_TEXT } from './labels';
 
@@ -62,6 +69,15 @@ const stale = (): Partial<ApigeeExplorerApi> => {
 };
 
 const section = () => screen.findByRole('region', { name: 'Drift' });
+const base = () => driftFindings();
+const one = (kind: string) => base().find(f => f.kind === kind)!;
+const none = () => base().filter(f => f.kind === 'in-sync');
+const spaceWith = (
+  overrides: Parameters<typeof driftAnswer>[0],
+  findings = base(),
+): Partial<ApigeeExplorerApi> => ({
+  getSpaceDrift: async () => driftAnswer(overrides, findings),
+});
 const findingsIn = (drift: HTMLElement) =>
   within(drift)
     .getAllByRole('listitem')
@@ -161,7 +177,7 @@ describe('the drift of a Space', () => {
       'The desired state is too old',
     );
     expect(document.body.textContent).not.toContain('In sync');
-    expect(document.body.textContent).toContain('Unknown');
+    expect(document.body.textContent).toContain('Not checked');
     expect(document.body.textContent).not.toContain('matches what is declared');
     // Nothing compared is not "0 deviations".
     expect(drift.textContent).toContain('no deviation can be counted');
@@ -247,7 +263,7 @@ describe('the drift of a Space', () => {
     expect(text).toContain('spaces.json could not be read again');
     expect(text).toContain('The catalog annotations could not be read again');
     expect(text).toContain('Something this Space shares deviates');
-    expect(text).toContain('API products are declared and not compared');
+    expect(text).toContain('API products are declared and not checked');
     expect(text).toContain('operation groups are not compared');
     expect(text).not.toContain('spaces-not-current');
     expect(text).not.toContain('matches what is declared');
@@ -344,5 +360,493 @@ describe('the drift on the card of a proxy', () => {
     await screen.findByText('billing-api');
     expect(screen.queryByRole('link', { name: /IaC source/ })).toBeNull();
     expect(document.body.textContent).not.toMatch(/Changed|In sync|Drift/);
+  });
+});
+
+describe('what each difference says', () => {
+  const only = (changes: object, kind = 'changed') => [
+    { ...one(kind), name: 'x-api', environment: 'dev', ...changes },
+  ];
+  const text = async (changes: object, kind?: string) => {
+    await render(spaceWith({}, only(changes, kind)));
+    return within(await section()).getByRole('listitem', { name: /x-api/ })
+      .textContent!;
+  };
+
+  it('its reason, in words', async () => {
+    expect(
+      await text({ kind: 'unknown', reason: 'inventory-incomplete' }),
+    ).toContain('The inventory is incomplete');
+  });
+
+  it('why it is excluded', async () => {
+    expect(await text({ reason: 'by hand' }, 'excluded')).toContain(
+      'Excluded: by hand',
+    );
+  });
+
+  it('what is declared and not reported', async () => {
+    expect(await text({ unobserved: ['serviceAccount'] })).toContain(
+      'Declared, not reported: serviceAccount',
+    );
+  });
+
+  it('its hint, the hint of an attribute, and what is not compared', async () => {
+    const all = await text({
+      hint: 'differs only in case',
+      attributes: [
+        { attribute: 'host', expected: 'a', hint: 'only in whitespace' },
+      ],
+      notCompared: ['operationGroups'],
+    });
+    expect(all).toContain('differs only in case');
+    expect(all).toContain('observed nothing (only in whitespace)');
+    expect(all).toContain('Operation groups are not compared.');
+  });
+
+  it('what is not declared, for a deviation only', async () => {
+    expect(
+      await text({ kind: 'unknown', notDeclared: ['serviceAccount'] }),
+    ).not.toContain('so not compared');
+  });
+
+  it('a link to the IaC source only when it is a web address', async () => {
+    await render(spaceWith({}, only({ sourceUrl: 'javascript:alert(1)' })));
+    await section();
+    expect(screen.queryByRole('link', { name: /IaC source/ })).toBeNull();
+  });
+});
+
+describe('the comparison as a whole', () => {
+  const said = async (overrides: Parameters<typeof driftAnswer>[0]) => {
+    await render(spaceWith(overrides, none()));
+    return (await section()).textContent!;
+  };
+
+  it('says an evaluation failed', async () => {
+    expect(
+      await said({
+        evaluation: { outdated: true, failedAt: '2026-01-15T10:00:00.000Z' },
+      }),
+    ).toContain('The last evaluation failed (2026-01-15 10:00 UTC)');
+  });
+
+  it('says the desired state could not be read again', async () => {
+    expect(
+      await said({
+        desired: { status: 'loaded', lastRead: 'stale', errorCount: 0 },
+      }),
+    ).toContain('an earlier one is compared');
+  });
+
+  it('never gives a count of 0 for an environment that was not checked', async () => {
+    const findings = [
+      { ...one('in-sync'), environment: 'dev' },
+      { ...one('changed'), name: 'u', environment: 'test' },
+      {
+        ...one('in-sync'),
+        kind: 'unknown' as const,
+        name: 'v',
+        environment: 'test',
+      },
+      {
+        ...one('in-sync'),
+        kind: 'unknown' as const,
+        name: 'w',
+        environment: 'qa',
+      },
+    ];
+    await render(
+      spaceWith(
+        {
+          notCheckedEnvironments: ['prod'],
+          freshness: {
+            ...matrixAnswer().freshness!,
+            staleEnvironments: [
+              { environment: 'old', collectedAt: '2026-01-01T00:00:00.000Z' },
+            ],
+          },
+        },
+        findings,
+      ),
+    );
+    const text = (await section()).textContent!;
+    expect(text).toContain('dev: 0');
+    expect(text).toContain('test: 1, others not checked');
+    expect(text).toContain('qa: not checked');
+    expect(text).toContain('prod: not checked');
+    expect(text).toContain('old: not checked');
+    expect(text).toContain('Not checked: prod.');
+    expect(text).not.toMatch(/(prod|qa|old): 0/);
+  });
+
+  it('never gives 0 while the inventory is incomplete', async () => {
+    await render(spaceWith({ deviations: ['inventory-incomplete'] }, none()));
+    const text = (await section()).textContent!;
+    expect(text).toContain('dev: not all checked');
+    expect(text).not.toContain('dev: 0');
+  });
+});
+
+describe('what the Space shares', () => {
+  it('comes after what is its own, one line per resource with its environments', async () => {
+    await render();
+    const drift = await section();
+    const listed = findingsIn(drift);
+    const firstShared = listed.findIndex(n => !n.includes('API proxy'));
+    expect(listed.slice(firstShared).some(n => n.includes('API proxy'))).toBe(
+      false,
+    );
+    expect(listed).toContain(
+      'Not declared: target server backend in dev, test, prod',
+    );
+    expect(listed).toContain(
+      'Excluded: shared flow common-security in dev, test, prod',
+    );
+    expect(drift.textContent).toContain('Shared with other Spaces');
+  });
+
+  it('keeps two lines for a resource that differs differently', async () => {
+    const changed = (environment: string, observed: string) => ({
+      ...one('changed'),
+      resourceType: 'targetServer' as const,
+      name: 't',
+      environment,
+      attributes: [{ attribute: 'host', expected: 'a', actual: observed }],
+    });
+    await render(spaceWith({}, [changed('dev', 'b'), changed('test', 'c')]));
+    expect(findingsIn(await section())).toEqual([
+      'Changed: target server t in dev',
+      'Changed: target server t in test',
+    ]);
+  });
+});
+
+describe('the pages of the differences', () => {
+  it('go forward and back, and start again with the filter', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({
+      ...one('changed'),
+      name: `c-${i}`,
+    }));
+    await render(spaceWith({}, many));
+    const drift = await section();
+    const press = (name: string) =>
+      fireEvent.click(within(drift).getByRole('button', { name }));
+    press('Next differences');
+    expect(drift.textContent).toContain('51–60 of 60');
+    press('Previous differences');
+    expect(drift.textContent).toContain('1–50 of 60');
+    press('Next differences');
+    fireEvent.click(
+      within(drift).getByRole('checkbox', { name: 'Only deviations' }),
+    );
+    expect(drift.textContent).toContain('1–50 of 60');
+  });
+
+  it('are all read, and of one evaluation', async () => {
+    const all = base();
+    const pages = jest.fn(async (_id: string, q: { offset?: number }) =>
+      driftAnswer(
+        {
+          findings: all.slice(q.offset ?? 0, (q.offset ?? 0) + 10),
+          page: { limit: 10, offset: q.offset ?? 0, total: all.length },
+        },
+        all,
+      ),
+    );
+    await render({ getSpaceDrift: pages });
+    expect(findingsIn(await section())).toContain(
+      'Excluded: shared flow common-security in dev, test, prod',
+    );
+    expect(pages.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('are given up when the data keeps changing', async () => {
+    let n = 0;
+    await render({
+      getSpaceDrift: async (_id, q) =>
+        driftAnswer({
+          evaluation: { outdated: false, evaluatedAt: String(n++) },
+          page: { limit: 1, offset: q.offset ?? 0, total: 99 },
+        }),
+    });
+    expect((await section()).textContent).toContain(
+      'The differences could not be read',
+    );
+  });
+});
+
+describe('the matrix beside a slow drift', () => {
+  it('is shown without waiting for the differences', async () => {
+    await render({ getSpaceDrift: () => new Promise(() => {}) });
+    expect(
+      await screen.findByRole('grid', { name: /Payments/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Reading the differences')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Go to the matrix' }),
+    ).toHaveAttribute('href', '#apigee-matrix');
+    expect(document.getElementById('apigee-matrix')).toContainElement(
+      screen.getByRole('grid', { name: /Payments/ }),
+    );
+  });
+
+  it('says in a badge why a cell was not checked', async () => {
+    await render({
+      getSpaceMatrix: async () => {
+        const drift = matrixDrift();
+        drift.cells = drift.cells.map(c => ({
+          ...c,
+          finding: 'unknown' as const,
+          reason: 'desired-state-stale',
+        }));
+        return matrixAnswer({}, { drift });
+      },
+    });
+    await section();
+    expect(screen.getByRole('grid').textContent).toContain(
+      'Not checked: desired state too old',
+    );
+    expect(screen.getByRole('grid').textContent).not.toContain('Unknown');
+  });
+
+  it('marks the row of a proxy whose key value map differs, not of an excluded one', async () => {
+    const map = (kind: 'changed' | 'excluded', proxy: string) => ({
+      ...one(kind),
+      resourceType: 'keyValueMap' as const,
+      scope: 'proxy' as const,
+      environment: null,
+      name: `${proxy}/m`,
+    });
+    await render({
+      getSpaceMatrix: async () => configured({ cells: [] }),
+      ...spaceWith({}, [
+        map('changed', 'invoices-api'),
+        map('excluded', 'refunds-api'),
+      ]),
+    });
+    await section();
+    expect(rowNames()[0]).toContain('invoices-api');
+    expect(rowNames().find(n => n.includes('refunds-api'))).not.toContain(
+      'Deviation',
+    );
+  });
+});
+
+describe('the differences that belong to no Space', () => {
+  const findings = () => [
+    { ...one('missing'), name: 'ghost-api' },
+    {
+      ...one('missing'),
+      resourceType: 'apiProduct' as const,
+      name: 'shop',
+      environment: null,
+    },
+    {
+      ...one('unmanaged'),
+      resourceType: 'sharedFlow' as const,
+      name: 'unused-flow',
+    },
+    { ...one('in-sync'), name: 'matching' },
+  ];
+  const page = (api: Partial<ApigeeExplorerApi>, url = '/') =>
+    renderInTestApp(
+      <TestApiProvider apis={[[apigeeExplorerApiRef, fakeApi(api)]]}>
+        <ExplorerPage />
+      </TestApiProvider>,
+      { routeEntries: [url] },
+    );
+  const region = () =>
+    screen.findByRole('region', { name: 'Differences in no Space' });
+
+  it('are counted and listed on the page, products and unused shared flows too', async () => {
+    await page({
+      getUnplacedDrift: async () => unplacedAnswer({}, findings()),
+    });
+    const section_ = await region();
+    expect(section_.textContent).toContain('3 deviations belong to no Space');
+    expect(findingsIn(section_)).toEqual([
+      'Missing: API proxy ghost-api in dev',
+      'Missing: API product shop in the organisation',
+      'Not declared: shared flow unused-flow in dev',
+    ]);
+  });
+
+  it('are listed when no Space is declared', async () => {
+    await page({
+      listSpaces: async () => ({
+        ...spacesAnswer({ status: 'no-spaces', spaces: [] }),
+      }),
+      getUnplacedDrift: async () => unplacedAnswer({}, findings()),
+    });
+    expect((await region()).textContent).toContain('3 deviations');
+  });
+
+  it('are read page by page', async () => {
+    const many = Array.from({ length: 70 }, (_, i) => ({
+      ...one('missing'),
+      name: `g-${i}`,
+    }));
+    const read = jest.fn(async (q: { offset?: number }) =>
+      unplacedAnswer(
+        { page: { limit: 50, offset: q.offset ?? 0, total: 70 } },
+        many,
+      ),
+    );
+    await page({ getUnplacedDrift: read });
+    const section_ = await region();
+    expect(section_.textContent).toContain('1–50 of 70');
+    fireEvent.click(
+      within(section_).getByRole('button', { name: 'Next differences' }),
+    );
+    expect(await screen.findByText('51–70 of 70')).toBeInTheDocument();
+    expect(read).toHaveBeenLastCalledWith(
+      expect.objectContaining({ offset: 50, limit: 50 }),
+    );
+  });
+
+  it.each([
+    [
+      'nothing was compared',
+      { counts: undefined, reasons: ['nothing-compared' as const] },
+      'Not checked',
+    ],
+    [
+      'the desired state is stale',
+      { deviations: ['desired-state-stale' as const] },
+      'Not checked',
+    ],
+    [
+      'something was not checked',
+      { reasons: ['unknown-items' as const] },
+      'not everything was checked',
+    ],
+    [
+      'all is clear',
+      { allClear: true, reasons: [] },
+      'matches what is declared',
+    ],
+  ])('say so when %s', async (_case, overrides, words) => {
+    await page({
+      getUnplacedDrift: async () => unplacedAnswer(overrides, []),
+    });
+    const text = (await region()).textContent!;
+    expect(text).toContain(words);
+    if (words !== 'matches what is declared') {
+      expect(text).not.toContain('matches what is declared');
+    }
+  });
+
+  it('say when they cannot be read', async () => {
+    await page({
+      getUnplacedDrift: async () => {
+        throw new Error('boom');
+      },
+    });
+    expect((await region()).textContent).toContain('could not be read');
+  });
+
+  it('are not mentioned without a desired state', async () => {
+    await page({});
+    await screen.findByRole('button', { name: /Payments/ });
+    expect(
+      screen.queryByRole('region', { name: 'Differences in no Space' }),
+    ).toBeNull();
+  });
+
+  it('are counted on the page of a Space, with a link to them', async () => {
+    await render({
+      getUnplacedDrift: async () => unplacedAnswer({}, findings()),
+    });
+    expect(
+      await screen.findByText(/3 deviations belong to no Space/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See them' })).toHaveAttribute(
+      'href',
+      '/apigee-explorer?organization=example-org',
+    );
+  });
+
+  it('are not said to be none when they were not checked', async () => {
+    await render({
+      getUnplacedDrift: async () =>
+        unplacedAnswer({ reasons: ['nothing-compared'] }, []),
+    });
+    expect(
+      await screen.findByText(/Differences of no Space: not all checked/),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('the card when it cannot say "matches"', () => {
+  const answer = (drift?: object, status = 'ok') =>
+    ({
+      status,
+      sources: { spaces: { status: 'ok' }, annotations: { status: 'ok' } },
+      ...(drift
+        ? {
+            drift: {
+              status: 'ok',
+              deviations: [],
+              allClear: false,
+              reasons: [],
+              warnings: [],
+              findings: [],
+              ...drift,
+            },
+          }
+        : {}),
+    } as any);
+  const card = async (getProxy: ApigeeExplorerApi['getProxy']) => {
+    await render({ getProxy }, <ProxyCard proxyNames={['a-api']} />);
+    await screen.findByText(
+      /desired state|Not checked|checked against|not available/i,
+    );
+    return document.body.textContent!;
+  };
+
+  it.each([
+    [
+      'it matches',
+      async () => answer({ allClear: true }),
+      'Matches the desired state.',
+    ],
+    [
+      'the proxy is not in the inventory',
+      async () => {
+        throw new ApigeeApiError('NotFoundError', 'no', 404);
+      },
+      'Not in the inventory of Apigee: not checked against the desired state.',
+    ],
+    [
+      'the read fails',
+      async () => {
+        throw new ApigeeApiError('Error', 'no', 500);
+      },
+      'Whether it differs from the desired state could not be read.',
+    ],
+    [
+      'the drift is unavailable',
+      async () =>
+        answer({ status: 'unavailable', reasons: ['drift-unavailable'] }),
+      'The differences are not available.',
+    ],
+    [
+      'no desired state is configured',
+      async () => answer(),
+      'No desired state is configured: not checked.',
+    ],
+    [
+      'the inventory is not available',
+      async () => answer(undefined, 'collecting'),
+      'Not checked: the inventory is not available.',
+    ],
+    ['nothing says why', async () => answer({}), 'Not checked.'],
+  ])('when %s', async (_case, getProxy, words) => {
+    const text = await card(getProxy as any);
+    expect(text).toContain(words);
+    if (words !== 'Matches the desired state.') {
+      expect(text).not.toContain('Matches the desired state');
+    }
   });
 });

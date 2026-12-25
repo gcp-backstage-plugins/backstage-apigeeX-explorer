@@ -24,6 +24,10 @@ export function CardDrift(props: {
         .filter(url => /^https?:\/\//i.test(url)),
     ),
   ];
+  // What the lines above say already is not said twice.
+  const explained = drift.reasons.filter(
+    r => r !== 'deviations' && r !== 'unknown-items',
+  );
   return (
     <Flex direction="column" gap="1">
       <DriftBanner deviations={drift.deviations} />
@@ -34,12 +38,13 @@ export function CardDrift(props: {
           text={`${f.environment ?? 'organisation'}: ${KIND_LABEL[f.kind]}`}
         />
       ))}
-      {drift.reasons
-        // What the lines above say already is not said twice.
-        .filter(r => r !== 'deviations' && r !== 'unknown-items')
-        .map(reason => (
-          <Text key={reason}>{REASON_TEXT[reason]}</Text>
-        ))}
+      {drift.allClear ? <Text>Matches the desired state.</Text> : null}
+      {!drift.allClear && !lines.length && !explained.length ? (
+        <Text>Not checked.</Text>
+      ) : null}
+      {explained.map(reason => (
+        <Text key={reason}>{REASON_TEXT[reason]}</Text>
+      ))}
       {sources.map(url => (
         <Link key={url} href={url} target="_blank" rel="noreferrer">
           IaC source

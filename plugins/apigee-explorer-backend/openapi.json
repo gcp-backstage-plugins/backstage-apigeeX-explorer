@@ -1937,6 +1937,7 @@
                               "no-freshness",
                               "inventory-partial",
                               "inventory-not-current",
+                              "collector-off",
                               "products-partial",
                               "products-not-compared",
                               "deviations",
@@ -1974,6 +1975,9 @@
                                   "excluded",
                                   "unknown"
                                 ]
+                              },
+                              "reason": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -2436,6 +2440,7 @@
                           "no-freshness",
                           "inventory-partial",
                           "inventory-not-current",
+                          "collector-off",
                           "products-partial",
                           "products-not-compared",
                           "deviations",
@@ -3127,6 +3132,7 @@
                           "no-freshness",
                           "inventory-partial",
                           "inventory-not-current",
+                          "collector-off",
                           "products-partial",
                           "products-not-compared",
                           "deviations",
@@ -3732,6 +3738,7 @@
                           "no-freshness",
                           "inventory-partial",
                           "inventory-not-current",
+                          "collector-off",
                           "products-partial",
                           "products-not-compared",
                           "deviations",
@@ -4854,6 +4861,7 @@
                               "no-freshness",
                               "inventory-partial",
                               "inventory-not-current",
+                              "collector-off",
                               "products-partial",
                               "products-not-compared",
                               "deviations",

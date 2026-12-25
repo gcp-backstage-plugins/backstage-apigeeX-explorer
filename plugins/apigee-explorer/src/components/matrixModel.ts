@@ -98,5 +98,12 @@ export function driftMarks(
       mark(`proxy/${f.name.slice(0, f.name.indexOf('/'))}`, f.kind);
     }
   }
-  return { cells, deviating, unknown };
+  const reasons = new Map<string, string>(
+    (drift?.cells ?? []).flatMap(c =>
+      c.reason
+        ? [[`${c.kind}/${c.name}\n${c.environment}`, c.reason] as const]
+        : [],
+    ),
+  );
+  return { cells, reasons, deviating, unknown };
 }

@@ -15,8 +15,6 @@ const ATTEMPTS = 3;
 
 export interface LoadedSpace {
   answer: SpaceMatrixResponse;
-  /** Only when a desired state is configured; `unreadable`: the differences could not be read. */
-  drift?: SpaceDriftResponse | 'unreadable';
   /** Absent: not known. */
   unassigned?: { names: string[]; count: number };
   /** Ignored lifecycle exceptions of the proxies in no Space or in a conflict. */
@@ -68,7 +66,7 @@ async function allRows(
 }
 
 /** Every finding of the Space, all pages of one evaluation. */
-async function allFindings(
+export async function allFindings(
   api: ApigeeExplorerApi,
   spaceId: string,
   organization: string | undefined,
@@ -111,14 +109,8 @@ export async function loadSpace(
   const spaces = await api
     .listSpaces({ organization: answer.organization, limit: 1 })
     .catch(() => undefined);
-  const drift = answer.drift
-    ? await allFindings(api, spaceId, answer.organization).catch(
-        () => 'unreadable' as const,
-      )
-    : undefined;
   return {
     answer,
-    drift,
     ignored: spaces?.ignoredExceptions ?? [],
     unassigned:
       spaces?.unassigned && spaces.unassignedCount !== undefined

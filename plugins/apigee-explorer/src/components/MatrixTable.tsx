@@ -10,7 +10,7 @@ import {
   Text,
 } from '@backstage/ui';
 import type { CSSProperties } from 'react';
-import { DriftBadge, Kind } from './Drift/labels';
+import { DriftBadge, Kind, notCheckedText } from './Drift/labels';
 import { day } from './format';
 import {
   Cell,
@@ -81,14 +81,20 @@ function CellText(props: {
   outside: boolean;
   old?: Old;
   drift?: Kind;
+  reason?: string;
 }) {
-  const { cell, outside, old, drift } = props;
+  const { cell, outside, old, drift, reason } = props;
   if (cell.status === 'absent' && !drift) {
     return <Text color="secondary">Absent</Text>;
   }
   return (
     <Flex direction="column" gap="1">
-      {drift ? <DriftBadge kind={drift} /> : null}
+      {drift ? (
+        <DriftBadge
+          kind={drift}
+          text={drift === 'unknown' ? notCheckedText(reason) : undefined}
+        />
+      ) : null}
       <Deployed cell={cell} />
       {old ? (
         <Text color="secondary">
@@ -131,7 +137,7 @@ function RowDrift(props: {
     return <DriftBadge kind="changed" text="Deviation" />;
   }
   if (props.drift?.unknown.has(props.row)) {
-    return <DriftBadge kind="unknown" text="Drift unknown" />;
+    return <DriftBadge kind="unknown" text="Not checked" />;
   }
   return null;
 }
@@ -204,6 +210,9 @@ export function MatrixTable(props: {
                       cell={cell}
                       outside={isOutside(allowed, row, cell)}
                       drift={drift?.cells.get(
+                        `${rowKey(row)}\n${cell.environment}`,
+                      )}
+                      reason={drift?.reasons.get(
                         `${rowKey(row)}\n${cell.environment}`,
                       )}
                       old={old.get(`${rowKey(row)}\n${cell.environment}`)}

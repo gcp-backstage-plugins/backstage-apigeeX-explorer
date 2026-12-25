@@ -1,98 +1,17 @@
 /** The differences of a Space, deviations first and open: nothing of them is behind an action. */
-import { Button, Checkbox, Flex, Link, Text } from '@backstage/ui';
+import { Checkbox, Flex, Text } from '@backstage/ui';
 import type { SpaceDriftResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { useState } from 'react';
 import { minute } from '../format';
+import { entriesOf } from './DriftItem';
+import { DriftEntries, PAGE, Pager } from './DriftList';
 import {
-  causeOf,
-  DriftBadge,
   DriftBanner,
-  Finding,
   isDeviation,
-  KIND_LABEL,
+  notCompared,
   REASON_TEXT,
-  TYPE_LABEL,
   WARNING_TEXT,
 } from './labels';
-
-const PAGE = 50;
-
-const value = (v: unknown) => (v === undefined ? 'nothing' : JSON.stringify(v));
-
-const where = (f: Finding) =>
-  f.environment === null ? 'the organisation' : f.environment;
-
-function Item({ finding }: { finding: Finding }) {
-  const name = `${KIND_LABEL[finding.kind]}: ${
-    TYPE_LABEL[finding.resourceType]
-  } ${finding.name} in ${where(finding)}`;
-  return (
-    <li
-      aria-label={name}
-      style={{
-        borderBottom: '1px solid var(--bui-border-2)',
-        padding: '8px 0',
-        overflowWrap: 'anywhere',
-      }}
-    >
-      <Flex gap="2" align="center" style={{ flexWrap: 'wrap' }}>
-        <DriftBadge kind={finding.kind} />
-        <Text weight="bold">{finding.name}</Text>
-        <Text color="secondary">
-          {TYPE_LABEL[finding.resourceType]} · {where(finding)}
-        </Text>
-        {finding.sourceUrl && /^https?:\/\//i.test(finding.sourceUrl) ? (
-          <Link href={finding.sourceUrl} target="_blank" rel="noreferrer">
-            IaC source
-          </Link>
-        ) : null}
-      </Flex>
-      {finding.attributes.map(a => (
-        <div key={a.attribute}>
-          <Text>
-            {a.attribute}: declared {value(a.expected)}, observed{' '}
-            {value(a.actual)}
-            {a.hint ? ` (${a.hint})` : ''}
-          </Text>
-        </div>
-      ))}
-      {finding.reason ? (
-        <div>
-          <Text>
-            {finding.kind === 'excluded' ? 'Excluded: ' : ''}
-            {causeOf(finding.reason)}
-          </Text>
-        </div>
-      ) : null}
-      {finding.unobserved?.length ? (
-        <div>
-          <Text>Declared, not reported: {finding.unobserved.join(', ')}</Text>
-        </div>
-      ) : null}
-      {finding.hint ? (
-        <div>
-          <Text>{finding.hint}</Text>
-        </div>
-      ) : null}
-      {finding.notCompared?.length ? (
-        <div>
-          <Text color="secondary">Operation groups are not compared.</Text>
-        </div>
-      ) : null}
-      {isDeviation(finding.kind) && finding.notDeclared.length ? (
-        <div>
-          <Text color="secondary">
-            Not declared, so not compared: {finding.notDeclared.join(', ')}
-          </Text>
-        </div>
-      ) : null}
-    </li>
-  );
-}
-
-/** The desired state is not one to compare with: there is no count to give. */
-const notCompared = (answer: SpaceDriftResponse) =>
-  answer.deviations.some(d => d.startsWith('desired-state-'));
 
 /** What is said of the comparison as a whole. "Matches" only when the API says all is clear. */
 function summaryOf(answer: SpaceDriftResponse): string[] {
@@ -105,7 +24,7 @@ function summaryOf(answer: SpaceDriftResponse): string[] {
   }
   const lines = [
     notCompared(answer)
-      ? 'Nothing is compared: no deviation can be counted.'
+      ? 'Not checked: no deviation can be counted.'
       : `Deviations: ${counts.deviations} in this Space, ${sharedCounts.deviations} in what it shares.`,
   ];
   if (notCompared(answer)) {
@@ -131,27 +50,56 @@ function summaryOf(answer: SpaceDriftResponse): string[] {
     );
   }
   if (answer.notCheckedEnvironments.length) {
-    lines.push(`Not compared: ${answer.notCheckedEnvironments.join(', ')}.`);
+    lines.push(`Not checked: ${answer.notCheckedEnvironments.join(', ')}.`);
   }
   return lines;
+}
+
+/**
+ * The deviations of each environment. One that was not checked never shows a count of zero: not read, old, or with an
+ * item that could not be compared.
+ */
+function countsByEnvironment(answer: SpaceDriftResponse): string[] {
+  const unread = new Set([
+    ...answer.notCheckedEnvironments,
+    ...(answer.freshness?.notCheckedEnvironments ?? []),
+    ...(answer.freshness?.staleEnvironments.map(e => e.environment) ?? []),
+    ...(answer.freshness?.failedEnvironments.map(e => e.environment) ?? []),
+  ]);
+  const incomplete = answer.deviations.includes('inventory-incomplete');
+  const environments = new Set([
+    ...answer.findings.map(f => f.environment),
+    ...unread,
+  ]);
+  return [...environments].map(environment => {
+    const here = answer.findings.filter(f => f.environment === environment);
+    const n = here.filter(f => isDeviation(f.kind)).length;
+    const name = environment ?? 'organisation';
+    if (environment !== null && unread.has(environment)) {
+      return `${name}: ${n ? `${n}, not all checked` : 'not checked'}`;
+    }
+    if (here.some(f => f.kind === 'unknown')) {
+      const compared = here.some(f => f.kind !== 'unknown');
+      if (n) return `${name}: ${n}, others not checked`;
+      return `${name}: ${compared ? 'not all checked' : 'not checked'}`;
+    }
+    if (!n && incomplete) return `${name}: not all checked`;
+    return `${name}: ${n}`;
+  });
 }
 
 export function DriftPanel({ answer }: { answer: SpaceDriftResponse }) {
   const [onlyDeviations, setOnlyDeviations] = useState(false);
   const [first, setFirst] = useState(0);
-  const environments = [
-    ...new Set(answer.findings.map(f => f.environment)),
-  ].map(environment => ({
-    environment,
-    deviations: answer.findings.filter(
-      f => f.environment === environment && isDeviation(f.kind),
-    ).length,
-  }));
+  const environments = countsByEnvironment(answer);
   // In sync is what the matrix shows: the list holds what asks for a look.
-  const listed = answer.findings.filter(f =>
-    onlyDeviations ? isDeviation(f.kind) : f.kind !== 'in-sync',
+  const listed = entriesOf(
+    answer.findings.filter(f =>
+      onlyDeviations ? isDeviation(f.kind) : f.kind !== 'in-sync',
+    ),
   );
   const shown = listed.slice(first, first + PAGE);
+  const shared = shown.filter(e => e.shared);
   return (
     <section aria-label="Drift">
       <Flex direction="column" gap="2">
@@ -184,10 +132,8 @@ export function DriftPanel({ answer }: { answer: SpaceDriftResponse }) {
         {environments.length && !notCompared(answer) ? (
           <Flex gap="3" style={{ flexWrap: 'wrap' }}>
             <Text weight="bold">Deviations by environment</Text>
-            {environments.map(e => (
-              <Text key={e.environment ?? ''}>
-                {e.environment ?? 'organisation'}: {e.deviations}
-              </Text>
+            {environments.map(line => (
+              <Text key={line}>{line}</Text>
             ))}
           </Flex>
         ) : null}
@@ -200,39 +146,14 @@ export function DriftPanel({ answer }: { answer: SpaceDriftResponse }) {
         >
           Only deviations
         </Checkbox>
-        {shown.length ? (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-            {shown.map(f => (
-              <Item
-                key={`${f.kind}/${f.resourceType}/${f.scope}/${f.environment}/${f.name}`}
-                finding={f}
-              />
-            ))}
-          </ul>
+        <DriftEntries entries={shown.filter(e => !e.shared)} />
+        {shared.length ? (
+          <Text as="h4" weight="bold">
+            Shared with other Spaces
+          </Text>
         ) : null}
-        {listed.length > PAGE ? (
-          <Flex gap="2" align="center" style={{ flexWrap: 'wrap' }}>
-            <Button
-              size="small"
-              variant="secondary"
-              isDisabled={first === 0}
-              onPress={() => setFirst(first - PAGE)}
-            >
-              Previous differences
-            </Button>
-            <Button
-              size="small"
-              variant="secondary"
-              isDisabled={first + PAGE >= listed.length}
-              onPress={() => setFirst(first + PAGE)}
-            >
-              Next differences
-            </Button>
-            <Text>{`${first + 1}–${first + shown.length} of ${
-              listed.length
-            }`}</Text>
-          </Flex>
-        ) : null}
+        <DriftEntries entries={shared} />
+        <Pager first={first} total={listed.length} onFirst={setFirst} />
       </Flex>
     </section>
   );

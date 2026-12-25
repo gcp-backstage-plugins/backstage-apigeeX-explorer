@@ -11,6 +11,7 @@ import {
 } from '@backstage/core-plugin-api';
 import {
   APIGEE_EXPLORER_PLUGIN_ID,
+  DriftUnplacedResponse,
   ProxyResponse,
   SpaceDriftResponse,
   SpaceMatrixResponse,
@@ -37,6 +38,7 @@ export interface ApigeeExplorerApi {
     spaceId: string,
     query: ApigeeListQuery,
   ): Promise<SpaceDriftResponse>;
+  getUnplacedDrift(query: ApigeeListQuery): Promise<DriftUnplacedResponse>;
   getProxy(name: string, query: ApigeeListQuery): Promise<ProxyResponse>;
 }
 
@@ -91,6 +93,12 @@ export class ApigeeExplorerClient implements ApigeeExplorerApi {
   getSpaceDrift(spaceId: string, query: ApigeeListQuery) {
     return this.get<SpaceDriftResponse>(
       `/v1/spaces/${encodeURIComponent(spaceId)}/drift${search(query)}`,
+    );
+  }
+
+  getUnplacedDrift(query: ApigeeListQuery) {
+    return this.get<DriftUnplacedResponse>(
+      `/v1/drift/unplaced${search(query)}`,
     );
   }
 

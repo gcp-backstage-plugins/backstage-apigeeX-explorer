@@ -399,6 +399,7 @@ export const driftReasonSchema = z.enum([
   'no-freshness',
   'inventory-partial',
   'inventory-not-current',
+  'collector-off',
   'products-partial',
   'products-not-compared',
   'deviations',
@@ -511,6 +512,8 @@ const matrixDrift = z.object({
       name: z.string(),
       environment: z.string(),
       finding: driftKind,
+      /** `unknown` only: why it was not checked. */
+      reason: z.string().optional(),
     }),
   ),
 });

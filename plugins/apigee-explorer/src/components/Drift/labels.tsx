@@ -10,7 +10,7 @@ export const KIND_LABEL: Record<Kind, string> = {
   changed: 'Changed',
   missing: 'Missing',
   unmanaged: 'Not declared',
-  unknown: 'Unknown',
+  unknown: 'Not checked',
   excluded: 'Excluded',
   'in-sync': 'In sync',
 };
@@ -42,6 +42,24 @@ export const CAUSE: Record<ReportDeviation | 'attribute-not-observed', string> =
       'Apigee does not report an attribute that is declared.',
   };
 
+/** The cause in a few words, for a badge of the matrix. */
+const SHORT_CAUSE: Record<string, string> = {
+  'desired-state-stale': 'desired state too old',
+  'desired-state-invalid': 'desired state not usable',
+  'desired-state-absent': 'no desired state read',
+  'inventory-incomplete': 'inventory incomplete',
+  'attribute-not-observed': 'attribute not reported',
+};
+
+export const notCheckedText = (reason?: string) =>
+  reason
+    ? `${KIND_LABEL.unknown}: ${SHORT_CAUSE[reason] ?? reason}`
+    : KIND_LABEL.unknown;
+
+/** The desired state is not one to compare with: there is no count to give. */
+export const notCompared = (answer: { deviations: ReportDeviation[] }) =>
+  answer.deviations.some(d => d.startsWith('desired-state-'));
+
 export const causeOf = (reason: string) =>
   CAUSE[reason as keyof typeof CAUSE] ?? reason;
 
@@ -53,7 +71,7 @@ export const REASON_TEXT: Record<
   'not-configured': 'No desired state is configured.',
   'not-ok': 'The inventory or a source of the Spaces is not available.',
   'drift-unavailable': 'The differences are not available.',
-  'nothing-compared': 'Nothing was compared yet.',
+  'nothing-compared': 'Nothing was checked yet.',
   'evaluation-failed': 'The last comparison failed.',
   outdated: 'What is shown is older than the data.',
   'desired-not-current': 'The desired state is not current.',
@@ -64,16 +82,17 @@ export const REASON_TEXT: Record<
     'The catalog annotations could not be read again: a proxy may be in another Space.',
   'configuration-invalid': 'The configuration of the plugin has errors.',
   'report-deviation': 'The comparison as a whole has a deviation.',
-  'environment-not-checked': 'An environment was not compared.',
+  'environment-not-checked': 'An environment was not checked.',
   'no-freshness': 'The age of the inventory is not known.',
   'inventory-partial': 'The inventory is partial.',
-  'inventory-not-current': 'The inventory is old or was not refreshed.',
+  'inventory-not-current': 'The inventory is old or its last read failed.',
+  'collector-off': 'The collector is off: the inventory is not refreshed.',
   'products-partial': 'The API products were not all read.',
-  'products-not-compared': 'API products are declared and not compared.',
+  'products-not-compared': 'API products are declared and not checked.',
   deviations: 'Something here deviates.',
-  'unknown-items': 'Something here could not be compared.',
+  'unknown-items': 'Something here was not checked.',
   'shared-deviations': 'Something this Space shares deviates.',
-  'shared-unknown-items': 'Something this Space shares could not be compared.',
+  'shared-unknown-items': 'Something this Space shares was not checked.',
 };
 
 export const WARNING_TEXT: Record<
