@@ -137,7 +137,7 @@ describePostgres('the inventory collector on PostgreSQL 16', () => {
     ]);
     expect(latest.lastRun?.status).toBe('partial');
     expect(latest.lastRun?.warnings).toContainEqual({
-      code: 'environment-not-found',
+      code: 'environment-not-read',
       message: expect.stringContaining('env-test'),
     });
   });
@@ -215,6 +215,169 @@ describePostgres('the inventory collector on PostgreSQL 16', () => {
     });
 
     await run(hanging, undefined, abort.signal);
+
+    const latest = await store.getLatest(ORG);
+    expect(latest.snapshot).toEqual(before);
+    expect(latest.lastRun?.status).toBe('failed');
+  });
+
+  it('stores the others when one environment is refused, and names the reason', async () => {
+    const { store, run, logger } = await open();
+    await run(client().client);
+
+    await run(
+      client({
+        respond: (_request, key) =>
+          key.endsWith('/environments/env-test/flowhooks')
+            ? json(403, { error: { code: 403 } })
+            : undefined,
+      }).client,
+    );
+
+    const latest = await store.getLatest(ORG);
+    expect(latest.lastRun?.status).toBe('partial');
+    expect(latest.failedEnvironments).toEqual([
+      { environment: 'env-test', errorClass: 'ApigeeAuthError' },
+    ]);
+    expect(latest.staleEnvironments.map(e => e.environment)).toEqual([
+      'env-test',
+    ]);
+    expect(latest.lastRun?.warnings).toContainEqual({
+      code: 'environment-not-read',
+      message: expect.stringContaining('ApigeeAuthError'),
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('env-test'),
+    );
+  });
+
+  it('keeps the revisions a failed run had read', async () => {
+    const { knex, run } = await open();
+    const apis = fixtureTransport();
+    let lastProxy = '';
+    const listing = await apis.transport({
+      method: 'GET',
+      url: `${STUB_BASE_URL}/v1/organizations/${ORG}/apis?includeMetaData=true&includeRevisions=true`,
+      headers: {},
+    } as any);
+    lastProxy = JSON.parse(listing.body).proxies.at(-1).name;
+
+    await run(
+      client({
+        respond: (_request, key) =>
+          key === `/v1/organizations/${ORG}/apis/${lastProxy}/keyvaluemaps`
+            ? json(403, { error: { code: 403 } })
+            : undefined,
+      }).client,
+    );
+
+    await expect(
+      knex('apigee_collector_runs').select('status'),
+    ).resolves.toEqual([{ status: 'failed' }]);
+    const cached = await knex('apigee_revision_metadata').select('proxy');
+    expect(cached.length).toBeGreaterThan(0);
+  });
+
+  it('does not log a skipped older collection as stored', async () => {
+    const { store, knex, logger } = await open();
+    await runInventory({
+      knex,
+      store,
+      client: client().client,
+      organizations: [{ name: ORG, environments: ENVIRONMENTS }],
+      logger,
+      now: () => new Date('2030-01-01T00:00:00.000Z'),
+    });
+    await knex('apigee_snapshots').update({
+      collected_at: new Date('2031-01-01T00:00:00.000Z'),
+    });
+    logger.info.mockClear();
+
+    await runInventory({
+      knex,
+      store,
+      client: client().client,
+      organizations: [{ name: ORG, environments: ENVIRONMENTS }],
+      logger,
+    });
+
+    expect(logger.info).not.toHaveBeenCalledWith(
+      expect.stringContaining('stored,'),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('not stored'),
+    );
+  });
+
+  it('closes the runs a dead process left open, and prunes the old ones', async () => {
+    const { store, run, knex } = await open();
+    const long = new Date('2020-01-01T00:00:00.000Z');
+    await store.startRun('inventory', ORG, long);
+    await store.startRun('inventory', ORG, new Date());
+
+    await run(client().client);
+
+    const rows = await knex('apigee_collector_runs')
+      .select('status', 'error_class')
+      .orderBy('id');
+    expect(rows).toEqual([
+      { status: 'failed', error_class: 'abandoned' },
+      { status: 'succeeded', error_class: null },
+    ]);
+  });
+
+  it('stores nothing when the connection holding the lock is lost in the middle of a run', async () => {
+    const { store, run, knex } = await open();
+    await run(client().client);
+    const before = (await store.getLatest(ORG)).snapshot;
+    const slow = client();
+    let terminated = false;
+    const interrupted = createApigeeInventoryClient({
+      baseUrl: STUB_BASE_URL,
+      transport: async request => {
+        if (!terminated) {
+          terminated = true;
+          await knex.raw(
+            `select pg_terminate_backend(pid) from pg_locks
+             where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database())`,
+          );
+          // Let the client see its connection close.
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        return slow.stub.transport(request);
+      },
+      tokenProvider: async () => TOKEN,
+      managementPerMinute: 1_000_000,
+    });
+
+    await run(interrupted);
+
+    const latest = await store.getLatest(ORG);
+    expect(latest.snapshot).toEqual(before);
+    expect(latest.lastRun?.status).toBe('failed');
+    // The next run takes the lock again.
+    await run(client().client);
+    expect((await store.getLatest(ORG)).lastRun?.status).toBe('succeeded');
+  });
+
+  it('stores nothing when the lock is lost after the collection, before the write', async () => {
+    const { store, run, knex } = await open();
+    await run(client().client);
+    const before = (await store.getLatest(ORG)).snapshot;
+    const real = client().client;
+
+    await run({
+      ...real,
+      collectInventory: async (...args) => {
+        const collection = await real.collectInventory(...args);
+        await knex.raw(
+          `select pg_terminate_backend(pid) from pg_locks
+           where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database())`,
+        );
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return collection;
+      },
+    });
 
     const latest = await store.getLatest(ORG);
     expect(latest.snapshot).toEqual(before);

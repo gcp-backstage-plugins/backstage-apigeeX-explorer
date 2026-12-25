@@ -62,9 +62,12 @@ describePostgres('SnapshotStore on PostgreSQL 16', () => {
   ) {
     const at = new Date(s.collectedAt);
     const runId = await store.startRun('inventory', s.organization, at);
-    await store.saveInventory(runId, {
+    return store.saveInventory(runId, {
       snapshot: s,
-      failedEnvironments,
+      failedEnvironments: failedEnvironments.map(environment => ({
+        environment,
+        errorClass: 'ApigeeAuthError',
+      })),
       warnings: [],
       apiCalls: 7,
       endedAt: at,
@@ -77,6 +80,7 @@ describePostgres('SnapshotStore on PostgreSQL 16', () => {
 
     await expect(store.getLatest('demo-org')).resolves.toEqual({
       staleEnvironments: [],
+      failedEnvironments: [],
     });
   });
 
@@ -151,6 +155,9 @@ describePostgres('SnapshotStore on PostgreSQL 16', () => {
       },
     ]);
     expect(latest.lastRun?.status).toBe('partial');
+    expect(latest.failedEnvironments).toEqual([
+      { environment: 'prod', errorClass: 'ApigeeAuthError' },
+    ]);
   });
 
   it('forgets the stale copy once the environment is read again, or no longer configured', async () => {
@@ -166,12 +173,60 @@ describePostgres('SnapshotStore on PostgreSQL 16', () => {
 
   it('does not let an older collection replace a newer one', async () => {
     const { store } = await open();
-    await save(store, snapshot(T1, ['dev']));
-    await save(store, snapshot(T0, ['dev']));
+    await expect(save(store, snapshot(T1, ['dev']))).resolves.toEqual({
+      stored: true,
+      emptied: false,
+    });
+    await expect(save(store, snapshot(T0, ['dev']))).resolves.toEqual({
+      stored: false,
+      emptied: false,
+    });
 
     const latest = await store.getLatest('demo-org');
 
     expect(latest.snapshot?.collectedAt).toBe(T1.toISOString());
+    expect(latest.lastRun?.status).toBe('skipped');
+  });
+
+  const nothing = (at: Date) =>
+    snapshot(at, ['dev'], { proxies: [], deployments: [] });
+
+  it('never takes an empty inventory over a full one as a success', async () => {
+    const { store } = await open();
+    await save(store, snapshot(T0, ['dev']));
+
+    await expect(save(store, nothing(T1))).resolves.toEqual({
+      stored: true,
+      emptied: true,
+    });
+
+    const latest = await store.getLatest('demo-org');
+    expect(latest.snapshot?.proxies).toEqual([]);
+    // Nothing is concluded from it: the engines say unknown, not absent.
+    expect(latest.snapshot?.coverage).toBe('partial');
+    expect(latest.lastRun?.status).toBe('partial');
+    expect(latest.lastRun?.warnings.map(w => w.code)).toContain(
+      'inventory-empty',
+    );
+  });
+
+  it('takes the second empty inventory in a row as it is', async () => {
+    const { store } = await open();
+    await save(store, snapshot(T0, ['dev']));
+    await save(store, nothing(T1));
+    await save(store, nothing(T2));
+
+    const latest = await store.getLatest('demo-org');
+
+    expect(latest.snapshot?.coverage).toBe('complete');
+    expect(latest.lastRun?.status).toBe('succeeded');
+  });
+
+  it('marks a snapshot of partial coverage as a partial run', async () => {
+    const { store } = await open();
+    await save(store, snapshot(T0, ['dev'], { coverage: 'partial' }));
+
+    expect((await store.getLatest('demo-org')).lastRun?.status).toBe('partial');
   });
 
   it('refuses a snapshot over the size bound and keeps the previous one', async () => {

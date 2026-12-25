@@ -7,7 +7,7 @@ import type {
   RawSharedFlowsList,
   RawTargetServer,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import type { ApigeeNotFoundError } from './errors';
+import type { ApigeeClientError } from './errors';
 
 /** Optional second argument of every read: a signal that cancels the call (and its retries). */
 export interface ReadOptions {
@@ -62,10 +62,13 @@ export interface CollectOptions {
 export interface InventoryCollection {
   snapshot: ObservedSnapshot;
   warnings: InventoryWarning[];
-  /** Environments named by the configuration that the organisation does not have: left out of the snapshot. */
+  /**
+   * Configured environments left out of the snapshot: the organisation does not have them (404), or a read of them
+   * was refused or failed.
+   */
   environmentErrors: Array<{
     environment: string;
-    error: ApigeeNotFoundError;
+    error: ApigeeClientError;
   }>;
   /** HTTP attempts made by the run, retries included. */
   requests: number;

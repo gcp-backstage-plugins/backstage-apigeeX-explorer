@@ -25,7 +25,19 @@ const MAX_WARNINGS = 100;
 const MAX_WARNING_LENGTH = 2000;
 const DAY_MS = 24 * 3600 * 1000;
 
-export type RunStatus = 'running' | 'succeeded' | 'partial' | 'failed';
+/** `skipped`: the run read everything, but a newer collection was already stored. */
+export type RunStatus =
+  | 'running'
+  | 'succeeded'
+  | 'partial'
+  | 'failed'
+  | 'skipped';
+
+/** An environment the last stored collection could not read, and the class of the reason. */
+export interface FailedEnvironment {
+  environment: string;
+  errorClass: string;
+}
 
 export interface CollectorRun {
   startedAt: string;
@@ -49,13 +61,15 @@ export interface LatestInventory {
   /** Absent until a first collection succeeded. A stale environment is not in it. */
   snapshot?: ObservedSnapshot;
   staleEnvironments: StaleEnvironment[];
+  /** Why each environment of the stored collection was not read. */
+  failedEnvironments: FailedEnvironment[];
   lastRun?: CollectorRun;
 }
 
 export interface InventoryResult {
   snapshot: ObservedSnapshot;
   /** Environments the run could not read: what is stored of them is kept and flagged stale. */
-  failedEnvironments: string[];
+  failedEnvironments: FailedEnvironment[];
   warnings: Array<{ code: string; message: string }>;
   apiCalls: number;
   endedAt: Date;
@@ -74,6 +88,23 @@ export class SnapshotTooLargeError extends Error {
 interface StoredData {
   snapshot: ObservedSnapshot;
   staleEnvironments?: StaleEnvironment[];
+  failedEnvironments?: FailedEnvironment[];
+}
+
+export interface SaveOutcome {
+  /** False when the stored collection is newer. */
+  stored: boolean;
+  /** The collection holds nothing and replaced one that did: stored with `coverage: partial`. */
+  emptied: boolean;
+}
+
+/** No proxy, no shared flow, no deployment. */
+function isEmpty(snapshot: ObservedSnapshot): boolean {
+  return !(
+    snapshot.proxies.length ||
+    snapshot.sharedFlows.length ||
+    snapshot.deployments.length
+  );
 }
 
 /** The previous content of each failed environment: read last time, or already stale then. */
@@ -106,6 +137,26 @@ function carried(
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
+async function insertRevisions(
+  knex: Knex,
+  organization: string,
+  revisions: ProxyRevisionInfo[],
+  fetchedAt: Date,
+): Promise<void> {
+  for (const info of revisions) {
+    await knex('apigee_revision_metadata')
+      .insert({
+        organization,
+        proxy: info.proxy,
+        revision: info.revision,
+        fetched_at: fetchedAt,
+        data: JSON.stringify(info),
+      })
+      .onConflict(['organization', 'proxy', 'revision'])
+      .merge();
+  }
+}
+
 export class SnapshotStore {
   constructor(private readonly knex: Knex) {}
 
@@ -118,6 +169,7 @@ export class SnapshotStore {
     return {
       ...(data ? { snapshot: data.snapshot } : {}),
       staleEnvironments: data?.staleEnvironments ?? [],
+      failedEnvironments: data?.failedEnvironments ?? [],
       ...(lastRun ? { lastRun } : {}),
     };
   }
@@ -184,29 +236,50 @@ export class SnapshotStore {
   }
 
   /** The snapshot, the revisions and the end of the run, in one transaction: all or nothing. */
-  async saveInventory(runId: number, result: InventoryResult): Promise<void> {
-    const { snapshot, failedEnvironments } = result;
-    const { organization } = snapshot;
-    const partial =
-      failedEnvironments.length > 0 || snapshot.coverage !== 'complete';
+  async saveInventory(
+    runId: number,
+    result: InventoryResult,
+  ): Promise<SaveOutcome> {
+    const { failedEnvironments } = result;
+    const { organization, collectedAt } = result.snapshot;
+    const failed = failedEnvironments.map(f => f.environment);
 
-    await this.knex.transaction(async trx => {
+    return this.knex.transaction(async trx => {
       const row = await trx('apigee_snapshots')
         .where({ organization })
         .forUpdate()
         .first();
       // A collection that started before the stored one never replaces it.
-      if (
-        !row ||
-        new Date(row.collected_at) <= new Date(snapshot.collectedAt)
-      ) {
-        const staleEnvironments = carried(
-          row && JSON.parse(row.data),
-          failedEnvironments,
-        );
+      const stored =
+        !row || new Date(row.collected_at) <= new Date(collectedAt);
+      const previous: StoredData | undefined = row && JSON.parse(row.data);
+      // An answer with nothing in it, where there was something, is not taken as a fact: nothing is concluded from
+      // it (`partial`). The next one that says the same is.
+      const emptied =
+        stored &&
+        previous !== undefined &&
+        !isEmpty(previous.snapshot) &&
+        isEmpty(result.snapshot);
+      const snapshot: ObservedSnapshot = emptied
+        ? { ...result.snapshot, coverage: 'partial' }
+        : result.snapshot;
+      const warnings = emptied
+        ? [
+            {
+              code: 'inventory-empty',
+              message:
+                'The inventory holds no proxy, shared flow or deployment and the previous one did: nothing is concluded from it. Check the organisation name and the grant of the identity.',
+            },
+            ...result.warnings,
+          ]
+        : result.warnings;
+
+      if (stored) {
+        const staleEnvironments = carried(previous, failed);
         const data = JSON.stringify({
           snapshot,
           ...(staleEnvironments.length ? { staleEnvironments } : {}),
+          ...(failedEnvironments.length ? { failedEnvironments } : {}),
         } satisfies StoredData);
         if (Buffer.byteLength(data) > MAX_SNAPSHOT_BYTES) {
           throw new SnapshotTooLargeError();
@@ -215,38 +288,44 @@ export class SnapshotStore {
           .insert({
             organization,
             format_version: FORMAT_VERSION,
-            collected_at: snapshot.collectedAt,
+            collected_at: collectedAt,
             data,
           })
           .onConflict('organization')
           .merge();
       }
-      for (const info of result.revisions) {
-        await trx('apigee_revision_metadata')
-          .insert({
-            organization,
-            proxy: info.proxy,
-            revision: info.revision,
-            fetched_at: result.endedAt,
-            data: JSON.stringify(info),
-          })
-          .onConflict(['organization', 'proxy', 'revision'])
-          .merge();
-      }
+      await insertRevisions(
+        trx,
+        organization,
+        result.revisions,
+        result.endedAt,
+      );
+      const complete = !failed.length && snapshot.coverage === 'complete';
+      const status: RunStatus = complete ? 'succeeded' : 'partial';
       await trx('apigee_collector_runs')
         .where({ id: runId })
         .update({
-          status: partial ? 'partial' : 'succeeded',
+          status: stored ? status : 'skipped',
           api_calls: result.apiCalls,
           ended_at: result.endedAt,
           warnings: JSON.stringify(
-            result.warnings.slice(0, MAX_WARNINGS).map(w => ({
+            warnings.slice(0, MAX_WARNINGS).map(w => ({
               code: w.code,
               message: w.message.slice(0, MAX_WARNING_LENGTH),
             })),
           ),
         });
+      return { stored, emptied };
     });
+  }
+
+  /** The revisions a run read before it failed: they spare the next one the same calls. */
+  async saveRevisions(
+    organization: string,
+    revisions: ProxyRevisionInfo[],
+    fetchedAt: Date,
+  ): Promise<void> {
+    await insertRevisions(this.knex, organization, revisions, fetchedAt);
   }
 
   /** Cached revision metadata fetched less than a day before `now` (ADR 0003, decision 5). */

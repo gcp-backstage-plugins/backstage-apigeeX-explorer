@@ -5,6 +5,7 @@ import { createApigeeInventoryClient, resolveClientOptions } from './client';
 import {
   ApigeeAuthError,
   ApigeeNotFoundError,
+  ApigeeRequestError,
   ApigeeResponseError,
   ApigeeTimeoutError,
 } from './errors';
@@ -582,6 +583,70 @@ describe('deployments listing', () => {
 });
 
 describe('degraded and failing runs', () => {
+  const envPath = (env: string, what: string) =>
+    `/v1/organizations/${ORG}/environments/${env}/${what}`;
+
+  it.each([
+    ['a 403 on a list', 403, 'flowhooks', ApigeeAuthError],
+    ['a 500 on a list', 500, 'targetservers', ApigeeRequestError],
+    ['a 403 on the key value maps', 403, 'keyvaluemaps', ApigeeAuthError],
+  ])(
+    'stores the other environments when one answers %s, and marks that one not checked',
+    async (_name, status, what, errorClass) => {
+      const fixtures = fixtureTransport({
+        respond: (_r, key) =>
+          key === envPath('env-test', what) ? json(status, {}) : undefined,
+      });
+
+      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+
+      expect(result.snapshot.environments.map(e => e.environment)).toEqual(
+        ENVS.filter(e => e !== 'env-test'),
+      );
+      expect(result.snapshot.notCheckedEnvironments).toEqual(['env-test']);
+      expect(result.snapshot.coverage).toBe('partial');
+      expect(
+        result.snapshot.deployments.some(d => d.environment === 'env-test'),
+      ).toBe(false);
+      expect(result.environmentErrors).toEqual([
+        { environment: 'env-test', error: expect.any(errorClass) },
+      ]);
+    },
+  );
+
+  it('stores the others when one environment times out', async () => {
+    const fixtures = fixtureTransport();
+    const slow = envPath('env-test', 'flowhooks');
+    const result = await makeClient(fixtures, {
+      requestTimeoutMs: 50,
+      transport: request =>
+        request.url.endsWith(slow)
+          ? new Promise((_resolve, reject) => {
+              request.signal?.addEventListener('abort', () =>
+                reject(request.signal?.reason),
+              );
+            })
+          : fixtures.transport(request),
+    }).collectInventory(ORG, ENVS);
+
+    expect(result.environmentErrors).toEqual([
+      { environment: 'env-test', error: expect.any(ApigeeTimeoutError) },
+    ]);
+    expect(result.snapshot.environments).toHaveLength(ENVS.length - 1);
+  });
+
+  it('fails the run, never an empty one, when every environment is refused', async () => {
+    const fixtures = fixtureTransport({
+      respond: (_r, key) =>
+        /\/environments\/[^/]+\/flowhooks$/.test(key)
+          ? json(403, {})
+          : undefined,
+    });
+
+    await expect(
+      makeClient(fixtures).collectInventory(ORG, ENVS),
+    ).rejects.toBeInstanceOf(ApigeeAuthError);
+  });
   it('names an environment the organisation does not have, and still collects the others', async () => {
     const fixtures = fixtureTransport();
     const result = await makeClient(fixtures).collectInventory(ORG, [
@@ -828,7 +893,7 @@ describe('degraded and failing runs', () => {
       },
     );
 
-    it('anywhere else stays fatal (a target server of an environment)', async () => {
+    it('on a target server, costs its environment only', async () => {
       const fixtures = fixtureTransport({
         variant: 'partial-inventory',
         respond: (_r, key) =>
@@ -837,10 +902,10 @@ describe('degraded and failing runs', () => {
             ? json(403, {})
             : undefined,
       });
-      const error: any = await makeClient(fixtures)
-        .collectInventory(ORG, ENVS)
-        .catch((e): any => e);
-      expect(error).toBeInstanceOf(ApigeeAuthError);
+      const result = await makeClient(fixtures).collectInventory(ORG, ENVS);
+      expect(result.environmentErrors).toEqual([
+        { environment: 'env-dev', error: expect.any(ApigeeAuthError) },
+      ]);
     });
   });
 

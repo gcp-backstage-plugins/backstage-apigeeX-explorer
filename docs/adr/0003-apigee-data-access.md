@@ -481,3 +481,8 @@ request when the answer omits them.
   engines keep saying "not checked" or "unknown" for it, and the API (LOT-011) shows the old content as old.
 - **One lock** besides the global scheduler scope: a PostgreSQL session-level advisory lock, as `withAdvisoryLock` of
   gcp-core does, so a task that outlives its scheduler timeout cannot write at the same time as the next one.
+- **One environment that fails** (403, a request that keeps failing or times out, on a read of that environment) does
+  not end the run: it is left out with its deployments, listed in `notCheckedEnvironments`, the snapshot is `partial`,
+  and the reason class is stored. A failure of an organisation-level or per-proxy read, a response of an unexpected
+  shape, or no readable environment still fails the run.
+

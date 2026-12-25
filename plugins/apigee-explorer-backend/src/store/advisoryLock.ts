@@ -49,7 +49,7 @@ export async function withAdvisoryLock(
     await fn(lost.signal);
     return true;
   } finally {
-    if (locked) {
+    if (locked && !lost.signal.aborted) {
       try {
         await connection.query('select pg_advisory_unlock($1, $2)', keys);
       } catch {
@@ -57,8 +57,13 @@ export async function withAdvisoryLock(
         connection.__knex__disposed = 'advisory lock not released';
       }
     }
-    connection.removeListener('error', onLost);
     connection.removeListener('end', onLost);
+    // A lost connection stays with its error listener (a late event must not crash the process) and leaves the pool.
+    if (lost.signal.aborted) {
+      connection.__knex__disposed = 'advisory lock connection lost';
+    } else {
+      connection.removeListener('error', onLost);
+    }
     await knex.client.releaseConnection(connection);
   }
 }

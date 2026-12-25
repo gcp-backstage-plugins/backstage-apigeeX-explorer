@@ -54,25 +54,37 @@ export function createApigeeExplorerPlugin(
               settings.organizations.length &&
               !invalidSections.includes('apigee')
             ) {
-              const knex = await prepareDatabase(database, logger);
-              if (knex) {
-                await scheduleInventory(
-                  scheduler,
-                  settings.schedules.inventory,
-                  {
-                    knex,
-                    store: new SnapshotStore(knex),
-                    client: apigeeClient({
-                      baseUrl: settings.apigee.baseUrl,
-                      managementPerMinute:
-                        settings.apigee.rateLimits.managementPerMinute,
-                      runTimeoutMs:
-                        settings.schedules.inventory.timeoutMinutes * 60_000,
+              // A database that cannot be reached or migrated stops the collector, not the Backstage backend.
+              try {
+                const knex = await prepareDatabase(database, logger);
+                if (knex) {
+                  await scheduleInventory(
+                    scheduler,
+                    settings.schedules.inventory,
+                    {
+                      knex,
+                      store: new SnapshotStore(knex),
+                      client: apigeeClient({
+                        baseUrl: settings.apigee.baseUrl,
+                        managementPerMinute:
+                          settings.apigee.rateLimits.managementPerMinute,
+                        runTimeoutMs:
+                          settings.schedules.inventory.timeoutMinutes * 60_000,
+                        logger,
+                      }),
+                      organizations: settings.organizations,
                       logger,
-                    }),
-                    organizations: settings.organizations,
-                    logger,
-                  },
+                    },
+                  );
+                }
+              } catch (error) {
+                const reason =
+                  error instanceof Error ? error.message : String(error);
+                logger.error(
+                  `The database is not usable, the inventory is not collected until a restart: ${reason.slice(
+                    0,
+                    500,
+                  )}`,
                 );
               }
             }

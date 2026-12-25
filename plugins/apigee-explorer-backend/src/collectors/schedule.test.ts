@@ -5,7 +5,8 @@ import {
 } from '@backstage/backend-plugin-api';
 import { createApigeeInventoryClient } from '../apigee';
 import { fixtureTransport, STUB_BASE_URL, TOKEN } from '../apigee/testSupport';
-import { createApigeeExplorerPlugin } from '../plugin';
+import { apigeeExplorerPlugin, createApigeeExplorerPlugin } from '../plugin';
+import request from 'supertest';
 import { SnapshotStore } from '../store/snapshotStore';
 import {
   describePostgres,
@@ -64,7 +65,13 @@ describePostgres('the inventory task in the started plugin', () => {
   });
 
   it.each([
-    ['demo mode', { demo: true }],
+    [
+      'demo mode',
+      {
+        demo: true,
+        organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+      },
+    ],
     [
       'an invalid apigee section',
       {
@@ -80,4 +87,53 @@ describePostgres('the inventory task in the started plugin', () => {
     expect(stub.requests).toHaveLength(0);
     await expect(knex.schema.hasTable('apigee_snapshots')).resolves.toBe(false);
   });
+});
+
+// These need no PostgreSQL.
+describe('the plugin without a usable database', () => {
+  it.each([
+    ['cannot be reached', () => Promise.reject(new Error('ECONNREFUSED'))],
+    [
+      'cannot be migrated',
+      async () =>
+        ({
+          client: { config: { client: 'pg' } },
+          migrate: {
+            latest: async () => {
+              throw new Error('permission denied for schema public');
+            },
+          },
+        } as any),
+    ],
+  ])(
+    'starts, without the collector, when its database %s',
+    async (_name, getClient) => {
+      const logger = mockServices.logger.mock();
+      const { server } = await startTestBackend({
+        features: [
+          apigeeExplorerPlugin,
+          logger.factory,
+          createServiceFactory({
+            service: coreServices.database,
+            deps: {},
+            factory: () => ({ getClient }),
+          }),
+          mockServices.rootConfig.factory({
+            data: {
+              apigeeExplorer: {
+                organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+              },
+            },
+          }),
+        ],
+      });
+
+      const res = await request(server).get('/api/apigee-explorer/health');
+
+      expect(res.status).toBe(200);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('the inventory is not collected'),
+      );
+    },
+  );
 });

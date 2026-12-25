@@ -244,17 +244,36 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
+#### Upgrading to the inventory collector
+
+An application that already has `apigeeExplorer.organizations` starts collecting as soon as it takes this version
+([CHANGELOG](CHANGELOG.md)). In order, before upgrading:
+
+1. Make the grants of [phase 4](#phase-4-iam) on each configured organisation.
+2. Check that `backend.database` is PostgreSQL.
+3. Not ready? Remove `organizations`, or set `demo: true`, until it is.
+
+After the upgrade, the backend log says for each organisation what was stored, or why not.
+
 #### What the inventory collector needs
 
 - **PostgreSQL** in `backend.database`
   ([database service](https://backstage.io/docs/backend-system/core-services/database)); with another client, such as
   the SQLite of a local Backstage, the plugin logs why and collects nothing. It creates its tables at start; with
   `backend.database.migrations.skip` it logs the missing migrations and collects nothing.
+- A database that cannot be reached or migrated **does not stop Backstage**: the plugin catches it, logs
+  `the inventory is not collected until a restart` and serves its health route. Fix the database, then restart the
+  backend. Backstage also has its own per-plugin setting for a start that fails,
+  `backend.startup.plugins.apigee-explorer.onPluginBootFailure`
+  ([source](https://github.com/backstage/backstage/blob/v1.57.4/packages/backend-app-api/src/wiring/createAllowBootFailurePredicate.ts)); it is not needed for this.
 - **Application Default Credentials** for the backend, holding the read permissions of phase 4.
 - Settings: `schedules.inventory` (default every 30 minutes, 10 minutes per organisation) and
   `apigee.rateLimits.managementPerMinute`.
 
 The log says each run: deployments stored and API calls made, or why it failed (the previous snapshot is then kept).
+An environment whose reads are refused (403), fail (5xx) or time out is left out and said to be not read; the others
+are stored, the last content of that one is kept with its date, and the run is `partial`. When no environment can be
+read, or a read of the whole organisation fails, the run fails.
 
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 

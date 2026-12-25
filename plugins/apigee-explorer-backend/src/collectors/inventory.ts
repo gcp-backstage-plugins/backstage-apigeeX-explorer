@@ -52,6 +52,7 @@ async function collectOne(
   const { name } = organization;
   const runId = await store.startRun(INVENTORY_TASK_ID, name, now());
   let apiCalls = 0;
+  const read: ProxyRevisionInfo[] = [];
   try {
     const cache = new Map(
       (await store.loadRevisions(name, now())).map(r => [
@@ -59,7 +60,6 @@ async function collectOne(
         r,
       ]),
     );
-    const read: ProxyRevisionInfo[] = [];
     const collection = await client.collectInventory(
       name,
       organization.environments,
@@ -91,13 +91,16 @@ async function collectOne(
     );
     // Without the lock another instance may be writing: store nothing.
     signal.throwIfAborted();
-    await store.saveInventory(runId, {
+    const failed = collection.environmentErrors.map(
+      ({ environment, error }) => ({ environment, errorClass: error.name }),
+    );
+    const outcome = await store.saveInventory(runId, {
       snapshot: collection.snapshot,
-      failedEnvironments: collection.environmentErrors.map(e => e.environment),
+      failedEnvironments: failed,
       warnings: [
-        ...collection.environmentErrors.map(({ error }) => ({
-          code: 'environment-not-found',
-          message: error.message,
+        ...collection.environmentErrors.map(({ environment, error }) => ({
+          code: 'environment-not-read',
+          message: `Environment "${environment}" was not read (${error.name}): ${error.message}`,
         })),
         ...collection.warnings,
       ],
@@ -105,13 +108,24 @@ async function collectOne(
       endedAt: now(),
       revisions: read,
     });
-    for (const { error } of collection.environmentErrors) {
+    for (const { environment, error } of collection.environmentErrors) {
       logger.warn(
-        `Inventory of "${name}": ${error.message}; what was stored of this environment is kept as stale`,
+        `Inventory of "${name}": environment "${environment}" was not read (${error.name}: ${error.message}); what was stored of it is kept as stale`,
       );
     }
     for (const warning of collection.warnings) {
       logger.warn(`Inventory of "${name}": ${warning.message}`);
+    }
+    if (!outcome.stored) {
+      logger.warn(
+        `Inventory of "${name}": not stored, a newer collection is already there`,
+      );
+      return;
+    }
+    if (outcome.emptied) {
+      logger.warn(
+        `Inventory of "${name}": it holds nothing and the previous one did; stored as partial. Check the organisation name and the grant of the identity`,
+      );
     }
     logger.info(
       `Inventory of "${name}": ${collection.snapshot.deployments.length} deployment(s) stored, ${collection.requests} API call(s)`,
@@ -122,6 +136,16 @@ async function collectOne(
       `Inventory of "${name}" failed, the previous snapshot is kept (${text})`,
     );
     await store.failRun(runId, { errorClass, apiCalls, endedAt: now() });
+    // Last, and apart: losing the cache must not hide how the run ended.
+    try {
+      await store.saveRevisions(name, read, now());
+    } catch (cacheError) {
+      logger.warn(
+        `Inventory of "${name}": the revisions read were not cached (${
+          describe(cacheError).errorClass
+        })`,
+      );
+    }
   }
 }
 

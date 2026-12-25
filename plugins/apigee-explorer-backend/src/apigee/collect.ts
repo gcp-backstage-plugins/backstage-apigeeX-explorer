@@ -9,7 +9,9 @@ import {
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import {
   ApigeeAuthError,
+  ApigeeClientError,
   ApigeeNotFoundError,
+  ApigeeRequestError,
   ApigeeTimeoutError,
 } from './errors';
 import type { RequestContext } from './http';
@@ -51,8 +53,10 @@ const unique = <T>(items: T[]): T[] => [...new Set(items)];
  * - Reads are issued at most `concurrency` at a time, in an order that does not change the result: the lists of the
  *   snapshot follow `apis.list`, the configured environments and the order of the API's own lists.
  * - The first error that nothing here handles ends the run: no further request is started and the error is raised,
- *   so the caller keeps its previous snapshot. An environment the organisation does not have, or a proxy that
- *   vanished between two reads, does not end it.
+ *   so the caller keeps its previous snapshot. It does not end it: an environment the organisation does not have, a
+ *   proxy that vanished between two reads, or a read of one environment that the API refuses or fails: that
+ *   environment is left out, listed as not checked, and the snapshot is `partial`. When no environment can be read
+ *   and one of them was refused or failed, the run fails.
  */
 export async function collectInventory(
   deps: CollectDeps,
@@ -85,13 +89,27 @@ export async function collectInventory(
     },
   };
   const warnings: InventoryWarning[] = [];
-  const envErrors = new Map<string, ApigeeNotFoundError>();
+  const envErrors = new Map<string, ApigeeClientError>();
   /** What a 404 removed from the run, in no particular order until assembly. */
   const vanished: string[] = [];
   /** Proxies `apis.list` omitted, with the per-proxy reads that were refused (403). */
   const unreadable = new Map<string, Set<ProxyRead>>();
 
-  /** Runs a read in the pool; an environment that is not found is recorded and gives `undefined`. */
+  /**
+   * Whether `error` costs only the environment being read: the API refused, failed or did not answer. Not when the
+   * run itself is over, nor when there are no credentials or an answer does not have the expected shape.
+   */
+  const local = (error: unknown): error is ApigeeClientError =>
+    !run.signal.aborted &&
+    (error instanceof ApigeeAuthError ||
+      error instanceof ApigeeRequestError ||
+      error instanceof ApigeeTimeoutError ||
+      error instanceof ApigeeNotFoundError);
+  const failed = (env: string, error: ApigeeClientError) => {
+    if (!envErrors.has(env)) envErrors.set(env, error);
+  };
+
+  /** Runs a read in the pool; a failure of the environment is recorded and gives `undefined`. */
   const inEnvironment = <T>(
     env: string,
     read: () => Promise<T>,
@@ -100,16 +118,19 @@ export async function collectInventory(
       try {
         return await read();
       } catch (error) {
-        if (error instanceof ApigeeNotFoundError && error.environment === env) {
-          if (!envErrors.has(env)) envErrors.set(env, error);
-          return undefined;
+        if (!local(error)) throw error;
+        // A 404 that does not name the environment is something else.
+        if (error instanceof ApigeeNotFoundError && error.environment !== env) {
+          throw error;
         }
-        throw error;
+        failed(env, error);
+        return undefined;
       }
     });
 
   /** Runs a read of one named item of an environment; a 404 on the item is a vanished resource. */
   const inEnvironmentItem = <T>(
+    env: string,
     what: string,
     read: () => Promise<T>,
   ): Promise<T | undefined> =>
@@ -121,7 +142,9 @@ export async function collectInventory(
           vanished.push(what);
           return undefined;
         }
-        throw error;
+        if (!local(error)) throw error;
+        failed(env, error);
+        return undefined;
       }
     });
 
@@ -352,6 +375,7 @@ export async function collectInventory(
           const targetServers = await Promise.all(
             (e.targetServerNames ?? []).map(name =>
               inEnvironmentItem(
+                e.env,
                 `target server "${name}" of environment "${e.env}"`,
                 () => reads.targetServer(organization, e.env, name, ctx),
               ),
@@ -360,6 +384,7 @@ export async function collectInventory(
           const flowHooks = await Promise.all(
             (e.hookPoints ?? []).map(point =>
               inEnvironmentItem(
+                e.env,
                 `flow hook ${point} of environment "${e.env}"`,
                 () => reads.flowHook(organization, e.env, point, ctx),
               ),
@@ -368,6 +393,16 @@ export async function collectInventory(
           return { e, targetServers, flowHooks };
         }),
     );
+
+    // Refused or failed, as opposed to absent from the organisation (404).
+    const unread = environments.filter(env => {
+      const error = envErrors.get(env);
+      return error !== undefined && !(error instanceof ApigeeNotFoundError);
+    });
+    // Nothing of any environment is an empty inventory, not a partial one: the run fails.
+    if (unread.length && environments.every(env => envErrors.has(env))) {
+      throw envErrors.get(unread[0]);
+    }
 
     // Assembly, in the order of the lists above: the result does not depend on which read finished first.
     for (const result of [...revisionResults, ...proxyKvmResults]) {
@@ -423,7 +458,15 @@ export async function collectInventory(
     };
 
     // ADR 0003 section 9: a proxy that a deployment or another source names and `apis.list` did not return.
-    const base = normalizeSnapshot(raw, startedAt.toISOString());
+    const normalised = normalizeSnapshot(raw, startedAt.toISOString());
+    // An environment that could not be read says nothing: not even the deployments the organisation listing named.
+    const unreadSet = new Set(unread);
+    const base = {
+      ...normalised,
+      deployments: normalised.deployments.filter(
+        d => !unreadSet.has(d.environment),
+      ),
+    };
     const unlisted = unique([
       ...base.unlisted,
       ...deployedAnywhere.filter(n => !listedSet.has(n)),
@@ -435,12 +478,16 @@ export async function collectInventory(
     const notChecked = unique([
       ...(base.notCheckedEnvironments ?? []),
       ...namedEnvironments.filter(n => n && !readEnvironments.has(n)),
+      ...unread,
     ]).sort();
     const snapshot: ObservedSnapshot = {
       ...base,
       ...(notChecked.length ? { notCheckedEnvironments: notChecked } : {}),
       unlisted,
-      coverage: unlisted.length || listingTruncated ? 'partial' : 'complete',
+      coverage:
+        unlisted.length || listingTruncated || unread.length
+          ? 'partial'
+          : 'complete',
     };
     if (!unlisted.length && listingTruncated) {
       const flowsTruncated = truncatedKinds.includes(true);
@@ -487,7 +534,7 @@ export async function collectInventory(
         .filter(env => envErrors.has(env))
         .map(environment => ({
           environment,
-          error: envErrors.get(environment) as ApigeeNotFoundError,
+          error: envErrors.get(environment) as ApigeeClientError,
         })),
       requests,
     };
