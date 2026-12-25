@@ -54,6 +54,7 @@ async function load(config: ApigeeExplorerConfig) {
     config,
     logger,
     reader: mockServices.urlReader.mock(),
+    now: () => NOW,
     scheduler: {
       scheduleTask: async (t: any) => {
         task = t.fn;
@@ -201,6 +202,214 @@ describe('the desired state of an organisation', () => {
     expect(source.get('org-c', NOW).status).toBe('not-configured');
     expect(lines('error')).toContain('organizations[].desiredState');
   });
+});
+
+/** A loader over a URL that never answers for `org-a` and a file for `org-b`, with its task run by hand. */
+async function hangingAndFile() {
+  const dir = directory();
+  write(dir, 'b.json', document('org-b', hoursBefore(1)));
+  const reader = mockServices.urlReader.mock();
+  reader.readUrl.mockImplementation(() => new Promise(() => {}));
+  let task: any;
+  const source = await createDesiredStateSource({
+    config: settings({
+      allowedFetchHosts: ['files.example.com'],
+      organizations: [
+        {
+          ...ONE[0],
+          desiredState: { url: 'https://files.example.com/a.json' },
+        },
+        {
+          name: 'org-b',
+          environments: ['env-a'],
+          desiredState: { path: 'b.json' },
+        },
+      ],
+      sources: { baseDir: dir },
+    }),
+    logger: mockServices.logger.mock(),
+    reader,
+    scheduler: {
+      scheduleTask: async (t: any) => {
+        task = t;
+      },
+    } as any,
+    now: () => NOW,
+  });
+  return { dir, reader, source, task };
+}
+
+const until = async (done: () => boolean) => {
+  const end = Date.now() + 2_000;
+  while (!done() && Date.now() < end) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+};
+
+describe('the organisations of one refresh', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('are each read whatever another one does, at every refresh', async () => {
+    const { dir, source, task } = await hangingAndFile();
+    for (const hours of [2, 1]) {
+      write(dir, 'b.json', document('org-b', hoursBefore(hours)));
+      const run = new AbortController();
+      const running = task.fn(run.signal);
+      await until(
+        () => source.get('org-b', NOW).generatedAt === hoursBefore(hours),
+      );
+      expect(source.get('org-b', NOW).generatedAt).toBe(hoursBefore(hours));
+      run.abort(new Error('end of the run'));
+      await running;
+    }
+  });
+
+  it('each have their own time limit, under the bound of the task', async () => {
+    const limits: AbortController[] = [];
+    const asked: number[] = [];
+    jest.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+      asked.push(ms);
+      const controller = new AbortController();
+      limits.push(controller);
+      return controller.signal;
+    });
+    const { source, task } = await hangingAndFile();
+    expect(task).toMatchObject({
+      id: 'desired-state-refresh',
+      scope: 'local',
+      frequency: { minutes: 30 },
+      timeout: { minutes: 11 },
+    });
+    const running = task.fn(new AbortController().signal);
+    await until(() => asked.length === 2);
+    expect(asked).toEqual([10 * 60_000, 10 * 60_000]);
+    limits[0].abort(Object.assign(new Error('late'), { name: 'TimeoutError' }));
+    await running;
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'absent',
+      errorClass: 'TimeoutError',
+    });
+    expect(source.get('org-b', NOW).status).toBe('loaded');
+  });
+
+  it('ends a read of a file that never answers', async () => {
+    const dir = directory();
+    write(dir, 'desired.json', document('org-a', hoursBefore(1)));
+    const promises = require('fs/promises');
+    jest
+      .spyOn(promises, 'realpath')
+      .mockImplementation(() => new Promise(() => {}));
+    const limit = new AbortController();
+    jest.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    const loader = await load(
+      settings({
+        organizations: ONE,
+        sources: { baseDir: dir, desiredState: { path: 'desired.json' } },
+      }),
+    );
+    const running = loader.refresh();
+    limit.abort(Object.assign(new Error('late'), { name: 'TimeoutError' }));
+    await running;
+    expect(loader.source.get('org-a', NOW)).toMatchObject({
+      status: 'absent',
+      errorClass: 'TimeoutError',
+    });
+  });
+
+  it('are not read from a host that is not allowed', async () => {
+    const reader = mockServices.urlReader.mock();
+    let task: any;
+    const source = await createDesiredStateSource({
+      config: settings({
+        allowedFetchHosts: ['files.example.com'],
+        organizations: ONE,
+        sources: {
+          desiredState: { url: 'https://elsewhere.example.com/a.json' },
+        },
+      }),
+      logger: mockServices.logger.mock(),
+      reader,
+      scheduler: {
+        scheduleTask: async (t: any) => {
+          task = t;
+        },
+      } as any,
+    });
+    await task.fn(new AbortController().signal);
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'absent',
+      errorClass: 'host-not-allowed',
+    });
+    expect(reader.readUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('an export that cannot be used', () => {
+  const empty = (generatedAt: string) => ({
+    ...document('org-a', generatedAt),
+    environments: [],
+  });
+
+  it('never replaces the last good one when dated ahead, and says so', async () => {
+    const { source, refresh, lines, dir } = await oneFile(
+      document('org-a', hoursBefore(1)),
+    );
+    write(dir, 'desired.json', document('org-a', hoursBefore(-72)));
+    await refresh();
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'loaded',
+      generatedAt: hoursBefore(1),
+      lastRead: 'invalid-update',
+    });
+    // Still not once the refused date is reached: nothing was kept of it.
+    expect(source.get('org-a', new Date(hoursBefore(-72))).generatedAt).toBe(
+      hoursBefore(1),
+    );
+    expect(lines('warn')).toContain('generated-at-in-future');
+    expect(lines('warn')).toContain('is still used');
+  });
+
+  it('is not kept when dated ahead with nothing before it', async () => {
+    const { source } = await oneFile(document('org-a', hoursBefore(-72)));
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'invalid',
+      input: { status: 'invalid' },
+      reason: 'generated-at-in-future',
+    });
+  });
+
+  it('never replaces one that lists environments by one that lists none', async () => {
+    const { source, refresh, lines, dir } = await oneFile(
+      document('org-a', hoursBefore(2)),
+    );
+    write(dir, 'desired.json', empty(hoursBefore(1)));
+    await refresh();
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'loaded',
+      generatedAt: hoursBefore(2),
+      lastRead: 'invalid-update',
+    });
+    expect(lines('warn')).toContain('lists no environment');
+    expect(lines('warn')).toContain('is still used');
+  });
+
+  it('accepts a first one that lists no environment, with a warning', async () => {
+    const { source, refresh, lines } = await oneFile(empty(hoursBefore(1)));
+    await refresh();
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'loaded',
+      lastRead: 'ok',
+    });
+    expect(lines('warn')).toContain('every deployment will count as unmanaged');
+  });
+
+  it('is invalid when the first read is too large', async () => {
+    const { source } = await oneFile(' '.repeat(10 * 1024 * 1024 + 1));
+    expect(source.get('org-a', NOW)).toMatchObject({
+      status: 'invalid',
+      lastRead: 'too-large',
+    });
+  }, 30_000);
 });
 
 describe('the desired state in the started plugin', () => {

@@ -50,11 +50,12 @@ Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)
 configuration, reads `spaces.json` when a source is configured, reads the annotated entities of the catalog, stores
 an inventory of the configured organisations on a schedule, and serves it, with the Spaces and the matrix, through a
 read API. The frontend shows it: a page of the Spaces and the matrix of a Space, also as a tab of its `System`. The
-plugin reads `desired-state.json` too; the drift engine is written and tested, but not called yet.
+plugin reads `desired-state.json` on a schedule; nothing compares it yet: the drift engine is written and tested,
+but not called.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
-  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, serves a read API, reads the team's spaces.json and the annotated catalog entities on a schedule, keeping the last valid result, and on a schedule a read-only client turns Apigee X Management API answers into a snapshot stored in PostgreSQL. The read API answers from that snapshot with the Spaces and matrix engines. Built and tested but not called by the plugin yet: a contract reader checks desired-state.json and feeds, with the snapshot, the drift engine.">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, serves a read API, reads the team's spaces.json and the annotated catalog entities on a schedule, keeping the last valid result, and on a schedule a read-only client turns Apigee X Management API answers into a snapshot stored in PostgreSQL. The read API answers from that snapshot with the Spaces and matrix engines. The desired-state source reads desired-state.json on a schedule and checks it against its contract. Built and tested but not called by the plugin yet: the drift engine, which compares it with the snapshot.">
 </picture>
 
 | Step | What the code does | Called by the plugin |
@@ -66,6 +67,7 @@ plugin reads `desired-state.json` too; the drift engine is written and tested, b
 | Spaces source | Reads `spaces.json` from a file or an allowed `https` URL on a schedule, and keeps the last valid one in memory | Yes |
 | Annotation source | Reads the `apigee.googleapis.com/` annotations of the catalog (read only) and turns them into Space claims per organization | Yes |
 | Contract readers | Turn the adopter's `spaces.json` and `desired-state.json` into typed data, or into located errors | Yes |
+| Desired-state source | Reads `desired-state.json` per organization on a schedule, refuses an unusable export and keeps the last good one in memory | Yes |
 | Spaces engine | From the proxy names, `spaces.json` and the annotations: one Space per proxy, unassigned, or a conflict | Yes |
 | Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Yes |
 | Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Not yet |

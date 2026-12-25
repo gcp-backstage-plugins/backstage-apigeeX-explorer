@@ -832,7 +832,7 @@ describe('drift.compareApiProducts', () => {
 });
 
 describe('organizations[].desiredState', () => {
-  const read = (desiredState: unknown) => {
+  const readSource = (desiredState: unknown) => {
     const result = readApigeeExplorerConfig({
       organizations: [{ name: 'org-a', environments: ['env-a'], desiredState }],
     });
@@ -842,12 +842,15 @@ describe('organizations[].desiredState', () => {
 
   it('is a source of its own', () => {
     expect(
-      read({ path: 'a.json' }).config.organizations[0].desiredState,
+      readSource({ path: 'a.json' }).config.organizations[0].desiredState,
     ).toEqual({ path: 'a.json' });
   });
 
   it('voids the drift section only when it is wrong', () => {
-    const result = read({ path: 'a.json', url: 'https://example.com/a.json' });
+    const result = readSource({
+      path: 'a.json',
+      url: 'https://example.com/a.json',
+    });
     expect(result.invalidSections).toEqual(['drift']);
     expect(result.config.organizations).toEqual([
       { name: 'org-a', environments: ['env-a'] },
