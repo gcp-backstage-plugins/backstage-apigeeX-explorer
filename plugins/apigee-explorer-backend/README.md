@@ -6,6 +6,8 @@ Backend plugin of the Apigee explorer (New Backend System). It registers under t
 
 `src/sources/` reads a contract document from a file or a URL and keeps the last valid one (LOT-033). `spaces.json` is its first user: read at start-up and then on the scheduler, in memory, by each instance ([where it is read from](../../HOW_TO_INTEGRATE.md#where-spacesjson-is-read-from)). No route serves it yet (LOT-011).
 
+`src/sources/catalogAnnotations.ts` reads the [annotated entities](../../HOW_TO_INTEGRATE.md#spaces-from-catalog-annotations) of the catalog (LOT-034) with `catalogServiceRef` and gives, per organisation, the `annotations` input of `resolveSpaces` and the lifecycle exception claims, with warnings. What a claim changes is decided by `checkAnnotationClaims` once the proxies are placed: never use the raw claims, and pass it `apigeeExplorer.annotations.lifecycleExceptions` (off by default). Read only, in memory, on each instance.
+
 Package layout and import boundaries: [ADR 0001](../../docs/adr/0001-architecture-and-package-layout.md). Not published yet.
 
 ## Inventory collector and snapshot store (LOT-008)

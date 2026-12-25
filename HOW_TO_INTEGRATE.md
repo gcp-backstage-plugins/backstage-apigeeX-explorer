@@ -297,6 +297,41 @@ An environment whose reads are refused (403), fail (5xx) or time out is left out
 are stored, the last content of that one is kept with its date, and the run is `partial`. When no environment can be
 read, or a read of the whole organisation fails, the run fails.
 
+#### Spaces from catalog annotations
+
+With or without a `spaces.json`, a Space can come from entities you already have
+([ADR 0005](docs/adr/0005-entity-model-and-annotations.md)):
+
+| Annotation | On | Value |
+|---|---|---|
+| `apigee.googleapis.com/space` | `System` | The Space id: 1 to 63 letters, digits, `-`, `_` or `.`, starting and ending with a letter or digit |
+| `apigee.googleapis.com/proxy-name` | `API`, `Component`, `Resource`, `System` | One proxy name, or several separated by commas. The entity is a member of the Space when it is the annotated `System` or its `spec.system` is |
+| `apigee.googleapis.com/organization` | any of these | The Apigee organisation; needed on an entity that names proxies when several are configured |
+| `apigee.googleapis.com/lifecycle-exception` | `API`, `Component`, `Resource` | Exception class of the proxies the entity names; ignored unless [accepted](#lifecycle-exceptions-set-by-annotation) |
+
+**What an annotation can and cannot change.** Anyone who may write an entity may write these annotations, so treat them
+as claims:
+
+- `spaces.json` always wins for the proxies it places. **Rely on a Space's `allowedEnvironments` only for proxies that
+  `spaces.json` places**: a proxy placed by annotation leaves its Space when a second Space claims it, and is then not
+  checked. The log says so, and the Space resolution lists the conflict (the API of issue #20 will show "not checked:
+  conflict").
+- The log reports annotations that add proxies to a Space declared in `spaces.json`; the placement keeps the entity
+  references.
+
+##### Lifecycle exceptions set by annotation
+
+They are **ignored unless `apigeeExplorer.annotations.lifecycleExceptions` is `true`** (default `false`), and the log
+then says how many there are. **Turn it on only if you trust everyone who can write a catalog entity.** When it is on,
+an exception applies only to a proxy placed in the Space of the entity (its annotated `System`), and two different
+classes there apply neither. This setting does not concern the `lifecycleException` of a proxy in `spaces.json`.
+
+Nothing is written to the catalog. The backend reads it with its own service credentials, at start-up and every
+`schedules.spaces.frequencyMinutes`, asking only for entities that carry one of these annotations, 500 at a time (more
+than 50 000 is refused rather than read in part). The keys are not configurable yet (issue #70). The log names entities
+and Spaces, never the value of an annotation. If the catalog cannot be read, the last result is kept, with its date;
+after a restart there is none until a read succeeds.
+
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the frontend route and the npm install commands; neither exists yet.
@@ -309,7 +344,8 @@ Yarn clones the repository, installs it and builds each package, once per commit
 
 **What you get today**: a backend plugin that checks the `apigeeExplorer` configuration, answers
 `GET /api/apigee-explorer/health`, reads `spaces.json` on a schedule when `sources.spaces` is set
-([below](#where-spacesjson-is-read-from)) and, once `organizations` is configured, **reads those Apigee organisations
+([below](#where-spacesjson-is-read-from)), reads the
+[annotated entities of your catalog](#spaces-from-catalog-annotations) when `organizations` is set, and, once `organizations` is configured, **reads those Apigee organisations
 on a schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
 ([inventory](#what-the-inventory-collector-needs)). Nothing serves that data yet: there is **no page**, no menu entry
 and no card (the frontend plugin only registers its id); the catalog module is empty and adds no entity;

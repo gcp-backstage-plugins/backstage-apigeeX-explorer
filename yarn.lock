@@ -1902,6 +1902,30 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@backstage/plugin-catalog-node@npm:^3.0.0":
+  version: 3.0.0
+  resolution: "@backstage/plugin-catalog-node@npm:3.0.0"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.0"
+    "@backstage/catalog-client": "npm:^1.16.4"
+    "@backstage/catalog-model": "npm:^1.10.3"
+    "@backstage/errors": "npm:^1.4.0"
+    "@backstage/plugin-catalog-common": "npm:^1.2.2"
+    "@backstage/plugin-permission-common": "npm:^0.9.13"
+    "@backstage/plugin-permission-node": "npm:^0.11.6"
+    "@backstage/types": "npm:^1.2.2"
+    "@opentelemetry/api": "npm:^1.9.0"
+    lodash: "npm:^4.17.21"
+    yaml: "npm:^2.0.0"
+  peerDependencies:
+    "@backstage/backend-test-utils": ^1.12.0
+  peerDependenciesMeta:
+    "@backstage/backend-test-utils":
+      optional: true
+  checksum: 10c0/5184d0c4d0a432e3496eed44663239ebb350a0fa6ef49f23273247252c8bfca0f186eb1d514382d19018fe0c49097f9b909961efd6fda86ceb041cb5fe5b468b
+  languageName: node
+  linkType: hard
+
 "@backstage/plugin-events-node@npm:^0.5.0":
   version: 0.5.0
   resolution: "@backstage/plugin-events-node@npm:0.5.0"
@@ -2313,9 +2337,12 @@ __metadata:
   dependencies:
     "@backstage/backend-plugin-api": "npm:^1.12.0"
     "@backstage/backend-test-utils": "npm:^1.12.0"
+    "@backstage/catalog-client": "npm:^1.16.4"
+    "@backstage/catalog-model": "npm:^1.10.3"
     "@backstage/cli": "npm:^0.36.8"
     "@backstage/config": "npm:^1.3.11"
     "@backstage/config-loader": "npm:^1.11.5"
+    "@backstage/plugin-catalog-node": "npm:^3.0.0"
     "@gcp-backstage/backstage-plugin-apigee-explorer-common": "workspace:^"
     "@types/express": "npm:^4.17.25"
     "@types/supertest": "npm:^7.2.1"

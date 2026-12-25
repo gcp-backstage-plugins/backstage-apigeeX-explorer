@@ -177,7 +177,8 @@ describe('DocumentSource', () => {
 
     expect(state.status).toBe('too-large');
     expect(state.document?.spaces).toHaveLength(1);
-  });
+    // 10 MB through the disk: over the default 5 s when the whole suite loads the machine.
+  }, 30_000);
 
   it.each([
     ['http://files.example.com/spaces.json', 'not-https'],

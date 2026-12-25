@@ -60,6 +60,7 @@ describe('readApigeeExplorerConfig', () => {
       },
       dormancy: { windows: [7, 30, 90], rules: [], exceptions: {} },
       links: {},
+      annotations: { lifecycleExceptions: false },
     });
   });
 
@@ -765,4 +766,37 @@ describe('readApigeeExplorerConfig', () => {
       ).toContain('host name');
     });
   });
+});
+
+describe('apigeeExplorer.annotations', () => {
+  const readWith = (annotations?: unknown) => {
+    const result = readApigeeExplorerConfig({
+      organizations: [{ name: 'demo-org', environments: ['env-a'] }],
+      ...(annotations === undefined ? {} : { annotations }),
+    });
+    if (!result.configured) throw new Error('not configured');
+    return result;
+  };
+
+  it('does not accept exceptions of annotations unless told to', () => {
+    expect(readWith().config.annotations.lifecycleExceptions).toBe(false);
+    expect(readWith({}).config.annotations.lifecycleExceptions).toBe(false);
+    expect(
+      readWith({ lifecycleExceptions: true }).config.annotations
+        .lifecycleExceptions,
+    ).toBe(true);
+  });
+
+  it.each(['yes', 'true', 1, null, []])(
+    'refuses %p, which is not a boolean, and stays off',
+    value => {
+      const result = readWith({ lifecycleExceptions: value });
+
+      expect(result.config.annotations.lifecycleExceptions).toBe(false);
+      expect(result.issues.map(i => i.path)).toEqual([
+        'apigeeExplorer.annotations.lifecycleExceptions',
+      ]);
+      expect(result.invalidSections).toEqual(['annotations']);
+    },
+  );
 });

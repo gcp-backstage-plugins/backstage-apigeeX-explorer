@@ -18,3 +18,11 @@ upgrade ([playbook](HOW_TO_INTEGRATE.md#upgrading-to-the-inventory-collector)):
 - **To upgrade without collecting:** remove `apigeeExplorer.organizations`, or set `apigeeExplorer.demo: true`.
 - A database that cannot be reached or migrated does not stop Backstage: the plugin logs it and collects nothing until
   the next restart.
+
+### The backend reads the software catalog (#19)
+
+With `apigeeExplorer.organizations` set, the upgrade makes it query,
+with its own service credentials and on `schedules.spaces`, the entities that carry an `apigee.googleapis.com/`
+annotation ([playbook](HOW_TO_INTEGRATE.md#spaces-from-catalog-annotations)). Read only; nothing to grant in Google
+Cloud. Lifecycle exceptions set by annotation are ignored unless `apigeeExplorer.annotations.lifecycleExceptions` is
+`true`.

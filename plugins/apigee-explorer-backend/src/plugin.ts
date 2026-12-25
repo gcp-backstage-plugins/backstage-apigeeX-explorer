@@ -2,6 +2,7 @@ import {
   coreServices,
   createBackendPlugin,
 } from '@backstage/backend-plugin-api';
+import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import {
   APIGEE_EXPLORER_PLUGIN_ID,
   formatConfigIssue,
@@ -10,6 +11,7 @@ import {
 import { Router } from 'express';
 import { createApigeeInventoryClient } from './apigee';
 import { scheduleInventory } from './collectors/inventory';
+import { createCatalogAnnotationsSource } from './sources/catalogAnnotations';
 import { createSpacesSource } from './sources/spaces';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
@@ -32,6 +34,8 @@ export function createApigeeExplorerPlugin(
           database: coreServices.database,
           scheduler: coreServices.scheduler,
           urlReader: coreServices.urlReader,
+          auth: coreServices.auth,
+          catalog: catalogServiceRef,
         },
         async init({
           httpRouter,
@@ -40,6 +44,8 @@ export function createApigeeExplorerPlugin(
           database,
           scheduler,
           urlReader,
+          auth,
+          catalog,
         }) {
           // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
           // itself always starts.
@@ -57,13 +63,27 @@ export function createApigeeExplorerPlugin(
               );
             }
             const { config: settings, invalidSections } = result;
-            // Served by the REST API of LOT-011.
-            await createSpacesSource({
+            // Served by the REST API of LOT-011. Both sources tell what the annotations change once placed.
+            let onSpaces = () => {};
+            const spaces = await createSpacesSource({
+              onRefresh: () => onSpaces(),
               config: settings,
               reader: urlReader,
               logger,
               scheduler,
             });
+            // Claims are per organisation: without one there is nothing to read them for.
+            if (settings.organizations.length) {
+              const annotations = await createCatalogAnnotationsSource({
+                spaces: spaces.getSpaces,
+                config: settings,
+                catalog,
+                auth,
+                logger,
+                scheduler,
+              });
+              onSpaces = annotations.reportPlacements;
+            }
             // The collector needs the organisations and the API it was told to call. Demo mode calls no API.
             if (
               !settings.demo &&

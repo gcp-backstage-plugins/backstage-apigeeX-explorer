@@ -29,6 +29,7 @@ const SECTIONS: ConfigSection[] = [
   'refresh',
   'dormancy',
   'links',
+  'annotations',
 ];
 const REFRESH_SCOPES: RefreshScope[] = [
   'inventory',
@@ -560,6 +561,7 @@ export function readApigeeExplorerConfig(
     },
     dormancy: { windows: [...D.dormancy.windows], rules: [], exceptions: {} },
     links: {},
+    annotations: { ...D.annotations },
   };
 
   const root = r.object(raw, ROOT);
@@ -779,6 +781,25 @@ export function readApigeeExplorerConfig(
   config.links = r.run('links', {}, () =>
     root.links === undefined ? {} : readLinks(r, root.links, `${ROOT}.links`),
   );
+
+  config.annotations = r.run('annotations', config.annotations, () => {
+    const out: ApigeeExplorerConfig['annotations'] = { ...config.annotations };
+    if (root.annotations === undefined) return out;
+    const p = `${ROOT}.annotations`;
+    const o = r.object(root.annotations, p);
+    if (!o) return out;
+    r.keys(o, ['lifecycleExceptions'], p);
+    if (o.lifecycleExceptions !== undefined) {
+      if (typeof o.lifecycleExceptions === 'boolean')
+        out.lifecycleExceptions = o.lifecycleExceptions;
+      else
+        r.add(
+          `${p}.lifecycleExceptions`,
+          `must be a boolean (got ${describe(o.lifecycleExceptions)})`,
+        );
+    }
+    return out;
+  });
 
   const invalidSections = [
     ...new Set(r.issues.map(i => i.section).filter(s => s !== 'root')),

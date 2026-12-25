@@ -13,6 +13,8 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-25 | `annotations.lifecycle-exception` | Lifecycle exceptions set by annotation are ignored by default: they count only with `apigeeExplorer.annotations.lifecycleExceptions: true`; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
+| 2026-12-25 | `deps.catalog-node` | The backend depends on `@backstage/plugin-catalog-node` to read the catalog; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
 | 2026-12-23 | `packages.publication` | The npm organisation `gcp-backstage` exists (created by the operator; the registry answers 200 for its scope), so the condition of this key and of `packages.npm-scope` is met; publishing still needs the operator's approval, the packages stay `private: true`; #123, #41, #2. | Operator, 2026-12-23 (orchestrator relay; gcp-backstage-plugins/backstage-apigeeX-explorer#2 comment) | in force |
 | 2026-12-23 | `schemas.id-base` | The `$id` of the suite's JSON Schemas has the base `https://github.com/gcp-backstage-plugins/<repo>/schemas/...`, one convention for the suite, as spend-protection uses today; it is an identifier and does not serve the schema. Reason: one convention for the suite; replaces the base that ADR 0002 writes, changed with #124. | Operator, 2026-12-23 (orchestrator relay) | in force |
 | 2026-12-23 | `packages.publication` | The four packages are renamed to the `@gcp-backstage` scope now; nothing is published before the operator has created the npm organisation `gcp-backstage` (the registry answers that the scope is not found). Reason: naming need not wait for publication; answers the confirmation `packages.npm-scope` left open (the organisation is not there yet); that row stays in force; #123, #41. | Operator, 2026-12-23 (orchestrator relay) | replaced by 2026-12-23 |
@@ -41,3 +43,17 @@ answers that are not standing rules.
 | 2026-11-28 | `deploy.reference` | Reference deployment, documented and tested first (never hard-coded, per `repo.genericity`): Backstage runs on Google Cloud with Google / Workspace federated sign-in; the backend reaches Apigee with its runtime identity (ADC, no key); GitHub Actions reach Google Cloud through Workload Identity Federation (OIDC, no long-lived key), and call "refresh now" with a short-lived federated token, no static secret. Other setups stay possible through configuration. | Operator, chat 2026-11-28 | in force |
 | 2026-11-28 | `agents.privileges` | The orchestrator and the sub-agents it starts share the same privileges: each may push its own `<type>/<short-name>` lot branch and open a draft PR for it; protected branches, merges, releases and repository settings stay operator-confirmed. | Operator, chat 2026-11-28 | in force |
 | 2026-11-28 | `review.coderabbit` | Agents request a CodeRabbit review with a `@coderabbitai review` comment when it is relevant (a PR moved to Ready, or a new head after a review round), since CodeRabbit does not review this repository automatically; `.harness/config.json` › `coderabbit.agent_requests_review` is `true`. | Operator, chat 2026-11-28 | in force |
+
+## Proposed, awaiting the operator (not binding)
+
+Choices a lot had to make. None is a decision until the operator accepts it and it gets a row above.
+
+- `annotations.organization` (2026-12-25, #19, PR #147): with several organisations configured, the
+  `apigee.googleapis.com/organization` annotation is required on an entity that names proxies; a `System` with neither
+  still declares its Space.
+- `annotations.lifecycle-exception-space` (2026-12-25, #19, PR #147): when exceptions set by annotation are on (row
+  `annotations.lifecycle-exception`), one counts only for a proxy placed in the entity's own Space, and two different
+  classes there give none.
+- `annotations.refresh` (2026-12-25, #19, PR #147): the catalog is read at the period of `schedules.spaces`; no key of
+  its own.
+

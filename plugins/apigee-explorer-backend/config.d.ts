@@ -93,6 +93,7 @@ export interface Config {
         /** @default 10 */
         timeoutMinutes?: number;
       };
+      /** The Spaces sources: `spaces.json` and the catalog annotations. */
       spaces?: {
         /** @default 30 */
         frequencyMinutes?: number;
@@ -181,6 +182,16 @@ export interface Config {
      */
     links?: {
       [name: string]: string;
+    };
+
+    /** The catalog annotations the backend reads (ADR 0005). */
+    annotations?: {
+      /**
+       * Take the lifecycle exceptions set by annotation. Turn it on only if you trust everyone who can write a
+       * catalog entity. When on, one applies only to a proxy placed in the Space of its entity.
+       * @default false
+       */
+      lifecycleExceptions?: boolean;
     };
   };
 }

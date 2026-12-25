@@ -36,6 +36,9 @@
   },
   "dependencies": {
     "@backstage/backend-plugin-api": "^1.12.0",
+    "@backstage/catalog-client": "^1.16.4",
+    "@backstage/catalog-model": "^1.10.3",
+    "@backstage/plugin-catalog-node": "^3.0.0",
     "@gcp-backstage/backstage-plugin-apigee-explorer-common": "workspace:^",
     "express": "^4.22.1",
     "google-auth-library": "^11.3.4"
