@@ -81,6 +81,7 @@ export async function collectInventory(
     signal: run.signal,
     onAttempt: () => {
       requests++;
+      options.onRequest?.();
     },
   };
   const warnings: InventoryWarning[] = [];
@@ -254,16 +255,17 @@ export async function collectInventory(
           revisions.map(({ proxy, revision }) =>
             pool.run(
               async (): Promise<ProxyReadResult<RawApiProxyRevision>> => {
+                const cached = options.revisionCache?.get(proxy, revision);
+                if (cached) return { outcome: 'read', value: cached };
                 try {
-                  return {
-                    outcome: 'read',
-                    value: await reads.revision(
-                      organization,
-                      proxy,
-                      revision,
-                      ctx,
-                    ),
-                  };
+                  const value = await reads.revision(
+                    organization,
+                    proxy,
+                    revision,
+                    ctx,
+                  );
+                  options.revisionCache?.add(value);
+                  return { outcome: 'read', value };
                 } catch (error) {
                   if (
                     error instanceof ApigeeNotFoundError &&

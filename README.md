@@ -47,37 +47,37 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 ## How it works
 
 Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)). Today the backend plugin checks its
-configuration and answers a health route. The Apigee client, the contract readers and the engines are written and
-tested, but the plugin does not call them yet.
+configuration, answers a health route and stores an inventory of the configured organisations on a schedule. The
+contract readers and the engines are written and tested, but the plugin does not call them yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
-  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, and answers GET /health. Built and tested but not called by the plugin yet: a read-only client turns Apigee X Management API answers into a snapshot, contract readers check spaces.json and desired-state.json, and both feed three pure engines, Spaces, matrix and drift.">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, answers GET /health, and on a schedule a read-only client turns Apigee X Management API answers into a snapshot stored in PostgreSQL. Built and tested but not called by the plugin yet: contract readers check spaces.json and desired-state.json, and feed, with the snapshot, three pure engines, Spaces, matrix and drift.">
 </picture>
 
 | Step | What the code does | Called by the plugin |
 |---|---|---|
 | Configuration check | Reads the `apigeeExplorer` section at start-up; each wrong key is logged by name, a missing section gives one warning, and the plugin starts in every case | Yes |
 | Health route | `GET /api/apigee-explorer/health` answers `status: ok` | Yes |
-| Read-only client | Sends only an allow-list of `GET` requests to the Apigee X Management API, with Application Default Credentials and a rate limit; its tests use the fixtures, not a real organization | Not yet |
-| Snapshot | One organization, normalized: what runs in each environment | Not yet |
+| Read-only client | Sends only an allow-list of `GET` requests to the Apigee X Management API, with Application Default Credentials and a rate limit; its tests use the fixtures, not a real organization | Yes |
+| Snapshot | One organization, normalized: what runs in each environment, stored in PostgreSQL by a scheduled task; a failed run keeps the previous one | Yes |
 | Contract readers | Turn the adopter's `spaces.json` and `desired-state.json` into typed data, or into located errors | Not yet |
 | Spaces engine | From the proxy names and `spaces.json`: one Space per proxy, unassigned, or a conflict | Not yet |
 | Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Not yet |
 | Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Not yet |
 
-Not there yet: scheduled collection, storage, the data API, the screens and the dormancy engine.
+Not there yet: the data API, the screens and the dormancy engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img src="docs/diagrams/architecture.svg" width="100%" alt="What Apigee X explorer is made of. The plugins folder holds four packages: the frontend plugin (no screen yet), the catalog module (empty) and the backend plugin plug into the adopter's Backstage app; frontend and backend import the common package. The backend holds a GET client for the Apigee X Management API, not called yet. The common package generates schemas; fixtures and templates are used by the tests. The workflows run scripts and the vendored harness checks, and call the workflows of the Belayline repository.">
+  <img src="docs/diagrams/architecture.svg" width="100%" alt="What Apigee X explorer is made of. The plugins folder holds four packages: the frontend plugin (no screen yet), the catalog module (empty) and the backend plugin plug into the adopter's Backstage app; frontend and backend import the common package. The backend holds a GET client for the Apigee X Management API, called by the inventory task. The common package generates schemas; fixtures and templates are used by the tests. The workflows run scripts and the vendored harness checks, and call the workflows of the Belayline repository.">
 </picture>
 
 | Part | Role | Linked to |
 |---|---|---|
 | `plugins/apigee-explorer` | Frontend plugin: registers, no screen yet | Plugs into the adopter's Backstage app; imports the common package |
 | `plugins/catalog-backend-module-apigee-explorer` | Optional catalog module: registers, empty | Plugs into the adopter's Backstage app |
-| `plugins/apigee-explorer-backend` | Backend plugin: configuration check, health route, read-only Apigee client | Plugs into the adopter's Backstage app; imports the common package; its client targets the Apigee X Management API, not called yet |
+| `plugins/apigee-explorer-backend` | Backend plugin: configuration check, health route, read-only Apigee client, inventory collector and snapshot store | Plugs into the adopter's Backstage app; imports the common package; reads the Apigee X Management API and writes to PostgreSQL |
 | `plugins/apigee-explorer-common` | Configuration reader, contracts (Zod), data model, engines | Generates `schemas/` |
 | `schemas/` | JSON Schemas of the adopter's two files | Generated, checked in CI |
 | `fixtures/` | Synthetic Apigee responses | Feed the tests of the common and backend packages |
@@ -104,7 +104,7 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 | LOT-005 | Domain model and synthetic Apigee organisation fixtures | 🔴 blocked | #11 |
 | LOT-006 | Plugin configuration: `config.d.ts`, validated reader, `templates/app-config.example.yaml` | 🟠 in review | #12 |
 | LOT-007 | Apigee Management API client: read-only, ADC, rate-limited, tested on recorded fixtures | 🔴 blocked | #14 |
-| LOT-008 | Snapshot store and scheduled inventory collector | 🔴 blocked | #15 |
+| LOT-008 | Snapshot store and scheduled inventory collector | 🔵 in progress | #15 |
 | LOT-009 | Spaces resolver (pure) | 🔴 blocked | #16 |
 | LOT-010 | Matrix builder (pure) | 🔴 blocked | #17 |
 | LOT-011 | Backend plugin: wiring and REST API (spaces, matrix, proxy detail, status) | 🔴 blocked | #20 |

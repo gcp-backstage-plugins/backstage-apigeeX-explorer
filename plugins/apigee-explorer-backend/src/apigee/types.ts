@@ -49,6 +49,13 @@ export interface CollectOptions {
    * return makes the snapshot `partial` (ADR 0003 section 9).
    */
   alsoNamedProxies?: string[];
+  /** Called at each HTTP attempt: the count of a run that fails. */
+  onRequest?: () => void;
+  /** Revision metadata already known (ADR 0003 decision 5): a hit is not read; what is read is handed over. */
+  revisionCache?: {
+    get(proxy: string, revision: string): RawApiProxyRevision | undefined;
+    add(revision: RawApiProxyRevision): void;
+  };
 }
 
 /** The result of a collection run. */

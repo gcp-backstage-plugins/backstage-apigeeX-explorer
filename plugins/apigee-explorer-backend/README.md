@@ -2,6 +2,20 @@
 
 Backend plugin of the Apigee explorer (New Backend System). It registers under the id `apigee-explorer` and answers `GET /api/apigee-explorer/health`.
 
-`src/apigee/` holds the read-only Apigee Management API client (LOT-007, [ADR 0003](../../docs/adr/0003-apigee-data-access.md)): Application Default Credentials, a rate limiter that defaults to the configured Management limit, retries with jittered backoff, and only the allow-listed `GET` methods (never a key value map entry). `collectInventory` reads one organisation into the observed snapshot. No collector, schedule or route uses it yet (LOT-008).
+`src/apigee/` holds the read-only Apigee Management API client (LOT-007, [ADR 0003](../../docs/adr/0003-apigee-data-access.md)): Application Default Credentials, a rate limiter that defaults to the configured Management limit, retries with jittered backoff, and only the allow-listed `GET` methods (never a key value map entry). `collectInventory` reads one organisation into the observed snapshot. The inventory collector below is its user; no route serves the result yet (LOT-011).
 
 Package layout and import boundaries: [ADR 0001](../../docs/adr/0001-architecture-and-package-layout.md). Not published yet.
+
+## Inventory collector and snapshot store (LOT-008)
+
+The scheduler task `inventory` (global scope, every `schedules.inventory.frequencyMinutes`) reads each configured organisation and stores it. One instance collects at a time (PostgreSQL advisory lock). A run that fails keeps the previous snapshot; an environment answered 404 keeps what was stored of it, flagged stale with its date. Nothing is collected in demo mode, with an invalid `organizations` or `apigee` section, or when the database is not PostgreSQL.
+
+Migrations (`migrations/`, forward only, never edit a released one) run at start, unless `backend.database.migrations.skip` is set: then the missing ones are logged and nothing is collected.
+
+| Table | Holds | Kept |
+|---|---|---|
+| `apigee_snapshots` | One row per organisation: `data`, the JSON of the latest snapshot and of the stale environments (at most 32 MiB), `format_version`, `collected_at` | Replaced by each successful or partial run; the row of an organisation removed from the configuration stays |
+| `apigee_revision_metadata` | Base paths, shared flows and target servers of a proxy revision | Served for 24 hours, removed after 7 days |
+| `apigee_collector_runs` | Per run and organisation: start, end, status (`running`, `succeeded`, `partial`, `failed`), error class, API calls, warnings (they name proxies and environments) | 30 days, the last one of each organisation always |
+
+`partial` means an environment could not be read or the snapshot's `coverage` is not `complete`. A reader takes the JSON as stored: a field added by a later release is neither required nor dropped.

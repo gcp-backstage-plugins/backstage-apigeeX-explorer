@@ -8,43 +8,90 @@ import {
   readApigeeExplorerConfig,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { Router } from 'express';
+import { createApigeeInventoryClient } from './apigee';
+import { scheduleInventory } from './collectors/inventory';
+import { prepareDatabase } from './store/database';
+import { SnapshotStore } from './store/snapshotStore';
+
+/** The plugin, with the Apigee client of the caller: the tests serve recorded answers through it. */
+export function createApigeeExplorerPlugin(
+  overrides: {
+    apigeeClient?: typeof createApigeeInventoryClient;
+  } = {},
+) {
+  const apigeeClient = overrides.apigeeClient ?? createApigeeInventoryClient;
+  return createBackendPlugin({
+    pluginId: APIGEE_EXPLORER_PLUGIN_ID,
+    register(env) {
+      env.registerInit({
+        deps: {
+          httpRouter: coreServices.httpRouter,
+          config: coreServices.rootConfig,
+          logger: coreServices.logger,
+          database: coreServices.database,
+          scheduler: coreServices.scheduler,
+        },
+        async init({ httpRouter, config, logger, database, scheduler }) {
+          // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
+          // itself always starts.
+          const result = readApigeeExplorerConfig(
+            config.getOptional('apigeeExplorer'),
+          );
+          if (!result.configured) {
+            logger.warn(
+              'apigeeExplorer is not configured: the plugin starts and does nothing until the section exists',
+            );
+          } else {
+            for (const issue of result.issues) {
+              logger.error(
+                `Invalid configuration, ${formatConfigIssue(issue)}`,
+              );
+            }
+            const { config: settings, invalidSections } = result;
+            // The collector needs the organisations and the API it was told to call. Demo mode calls no API.
+            if (
+              !settings.demo &&
+              settings.organizations.length &&
+              !invalidSections.includes('apigee')
+            ) {
+              const knex = await prepareDatabase(database, logger);
+              if (knex) {
+                await scheduleInventory(
+                  scheduler,
+                  settings.schedules.inventory,
+                  {
+                    knex,
+                    store: new SnapshotStore(knex),
+                    client: apigeeClient({
+                      baseUrl: settings.apigee.baseUrl,
+                      managementPerMinute:
+                        settings.apigee.rateLimits.managementPerMinute,
+                      runTimeoutMs:
+                        settings.schedules.inventory.timeoutMinutes * 60_000,
+                      logger,
+                    }),
+                    organizations: settings.organizations,
+                    logger,
+                  },
+                );
+              }
+            }
+          }
+
+          const router = Router();
+          router.get('/health', (_req, res) => {
+            res.json({ status: 'ok' });
+          });
+          httpRouter.use(router);
+        },
+      });
+    },
+  });
+}
 
 /**
  * Backend plugin of the Apigee explorer (New Backend System).
  *
  * @public
  */
-export const apigeeExplorerPlugin = createBackendPlugin({
-  pluginId: APIGEE_EXPLORER_PLUGIN_ID,
-  register(env) {
-    env.registerInit({
-      deps: {
-        httpRouter: coreServices.httpRouter,
-        config: coreServices.rootConfig,
-        logger: coreServices.logger,
-      },
-      async init({ httpRouter, config, logger }) {
-        // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
-        // itself always starts. The collectors that consume the result arrive in later lots.
-        const result = readApigeeExplorerConfig(
-          config.getOptional('apigeeExplorer'),
-        );
-        if (!result.configured) {
-          logger.warn(
-            'apigeeExplorer is not configured: the plugin starts and does nothing until the section exists',
-          );
-        } else {
-          for (const issue of result.issues) {
-            logger.error(`Invalid configuration, ${formatConfigIssue(issue)}`);
-          }
-        }
-
-        const router = Router();
-        router.get('/health', (_req, res) => {
-          res.json({ status: 'ok' });
-        });
-        httpRouter.use(router);
-      },
-    });
-  },
-});
+export const apigeeExplorerPlugin = createApigeeExplorerPlugin();

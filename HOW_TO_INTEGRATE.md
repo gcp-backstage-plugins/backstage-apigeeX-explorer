@@ -212,7 +212,13 @@ Two rules already hold, whatever the final document says:
   that role in the
   [predefined roles reference](https://docs.cloud.google.com/iam/docs/roles-permissions/apigee)).
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): `docs/iam-permissions.md` does not exist yet.
+> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): `docs/iam-permissions.md` does not exist yet. Until it does, the
+> permissions the inventory collector uses, as the method pages state them, are `apigee.environments.list`,
+> `apigee.proxies.list`, `apigee.proxyrevisions.get`, `apigee.sharedflows.list`, `apigee.deployments.list`,
+> `apigee.targetservers.list`, `apigee.targetservers.get`, `apigee.flowhooks.list`, `apigee.flowhooks.getSharedFlow`
+> and `apigee.keyvaluemaps.list`
+> ([ADR 0003, amendment LOT-007](docs/adr/0003-apigee-data-access.md#amendment-2026-11-30-lot-007-issue-14-the-deployments-listing-and-what-the-method-pages-state)).
+> That a custom role with exactly these is enough has **not been tested live** (LOT-027).
 
 ## Phase 5. Install and configure the Backstage packages
 
@@ -238,6 +244,18 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
+#### What the inventory collector needs
+
+- **PostgreSQL** in `backend.database`
+  ([database service](https://backstage.io/docs/backend-system/core-services/database)); with another client, such as
+  the SQLite of a local Backstage, the plugin logs why and collects nothing. It creates its tables at start; with
+  `backend.database.migrations.skip` it logs the missing migrations and collects nothing.
+- **Application Default Credentials** for the backend, holding the read permissions of phase 4.
+- Settings: `schedules.inventory` (default every 30 minutes, 10 minutes per organisation) and
+  `apigee.rateLimits.managementPerMinute`.
+
+The log says each run: deployments stored and API calls made, or why it failed (the previous snapshot is then kept).
+
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the frontend route and the npm install commands; neither exists yet.
@@ -248,11 +266,13 @@ The packages are not on npm yet: your application takes them from this repositor
 [how gcp-core does it](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/master/docs/adr/0004-distribution-as-git-dependency.md)).
 Yarn clones the repository, installs it and builds each package, once per commit.
 
-**What you get today**: a backend plugin that checks the `apigeeExplorer` configuration and answers
-`GET /api/apigee-explorer/health`. **It does nothing else yet**: it does not call Apigee, so it needs no cloud access,
-no IAM grant and no database of its own; there is **no page**, no menu entry and no card (the frontend plugin only
-registers its id); the catalog module is empty and adds no entity; `demo: true` serves no synthetic data. It has no
-shadow mode because it writes nothing. Phases 2 to 4 are not needed to install it.
+**What you get today**: a backend plugin that checks the `apigeeExplorer` configuration, answers
+`GET /api/apigee-explorer/health` and, once `organizations` is configured, **reads those Apigee organisations on a
+schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
+([inventory](#what-the-inventory-collector-needs)). Nothing serves that data yet: there is **no page**, no menu entry
+and no card (the frontend plugin only registers its id); the catalog module is empty and adds no entity;
+`demo: true` serves no synthetic data and collects nothing. It writes nothing to Google Cloud. Without
+`organizations` it needs no cloud access, no IAM grant and no database of its own.
 
 **Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes), on the **new backend system** and the
 **new frontend system** (there is no legacy frontend export), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
