@@ -1,7 +1,9 @@
 import { Alert } from '@backstage/ui';
 import type { DataStatus } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 
-const SENTENCES: Record<Exclude<DataStatus, 'ok'>, [string, string]> = {
+type NotOk = Exclude<DataStatus, 'ok'>;
+
+const SENTENCES: Record<NotOk, [string, string]> = {
   collecting: [
     'Collecting',
     'The first collection has not finished: there is nothing to show yet.',
@@ -20,16 +22,25 @@ const SENTENCES: Record<Exclude<DataStatus, 'ok'>, [string, string]> = {
   ],
 };
 
-/** Why an answer carries no data. */
-export function StatusNotice(props: { status: Exclude<DataStatus, 'ok'> }) {
-  const [title, description] = SENTENCES[props.status];
+/** An answer that is not `ok` and still holds something. */
+const PARTIAL: Partial<Record<NotOk, string>> = {
+  collecting:
+    'A source was not read yet: what is shown is not complete, and nothing missing from it is a fact.',
+  unavailable:
+    'A source cannot be read: what is shown is not complete, and nothing missing from it is a fact.',
+};
+
+export function StatusNotice(props: { status: NotOk; withData?: boolean }) {
+  const [title, empty] = SENTENCES[props.status];
   return (
     <Alert
       role="status"
-      status={props.status === 'unavailable' ? 'warning' : 'info'}
+      status={
+        props.status === 'unavailable' || props.withData ? 'warning' : 'info'
+      }
       icon
-      title={title}
-      description={description}
+      title={props.withData ? 'Not complete' : title}
+      description={(props.withData && PARTIAL[props.status]) || empty}
     />
   );
 }

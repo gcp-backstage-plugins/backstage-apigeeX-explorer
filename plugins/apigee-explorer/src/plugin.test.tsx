@@ -1,5 +1,6 @@
 import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { EntityProvider } from '@backstage/plugin-catalog-react';
+import { PageBlueprint } from '@backstage/frontend-plugin-api';
 import {
   EntityCardBlueprint,
   EntityContentBlueprint,
@@ -12,6 +13,7 @@ import { fakeApi } from './testData';
 
 const makeContent = jest.spyOn(EntityContentBlueprint, 'make');
 const makeCard = jest.spyOn(EntityCardBlueprint, 'make');
+const makePage = jest.spyOn(PageBlueprint, 'make');
 
 const entity = (
   kind: string,
@@ -50,6 +52,17 @@ describe('the frontend plugin', () => {
     expect(apigeeExplorerPlugin.pluginId).toBe('apigee-explorer');
     expect(apigeeExplorerPlugin.title).toBe('Apigee explorer');
     expect(apigeeExplorerPlugin.icon).toBeDefined();
+  });
+
+  it('has a page of its own, registered for the navigation, in both systems', () => {
+    require('./plugin');
+    const { params } = makePage.mock.calls[0][0] as any;
+    expect(params).toMatchObject({
+      path: '/apigee-explorer',
+      title: 'Apigee explorer',
+    });
+    expect(params.routeRef).toBeDefined();
+    expect(require('./index').ApigeeExplorerPage).toBeDefined();
   });
 
   it('offers the tab on a System that carries the Space annotation only', () => {
@@ -106,7 +119,9 @@ describe('the frontend plugin', () => {
       await screen.findByRole('heading', { name: 'Payments' }),
     ).toBeInTheDocument();
     await inApp(<EntityApigeeExplorerCard />, entity('API', PROXY));
-    expect(await screen.findByText('billing-api')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Apigee API proxies' }),
+    ).toBeInTheDocument();
   });
 
   it('legacy export: without the annotation, says which one is missing', async () => {

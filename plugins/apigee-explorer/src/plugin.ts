@@ -2,6 +2,8 @@ import {
   createApiFactory as createLegacyApiFactory,
   createComponentExtension,
   createPlugin,
+  createRoutableExtension,
+  createRouteRef as createLegacyRouteRef,
   discoveryApiRef as legacyDiscoveryApiRef,
   fetchApiRef as legacyFetchApiRef,
 } from '@backstage/core-plugin-api';
@@ -9,8 +11,10 @@ import {
   ApiBlueprint,
   createApiFactory,
   createFrontendPlugin,
+  createRouteRef,
   discoveryApiRef,
   fetchApiRef,
+  PageBlueprint,
 } from '@backstage/frontend-plugin-api';
 import {
   EntityCardBlueprint,
@@ -31,6 +35,21 @@ const api = ApiBlueprint.make({
         factory: deps => new ApigeeExplorerClient(deps),
       }),
     ),
+});
+
+const rootRouteRef = createRouteRef();
+
+/** The page of the plugin: it is what gives it an entry in the navigation of the application. */
+const page = PageBlueprint.make({
+  params: {
+    path: '/apigee-explorer',
+    title: 'Apigee explorer',
+    routeRef: rootRouteRef,
+    loader: () =>
+      import('./components/ExplorerPage').then(m =>
+        createElement(m.ExplorerPage),
+      ),
+  },
 });
 
 const spaceTab = EntityContentBlueprint.make({
@@ -65,7 +84,12 @@ export const apigeeExplorerPlugin = createFrontendPlugin({
   title: 'Apigee explorer',
   icon,
   info: { packageJson: () => import('../package.json') },
-  extensions: [api, spaceTab, proxyCard],
+  routes: { root: rootRouteRef },
+  extensions: [api, page, spaceTab, proxyCard],
+});
+
+const legacyRootRouteRef = createLegacyRouteRef({
+  id: APIGEE_EXPLORER_PLUGIN_ID,
 });
 
 /**
@@ -85,7 +109,22 @@ export const apigeeExplorerLegacyPlugin = createPlugin({
       factory: deps => new ApigeeExplorerClient(deps),
     }),
   ],
+  routes: { root: legacyRootRouteRef },
 });
+
+/**
+ * The page of the plugin for the legacy frontend system: mount it at `/apigee-explorer`.
+ *
+ * @public
+ */
+export const ApigeeExplorerPage = apigeeExplorerLegacyPlugin.provide(
+  createRoutableExtension({
+    name: 'ApigeeExplorerPage',
+    component: () =>
+      import('./components/ExplorerPage').then(m => m.ExplorerPage),
+    mountPoint: legacyRootRouteRef,
+  }),
+);
 
 /**
  * The Space tab of a `System`, for the legacy `EntityLayout`.

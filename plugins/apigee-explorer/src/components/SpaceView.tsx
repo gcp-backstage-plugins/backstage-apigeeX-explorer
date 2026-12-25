@@ -1,10 +1,12 @@
 /** One Space: the Space tab of a `System`, and the Space chosen on the page of the plugin. */
 import { useApi } from '@backstage/core-plugin-api';
-import { Box, Flex, Skeleton, Text, VisuallyHidden } from '@backstage/ui';
+import { Box, Flex, Skeleton, VisuallyHidden } from '@backstage/ui';
 import { useCallback, useState } from 'react';
 import { apigeeExplorerApiRef } from '../api';
 import { LoadError } from './LoadError';
+import { loadSpace } from './loadSpace';
 import { OrganizationChoice, organizationsOf } from './OrganizationChoice';
+import { SpaceMatrix } from './SpaceMatrix';
 import { StatusNotice } from './StatusNotice';
 import { useLoad } from './useLoad';
 
@@ -16,13 +18,15 @@ export function SpaceView(props: { spaceId: string; organization?: string }) {
   const organization = props.organization ?? chosen;
   const read = useCallback(
     () =>
-      api.getSpaceMatrix(spaceId, { organization }).catch(error => {
+      loadSpace(api, spaceId, organization).catch(error => {
         setOrganizations(known => organizationsOf(error) ?? known);
         throw error;
       }),
     [api, spaceId, organization],
   );
   const { loading, data, error, reload } = useLoad(read);
+  const answer = data?.answer;
+  const shown = Boolean(answer?.matrix && answer.space);
   return (
     <Box p="4">
       <Flex direction="column" gap="3">
@@ -46,14 +50,10 @@ export function SpaceView(props: { spaceId: string; organization?: string }) {
             onRetry={reload}
           />
         ) : null}
-        {data && data.status !== 'ok' ? (
-          <StatusNotice status={data.status} />
+        {answer && answer.status !== 'ok' ? (
+          <StatusNotice status={answer.status} withData={shown} />
         ) : null}
-        {data?.status === 'ok' && data.space ? (
-          <Text as="h2" variant="title-small" weight="bold">
-            {data.space.title ?? data.space.id}
-          </Text>
-        ) : null}
+        {shown ? <SpaceMatrix loaded={data!} /> : null}
       </Flex>
     </Box>
   );

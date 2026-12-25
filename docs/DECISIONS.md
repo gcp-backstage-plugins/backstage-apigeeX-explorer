@@ -65,3 +65,7 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   revisions name; `/inventory` accepts any service principal the permission allows, not only the catalog's.
 - `collector.spaces-names` (2026-12-25, #20): the proxy names of `spaces.json` are given to the collector only with one
   organisation configured, since the file names none.
+- `ui.explorer-page` (2026-12-25, #23): the frontend also has its own page, `/apigee-explorer` (the Spaces and the
+  matrix of one), so that the plugin has a navigation entry; ADR 0001 names a tab and a card only.
+- `ui.matrix-loading` (2026-12-25, #23): the screen reads every page of a Space and searches and filters itself, fifty
+  rows drawn at a time; the API gets no search parameter.

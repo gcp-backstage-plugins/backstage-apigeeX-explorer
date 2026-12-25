@@ -7,6 +7,7 @@
 export { apigeeExplorerPlugin as default } from './plugin';
 export {
   apigeeExplorerLegacyPlugin,
+  ApigeeExplorerPage,
   EntityApigeeExplorerCard,
   EntityApigeeExplorerContent,
 } from './plugin';

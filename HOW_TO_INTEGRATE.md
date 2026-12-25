@@ -153,8 +153,7 @@ schema refuses `?`, brackets, braces, `**`, a bare `*`, spaces, non-ASCII charac
 characters (`schemas/README.md` lists them), so your JSON Schema validator catches them. An explicit name beats a pattern. Write
 `"schemaVersion": "1.1"`. If the platform team restricts where a Space deploys, list the environment names in its
 `allowedEnvironments` (leave it out for no restriction; never an empty list). The deployments outside the list will be
-reported by the [API](#the-read-api) (the Space matrix and the proxy detail); the screens that show them are planned
-(issue #23). The plugin reads the configured environments only: the others that a deployment
+reported by the [API](#the-read-api) and shown by the [screens](#the-screens) on the matrix of the Space. The plugin reads the configured environments only: the others that a deployment
 names are reported as "not checked", never as compliant, so configure every environment you want checked (or
 `environments: all`). Validate the file before committing it, with any JSON Schema validator that supports draft
 2020-12, against the schema file. Some rules cannot be expressed in JSON Schema and are checked by the plugin's reader
@@ -398,7 +397,23 @@ organisation a proxy belongs to.
 
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the frontend route and the npm install commands; neither exists yet.
+#### The screens
+
+The frontend plugin gives, built with `@backstage/ui`:
+
+- **a page**, `/apigee-explorer`, with its entry (icon and title) in the navigation: the Spaces and the matrix of the
+  one chosen (`?space=<id>`, `?organization=<name>` with several);
+- **a tab** "Apigee" on a `System` annotated `apigee.googleapis.com/space`: the matrix of that Space, one row per proxy
+  or shared flow and one column per environment, with search and filters;
+- **a card** on an `API`, `Component` or `Resource` annotated `apigee.googleapis.com/proxy-name`. It only names the
+  proxies for now (issue #24).
+
+The application imports the style sheet of `@backstage/ui` once (`import '@backstage/ui/css/styles.css';` in
+`packages/app/src/index.tsx`; a new application has it). Who sees the screens' data is decided by
+`apigee-explorer.read`: without it they say "no access". Read the banner above a table before the table: it says what
+is missing, not read or old.
+
+> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the npm install commands.
 
 ### Install from GitHub
 
@@ -411,13 +426,14 @@ Yarn clones the repository, installs it and builds each package, once per commit
 ([below](#where-spacesjson-is-read-from)), reads the
 [annotated entities of your catalog](#spaces-from-catalog-annotations) when `organizations` is set, and, once `organizations` is configured, **reads those Apigee organisations
 on a schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
-([inventory](#what-the-inventory-collector-needs)). There is **no page**, no menu entry
-and no card (the frontend plugin only registers its id); the catalog module is empty and adds no entity;
+([inventory](#what-the-inventory-collector-needs)). The frontend plugin gives
+the [screens](#the-screens); the catalog module is empty and adds no entity;
 `demo: true` serves no synthetic data and collects nothing. It writes nothing to Google Cloud. Without
 `organizations` it needs no cloud access, no IAM grant and no database of its own.
 
 **Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes), on the **new backend system** and the
-**new frontend system** (there is no legacy frontend export), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
+**new frontend system** (a legacy application uses the named exports of the frontend package,
+[its README](plugins/apigee-explorer/README.md#install)), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
 to `github.com` from the machines that install; `<sha>`, the full commit of this repository you install (a commit of
 `master`, or the one of the pull request you were asked to try).
 

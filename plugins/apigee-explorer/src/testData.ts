@@ -168,6 +168,7 @@ export function matrixAnswer(
         }
       : {}),
     staleDeployments: [],
+    revision: 'r1',
     ...overrides,
   };
 }
@@ -201,6 +202,8 @@ export function spacesAnswer(
     conflictCount: 1,
     unassigned: ['legacy-api', 'probe-api'],
     unassignedCount: 2,
+    ignoredExceptions: [],
+    ignoredExceptionCount: 0,
     page: { limit: 200, offset: 0, total: 2 },
     ...overrides,
   };
@@ -212,6 +215,7 @@ export function statusAnswer(): StatusResponse {
     configured: true,
     demo: false,
     invalidSections: [],
+    invalidKeys: [],
     storage: { status: 'ok' },
     collector: { enabled: true },
     organizations: [{ name: 'example-org', environments: ['dev'] }],
