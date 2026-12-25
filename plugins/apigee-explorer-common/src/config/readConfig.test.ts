@@ -830,3 +830,30 @@ describe('drift.compareApiProducts', () => {
     expect(result.invalidSections).toEqual(['drift']);
   });
 });
+
+describe('organizations[].desiredState', () => {
+  const read = (desiredState: unknown) => {
+    const result = readApigeeExplorerConfig({
+      organizations: [{ name: 'org-a', environments: ['env-a'], desiredState }],
+    });
+    if (!result.configured) throw new Error('not configured');
+    return result;
+  };
+
+  it('is a source of its own', () => {
+    expect(
+      read({ path: 'a.json' }).config.organizations[0].desiredState,
+    ).toEqual({ path: 'a.json' });
+  });
+
+  it('voids the drift section only when it is wrong', () => {
+    const result = read({ path: 'a.json', url: 'https://example.com/a.json' });
+    expect(result.invalidSections).toEqual(['drift']);
+    expect(result.config.organizations).toEqual([
+      { name: 'org-a', environments: ['env-a'] },
+    ]);
+    expect(result.issues[0].path).toContain(
+      'apigeeExplorer.organizations[0].desiredState',
+    );
+  });
+});

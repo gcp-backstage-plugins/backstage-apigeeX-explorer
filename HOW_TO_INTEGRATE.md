@@ -94,6 +94,14 @@ declare them in `apiProducts` (schema 1.1) only if your IaC manages them, becaus
 declare is then `unmanaged`. `environments` and `proxies` are compared as sets (their order means nothing), and operation groups are not compared: the finding of a product that has one says so.
 Reading the products and showing the result are planned (issues #15 and #28).
 
+**Where the plugin reads it.** `apigeeExplorer.sources.desiredState` (`url` or `path`, the rules of
+[`spaces.json`](#where-spacesjson-is-read-from)); with several organisations,
+`apigeeExplorer.organizations[].desiredState`, one document each. It is read every
+`schedules.desiredState.frequencyMinutes`. A document of another organisation is refused, naming both. A document
+older than `drift.maxDesiredAgeHours` (default 48) is stale, and one dated more than five minutes ahead is invalid:
+drift is concluded from neither. A failed or refused read keeps the last valid document and the backend log says so,
+without the URL.
+
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,
 with the Apigee API field each attribute is compared with, in [`schemas/README.md`](schemas/README.md). Only the
 identity fields are required (the header, the organization, the environment names, the `name` of each resource, the

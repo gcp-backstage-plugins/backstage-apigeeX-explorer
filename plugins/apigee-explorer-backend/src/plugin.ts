@@ -16,6 +16,7 @@ import { raceAbort } from './apigee/abort';
 import { scheduleInventory } from './collectors/inventory';
 import { createCatalogAnnotationsSource } from './sources/catalogAnnotations';
 import { createSpacesSource } from './sources/spaces';
+import { createDesiredStateSource } from './sources/desiredState';
 import { CollectorOffReason, createRouter, RouterOptions } from './router';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
@@ -101,6 +102,14 @@ export function createApigeeExplorerPlugin(
               scheduler,
             });
             spacesState = spaces.getSpaces;
+            if (loaded.organizations.length) {
+              await createDesiredStateSource({
+                config: loaded,
+                reader: urlReader,
+                logger,
+                scheduler,
+              });
+            }
             // Claims are per organisation: without one there is nothing to read them for.
             if (loaded.organizations.length) {
               const annotations = await createCatalogAnnotationsSource({
