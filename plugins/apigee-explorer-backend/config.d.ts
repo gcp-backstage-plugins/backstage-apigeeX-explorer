@@ -7,7 +7,7 @@ export interface Config {
    * Merging config files: objects merge deeply; a list (`organizations`, `rules`, ...) from a later file replaces
    * the whole list of an earlier one, so define a list in one file only (ADR 0007 §6).
    *
-   * Without this section the plugin starts and logs one warning (the API status arrives with LOT-011).
+   * Without this section the plugin starts and logs one warning (`GET /v1/status` says `not-configured`).
    */
   apigeeExplorer?: {
     /**
@@ -55,8 +55,17 @@ export interface Config {
       environments: string[] | 'all';
     }>;
 
-    /** Where the two contract documents are read from: exactly one of `url` or `path` each. */
+    /**
+     * Where the two contract documents are read from: exactly one of `url` or `path` each. A `url` must be https, on
+     * a host of `allowedFetchHosts`, and readable by Backstage's URL reader (an integration, or
+     * `backend.reading.allow`).
+     */
     sources?: {
+      /**
+       * Directory a `path` source must stay in, symbolic links resolved. A relative `path` starts from it. Default:
+       * the working directory of the backend.
+       */
+      baseDir?: string;
       spaces?: { url?: string; path?: string };
       desiredState?: { url?: string; path?: string };
     };
@@ -84,6 +93,7 @@ export interface Config {
         /** @default 10 */
         timeoutMinutes?: number;
       };
+      /** The Spaces sources: `spaces.json` and the catalog annotations. */
       spaces?: {
         /** @default 30 */
         frequencyMinutes?: number;
@@ -172,6 +182,16 @@ export interface Config {
      */
     links?: {
       [name: string]: string;
+    };
+
+    /** The catalog annotations the backend reads (ADR 0005). */
+    annotations?: {
+      /**
+       * Take the lifecycle exceptions set by annotation. Turn it on only if you trust everyone who can write a
+       * catalog entity. When on, one applies only to a proxy placed in the Space of its entity.
+       * @default false
+       */
+      lifecycleExceptions?: boolean;
     };
   };
 }

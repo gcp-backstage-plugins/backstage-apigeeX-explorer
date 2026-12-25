@@ -19,7 +19,8 @@
 # (Application Default Credentials). A key named token, secret, password or similar is reported at start-up.
 #
 # A configuration change takes effect at the next backend start. Without an `apigeeExplorer` section the plugin
-# starts and logs one warning (the status shown by the plugin API arrives with the backend API lot).
+# starts and logs one warning (GET /api/apigee-explorer/v1/status says it is not configured). Reading the API needs the permission
+# apigee-explorer.read; it is not a key of this file but a rule of YOUR permission policy.
 
 apigeeExplorer:
   # 🚧 Planned (LOT-012): serve synthetic data and require no organisation (zero-configuration trial). Default false.
@@ -38,6 +39,8 @@ apigeeExplorer:
 
   # YOUR Apigee organisations and their environments. No default: nothing is discovered.
   # The environments are the matrix columns, in this order. At least one organisation, and one environment each.
+  # Once set, the backend reads them on `schedules.inventory` and stores the result: it needs PostgreSQL in
+  # backend.database, and Application Default Credentials with read access (HOW_TO_INTEGRATE.md, phases 4 and 5).
   # `environments: all` (a string instead of a list) is an explicit opt-in to every environment of the organisation.
   organizations:
     - name: <apigee-org>
@@ -45,11 +48,18 @@ apigeeExplorer:
         - <env-name-1>
         - <env-name-2>
 
-  # Where the two contract documents are read from: exactly one of `url` or `path` per document.
-  # A URL is read through Backstage's URL reader, so its host must also be allowed below.
+  # Where the two contract documents are read from: exactly one of `url` or `path` per document. Only `spaces` is read
+  # today; `desiredState` comes with drift. A document is refused over 10 MB; the last valid one is kept.
+  # - A `url` must be https, on a host listed in `allowedFetchHosts` below, and readable by Backstage's URL reader:
+  #   an entry of `integrations` (its credential is used), or `backend.reading.allow` for a plain web server.
+  # - A `path` must stay in `baseDir` (default: the working directory of the backend).
   # sources:
   #   spaces:
   #     url: https://example.com/<path>/spaces.json
+  #   # or a file:
+  #   # spaces:
+  #   #   path: spaces.json
+  #   # baseDir: <directory-of-the-documents>
   #   desiredState:
   #     path: <path-to>/desired-state.json
 
@@ -68,6 +78,7 @@ apigeeExplorer:
     desiredState:
       frequencyMinutes: 30
       timeoutMinutes: 10
+    # spaces.json and the catalog annotations.
     spaces:
       frequencyMinutes: 30
       timeoutMinutes: 10
@@ -125,3 +136,10 @@ apigeeExplorer:
   # in the path and query only. None is built in: without a template no link is rendered.
   # links:
   #   <link-name>: https://<console-host>/<path>/{organization}/{environment}?proxy={proxy}
+
+  # The catalog annotations (apigee.googleapis.com/...) the backend reads.
+  annotations:
+    # Take the lifecycle exceptions set by annotation (`.../lifecycle-exception`). Off: they are ignored, and the log
+    # says how many. Turn it on only if you trust everyone who can write a catalog entity.
+    lifecycleExceptions: false
+

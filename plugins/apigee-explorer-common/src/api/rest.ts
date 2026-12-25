@@ -1,0 +1,465 @@
+import { z } from 'zod';
+
+/**
+ * Contracts of the REST API `/api/apigee-explorer/v1` (LOT-011): the backend validates its inputs and its answers with
+ * them, `openapi.json` of the backend package is generated from them, and the frontend and the catalog module type
+ * their clients with them. Plain JSON: timestamps are RFC 3339 strings.
+ */
+
+/** Page size when `limit` is not given. @public */
+export const DEFAULT_PAGE_LIMIT = 200;
+/** Largest page, and the bound of every other list of an answer; a larger `limit` is clamped. @public */
+export const MAX_PAGE_LIMIT = 1000;
+
+/**
+ * State of the data of an answer. `ok`: the data is there. `collecting`: nothing to serve yet. `not-configured`: no
+ * organisation is configured, or the collector is off and nothing is stored. `no-spaces`: every source was read and
+ * none declares a Space. `unavailable`: the database, a configured source, or its configuration cannot be read. With
+ * a source not read yet or not readable, the answer is never `ok` (`sources` says which): what it holds is what is
+ * known, and nothing absent from it is a fact.
+ *
+ * @public
+ */
+export const dataStatusSchema = z.enum([
+  'ok',
+  'collecting',
+  'not-configured',
+  'no-spaces',
+  'unavailable',
+]);
+/** @public */
+export type DataStatus = z.infer<typeof dataStatusSchema>;
+
+const count = z.number().int().min(0);
+
+/**
+ * Why the data of an organisation is not to be read as complete and current. `outdated`: older than two periods and one
+ * timeout of the inventory collector.
+ *
+ * @public
+ */
+export const freshnessWarningSchema = z.enum([
+  'collector-off',
+  'last-run-failed',
+  'outdated',
+  'partial',
+  'environments-not-checked',
+  'environments-stale',
+]);
+/** @public */
+export type FreshnessWarning = z.infer<typeof freshnessWarningSchema>;
+
+/** The last collection that ended. Its warnings are counted by code: their messages are only in the run log. */
+export const lastRunSchema = z.object({
+  status: z.enum(['succeeded', 'partial', 'failed', 'skipped']),
+  startedAt: z.string(),
+  endedAt: z.string().optional(),
+  errorClass: z.string().optional(),
+  apiCalls: count.optional(),
+  warningCounts: z.array(z.object({ code: z.string(), count })),
+});
+
+/** How old and how complete the stored inventory of an organisation is. @public */
+export const freshnessSchema = z.object({
+  collectedAt: z.string().optional(),
+  coverage: z.enum(['complete', 'partial']).optional(),
+  notCheckedEnvironments: z.array(z.string()),
+  unlistedCount: count,
+  staleEnvironments: z.array(
+    z.object({
+      environment: z.string(),
+      collectedAt: z.string(),
+      errorClass: z.string().optional(),
+    }),
+  ),
+  failedEnvironments: z.array(
+    z.object({ environment: z.string(), errorClass: z.string() }),
+  ),
+  lastRun: lastRunSchema.optional(),
+  warnings: z.array(freshnessWarningSchema),
+});
+/** @public */
+export type Freshness = z.infer<typeof freshnessSchema>;
+
+const spacesSourceStatus = z.enum([
+  'not-configured',
+  'loading',
+  'ok',
+  'stale',
+  'invalid-update',
+  'too-large',
+  'refused',
+  /** `apigeeExplorer.sources` is invalid: whether a file is meant cannot be told. */
+  'invalid-configuration',
+]);
+const annotationsStatus = z.enum([
+  'off',
+  'loading',
+  'ok',
+  'stale',
+  'unavailable',
+]);
+
+/** State of the two Spaces sources. @public */
+export const sourcesSchema = z.object({
+  spaces: z.object({
+    status: spacesSourceStatus,
+    fetchedAt: z.string().optional(),
+  }),
+  annotations: z.object({
+    status: annotationsStatus,
+    fetchedAt: z.string().optional(),
+  }),
+});
+/** @public */
+export type Sources = z.infer<typeof sourcesSchema>;
+
+const sourceDetails = z.object({
+  spaces: sourcesSchema.shape.spaces.extend({
+    checkedAt: z.string().optional(),
+    errorClass: z.string().optional(),
+    errorCount: count,
+    errors: z.array(z.object({ path: z.string(), message: z.string() })),
+    warningCount: count,
+  }),
+  annotations: sourcesSchema.shape.annotations.extend({
+    checkedAt: z.string().optional(),
+    errorClass: z.string().optional(),
+    warningCount: count,
+    warnings: z.array(
+      z.object({
+        code: z.string(),
+        entity: z.string(),
+        other: z.string().optional(),
+      }),
+    ),
+  }),
+});
+
+const page = z.object({ limit: count, offset: count, total: count });
+/** @public */
+export type Page = z.infer<typeof page>;
+
+const assignment = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('assigned'), space: z.string() }),
+  z.object({ status: z.literal('unassigned') }),
+  z.object({ status: z.literal('conflict'), spaces: z.array(z.string()) }),
+]);
+
+const names = z.array(z.string());
+const revision = z.object({
+  revision: z.string(),
+  deployStartTime: z.string().optional(),
+});
+const cell = z.discriminatedUnion('status', [
+  z.object({
+    environment: z.string(),
+    status: z.literal('deployed'),
+    revisions: z.array(revision),
+    sharedFlows: names.optional(),
+    targetServers: names.optional(),
+  }),
+  z.object({ environment: z.string(), status: z.literal('absent') }),
+  z.object({
+    environment: z.string(),
+    status: z.literal('unknown'),
+    reason: z.enum(['environment-not-collected', 'inventory-incomplete']),
+  }),
+]);
+const row = z.object({
+  kind: z.enum(['proxy', 'sharedFlow']),
+  name: z.string(),
+  listed: z.boolean(),
+  cells: z.array(cell),
+  revisionSkew: z.enum(['yes', 'no', 'unknown']),
+  proxyKeyValueMaps: names.optional(),
+  space: assignment.optional(),
+});
+/** The `Matrix` DTO of `api/matrix.ts`; a test of the backend checks that nothing of it is dropped. */
+const matrix = z.object({
+  organization: z.string(),
+  collectedAt: z.string(),
+  coverage: z.enum(['complete', 'partial']),
+  unlisted: names,
+  notCheckedEnvironments: names,
+  environments: z.array(
+    z.object({
+      name: z.string(),
+      collected: z.boolean(),
+      resources: z
+        .object({
+          targetServers: names,
+          flowHooks: z.array(
+            z.object({
+              hookPoint: z.string(),
+              sharedFlow: z.string().optional(),
+            }),
+          ),
+          keyValueMaps: names,
+        })
+        .optional(),
+    }),
+  ),
+  organizationKeyValueMaps: names,
+  rows: z.array(row),
+});
+
+const spaceDescription = z.object({
+  id: z.string(),
+  declared: z.boolean(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  owner: z.string().optional(),
+  domain: z.string().optional(),
+});
+
+/** A Space of an organisation. @public */
+export const spaceSummarySchema = spaceDescription.extend({
+  allowedEnvironments: names.optional(),
+  proxyCount: count,
+  conflictCount: count,
+  /** Deployments outside `allowedEnvironments`; absent without a restriction. */
+  outsideAllowedCount: count.optional(),
+});
+/** @public */
+export type SpaceSummary = z.infer<typeof spaceSummarySchema>;
+
+const conflict = z.object({
+  proxy: z.string(),
+  spaces: names,
+  layer: z.enum(['name', 'pattern', 'annotation']),
+});
+
+const finding = z.object({
+  proxy: z.string(),
+  space: z.string(),
+  environment: z.string(),
+  revisions: names,
+  allowedEnvironments: names,
+});
+const restrictionWarning = z.object({
+  code: z.literal('unknown-environment'),
+  space: z.string(),
+  path: z.string(),
+});
+
+const overridden = z.object({
+  proxy: z.string(),
+  space: z.string(),
+  claimedSpaces: names,
+  entities: names,
+});
+const joined = z.object({
+  proxy: z.string(),
+  space: z.string(),
+  entities: names,
+});
+const ignoredException = z.object({
+  proxy: z.string(),
+  entity: z.string(),
+  reason: z.enum(['not-accepted', 'outside-space', 'conflicting']),
+  other: z.string().optional(),
+});
+
+/** What a stale environment held when it was last read: old content, told as old. */
+const staleDeployment = z.object({
+  environment: z.string(),
+  collectedAt: z.string(),
+  kind: z.enum(['proxy', 'sharedFlow']),
+  name: z.string(),
+  revision: z.string(),
+});
+
+const dataAnswer = {
+  status: dataStatusSchema,
+  organization: z.string().optional(),
+  freshness: freshnessSchema.optional(),
+  sources: sourcesSchema,
+  /**
+   * Changes when the snapshot, `spaces.json` or the annotations do: pages of one list that do not share it were read
+   * on different data.
+   */
+  revision: z.string().optional(),
+};
+
+/** `GET /v1/health`. @public */
+export const healthResponseSchema = z.object({ status: z.literal('ok') });
+
+/** `GET /v1/status`. @public */
+export const statusResponseSchema = z.object({
+  status: dataStatusSchema,
+  configured: z.boolean(),
+  demo: z.boolean(),
+  invalidSections: names,
+  /** The configuration keys at fault, never their values. */
+  invalidKeys: names,
+  storage: z.object({
+    status: z.enum(['ok', 'unavailable', 'not-used']),
+    reason: z
+      .enum(['setup-failed', 'unsupported-database', 'schema-behind'])
+      .optional(),
+  }),
+  collector: z.object({
+    enabled: z.boolean(),
+    reason: z
+      .enum([
+        'no-organization',
+        'demo-mode',
+        'invalid-apigee-section',
+        'storage-unavailable',
+      ])
+      .optional(),
+  }),
+  organizations: z.array(
+    z.object({
+      name: z.string(),
+      environments: z.union([names, z.literal('all')]),
+      freshness: freshnessSchema.optional(),
+    }),
+  ),
+  sources: sourceDetails,
+  /** How to declare a Space, when none is. */
+  help: z.string().optional(),
+});
+/** @public */
+export type StatusResponse = z.infer<typeof statusResponseSchema>;
+
+/** `GET /v1/spaces`: the page is over `spaces`; the other lists are bounded and counted. @public */
+export const spacesResponseSchema = z.object({
+  ...dataAnswer,
+  spaces: z.array(spaceSummarySchema),
+  conflicts: z.array(conflict),
+  conflictCount: count,
+  /** Present with `ok` only: a proxy is in no Space only once every configured source was read. */
+  unassigned: names.optional(),
+  unassignedCount: count.optional(),
+  /** Ignored lifecycle exceptions of the proxies in no Space or in a conflict. */
+  ignoredExceptions: z.array(ignoredException),
+  ignoredExceptionCount: count,
+  page,
+});
+/** @public */
+export type SpacesResponse = z.infer<typeof spacesResponseSchema>;
+
+/**
+ * `GET /v1/spaces/{id}/matrix`: the page is over the rows of `matrix` (the proxies of the Space, then the shared flows
+ * they name). Findings and overrides are those of the proxies of the whole Space, bounded and counted.
+ *
+ * @public
+ */
+export const spaceMatrixResponseSchema = z.object({
+  ...dataAnswer,
+  space: spaceSummarySchema.optional(),
+  matrix: matrix.optional(),
+  page,
+  conflicts: z.array(conflict),
+  environmentRestriction: z
+    .object({
+      allowedEnvironments: names,
+      /** `partial`: the absence of a finding proves nothing. */
+      coverage: z.enum(['complete', 'partial']),
+      notCheckedEnvironments: names,
+      notCheckedProxies: z.array(
+        z.object({ proxy: z.string(), reason: z.literal('conflict') }),
+      ),
+      findings: z.array(finding),
+      findingCount: count,
+      warnings: z.array(restrictionWarning),
+    })
+    .optional(),
+  overrides: z
+    .object({
+      overridden: z.array(overridden),
+      joined: z.array(joined),
+      ignoredExceptions: z.array(ignoredException),
+    })
+    .optional(),
+  staleDeployments: z.array(staleDeployment),
+});
+/** @public */
+export type SpaceMatrixResponse = z.infer<typeof spaceMatrixResponseSchema>;
+
+/** `GET /v1/proxies/{name}`. @public */
+export const proxyResponseSchema = z.object({
+  ...dataAnswer,
+  proxy: z
+    .object({
+      name: z.string(),
+      listed: z.boolean(),
+      revisions: names,
+      latestRevisionId: z.string().optional(),
+      createdAt: z.string().optional(),
+      lastModifiedAt: z.string().optional(),
+      environments: names,
+      row,
+      /** Metadata of the revisions deployed somewhere; a list the API did not fill is absent. */
+      revisionInfo: z.array(
+        z.object({
+          revision: z.string(),
+          basepaths: names.optional(),
+          sharedFlows: names.optional(),
+          targetServers: names.optional(),
+        }),
+      ),
+      /** Absent while the placement is unknown (`spaces.json` not read yet). */
+      space: assignment.optional(),
+      placedBy: z.enum(['name', 'pattern', 'annotation']).optional(),
+      /** The class that counts: of `spaces.json`, else of an accepted annotation. */
+      lifecycleException: z.string().optional(),
+      environmentRestriction: z
+        .object({
+          status: z.enum(['checked', 'not-restricted', 'not-checked-conflict']),
+          allowedEnvironments: names.optional(),
+          coverage: z.enum(['complete', 'partial']).optional(),
+          notCheckedEnvironments: names.optional(),
+          findings: z.array(finding).optional(),
+        })
+        .optional(),
+      override: overridden.optional(),
+      ignoredExceptions: z.array(ignoredException),
+      staleDeployments: z.array(staleDeployment),
+    })
+    .optional(),
+});
+/** @public */
+export type ProxyResponse = z.infer<typeof proxyResponseSchema>;
+
+/**
+ * `GET /v1/inventory`, for services (the catalog module): the page is over `proxies`; `spaces` are those of the proxies
+ * of the page. A consumer that replaces what it holds does so only with `status: ok`, every page read with the same
+ * `revision`, and knows that with `coverage: partial` a proxy may be missing.
+ *
+ * @public
+ */
+export const inventoryResponseSchema = z.object({
+  ...dataAnswer,
+  spaces: z.array(spaceDescription),
+  proxies: z.array(
+    z.object({
+      name: z.string(),
+      listed: z.boolean(),
+      assignment,
+      deployedEnvironments: names,
+    }),
+  ),
+  page,
+});
+/** @public */
+export type InventoryResponse = z.infer<typeof inventoryResponseSchema>;
+
+/** The error envelope of the suite (SUITE.md §5). @public */
+export const errorResponseSchema = z.object({
+  error: z.object({
+    code: z.enum([
+      'INVALID_REQUEST',
+      'UNAUTHENTICATED',
+      'FORBIDDEN',
+      'NOT_FOUND',
+      'INTERNAL',
+    ]),
+    message: z.string(),
+    details: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
+/** @public */
+export type ErrorResponse = z.infer<typeof errorResponseSchema>;

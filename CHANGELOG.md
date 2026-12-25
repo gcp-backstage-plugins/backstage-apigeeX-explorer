@@ -1,0 +1,47 @@
+# Changelog
+
+Changes an adopter has to know about. Nothing is released yet: entries are by pull request.
+
+## Unreleased
+
+### The first screens (#22, #23)
+
+- The frontend plugin adds the page `/apigee-explorer` with a navigation entry, a tab on the `System` of a Space and a
+  card (names only) on entities that name a proxy ([playbook](HOW_TO_INTEGRATE.md#the-screens)).
+- The entry and the tab are visible to everybody; without `apigee-explorer.read` they say "no access".
+- New peer dependency of the frontend package: `@backstage/ui`; the application imports its style sheet.
+
+### The backend serves a read API (#20)
+
+- New routes under `/api/apigee-explorer/v1` ([playbook](HOW_TO_INTEGRATE.md#the-read-api)). **With Backstage
+  permissions enabled, allow `apigee-explorer.read`** to whoever may see the organisation's proxy inventory.
+- `GET /v1/health` is public (suite contract). `GET /health` stays, behind the default policy.
+- The database is now used whenever `organizations` is set, also in demo mode or with an invalid `apigee` section, so
+  that what is stored can be served.
+- With one organisation configured, a proxy name of `spaces.json` that Apigee does not list now makes the inventory
+  `partial`, and the empty cells `unknown`.
+- No answer is `ok` while a Spaces source was not read
+  ([table](HOW_TO_INTEGRATE.md#sources-and-answers)).
+
+### Read this before upgrading: the backend now calls Apigee and uses its database (#145)
+
+Until now the backend plugin only checked its configuration. **With `apigeeExplorer.organizations` set, the upgrade
+makes it read those Apigee organisations on a schedule and store the result**, with no other switch. Before you
+upgrade ([playbook](HOW_TO_INTEGRATE.md#upgrading-to-the-inventory-collector)):
+
+- **Grant** the backend's identity the read permissions of
+  [phase 4](HOW_TO_INTEGRATE.md#phase-4-iam) on each organisation, and give it Application Default Credentials.
+- **Database:** `backend.database` must be PostgreSQL. The plugin creates three tables at start, so its database user
+  needs what Backstage needs for any plugin database. With SQLite (or another client) the backend starts, the plugin
+  logs why, and nothing is collected.
+- **To upgrade without collecting:** remove `apigeeExplorer.organizations`, or set `apigeeExplorer.demo: true`.
+- A database that cannot be reached or migrated does not stop Backstage: the plugin logs it and collects nothing until
+  the next restart.
+
+### The backend reads the software catalog (#19)
+
+With `apigeeExplorer.organizations` set, the upgrade makes it query,
+with its own service credentials and on `schedules.spaces`, the entities that carry an `apigee.googleapis.com/`
+annotation ([playbook](HOW_TO_INTEGRATE.md#spaces-from-catalog-annotations)). Read only; nothing to grant in Google
+Cloud. Lifecycle exceptions set by annotation are ignored unless `apigeeExplorer.annotations.lifecycleExceptions` is
+`true`.
