@@ -1,8 +1,5 @@
-/** The last drift report of each organisation (LOT-019), and whether the evaluation after it failed. */
-import type {
-  DesiredStateDocument,
-  DriftReport,
-} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+/** The last drift report of each organisation (LOT-019), and what is kept of its desired state. */
+import type { DriftReport } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import type { Knex } from './database';
 import { MAX_SNAPSHOT_BYTES, SnapshotTooLargeError } from './snapshotStore';
 
@@ -11,61 +8,29 @@ export interface StoredDrift {
   evaluatedAt: string;
   /** `collectedAt` of the snapshot compared. */
   observedAt: string;
-  /** A digest of the desired state compared. */
-  desiredDigest: string;
-}
-
-/** The state of the row, without the report. */
-export interface DriftState {
-  inputDigest?: string;
-  failedAt?: string;
-  errorClass?: string;
 }
 
 export class DriftStore {
   constructor(private readonly knex: Knex) {}
 
-  async loadDesired(
+  private async column<T>(
     organization: string,
-  ): Promise<DesiredStateDocument | undefined> {
+    column: string,
+  ): Promise<T | undefined> {
     const row = await this.knex('apigee_drift_reports')
       .where({ organization })
-      .select('desired_document')
+      .select(column)
       .first();
-    return row?.desired_document ? JSON.parse(row.desired_document) : undefined;
+    return row?.[column] ?? undefined;
   }
 
-  async saveDesired(
-    organization: string,
-    document: DesiredStateDocument,
-  ): Promise<void> {
-    await this.knex('apigee_drift_reports')
-      .insert({ organization, desired_document: JSON.stringify(document) })
-      .onConflict('organization')
-      .merge(['desired_document']);
-  }
-
-  async state(organization: string): Promise<DriftState> {
-    const row = await this.knex('apigee_drift_reports')
-      .where({ organization })
-      .select('input_digest', 'failed_at', 'error_class')
-      .first();
-    if (!row) return {};
-    return {
-      inputDigest: row.input_digest ?? undefined,
-      failedAt: row.failed_at
-        ? new Date(row.failed_at).toISOString()
-        : undefined,
-      errorClass: row.error_class ?? undefined,
-    };
+  inputDigest(organization: string): Promise<string | undefined> {
+    return this.column(organization, 'input_digest');
   }
 
   async report(organization: string): Promise<StoredDrift | undefined> {
-    const row = await this.knex('apigee_drift_reports')
-      .where({ organization })
-      .select('data')
-      .first();
-    return row?.data ? JSON.parse(row.data) : undefined;
+    const data = await this.column<string>(organization, 'data');
+    return data ? JSON.parse(data) : undefined;
   }
 
   async save(
@@ -78,26 +43,26 @@ export class DriftStore {
       throw new SnapshotTooLargeError();
     }
     await this.knex('apigee_drift_reports')
-      .insert({
-        organization,
-        data,
-        input_digest: inputDigest,
-        failed_at: null,
-        error_class: null,
-      })
+      .insert({ organization, data, input_digest: inputDigest })
       .onConflict('organization')
-      .merge();
+      .merge(['data', 'input_digest']);
   }
 
-  /** The previous report stays. */
-  async fail(
-    organization: string,
-    errorClass: string,
-    at: Date,
-  ): Promise<void> {
+  loadDesired(organization: string): Promise<number | undefined> {
+    return this.column(organization, 'desired_environments');
+  }
+
+  async saveDesired(organization: string, environments: number): Promise<void> {
     await this.knex('apigee_drift_reports')
-      .insert({ organization, failed_at: at, error_class: errorClass })
+      .insert({ organization, desired_environments: environments })
       .onConflict('organization')
-      .merge(['failed_at', 'error_class']);
+      .merge(['desired_environments']);
+  }
+
+  /** Removes what is kept of the organisations that have no desired state any more. */
+  async keepOnly(organizations: string[]): Promise<void> {
+    await this.knex('apigee_drift_reports')
+      .whereNotIn('organization', organizations)
+      .delete();
   }
 }

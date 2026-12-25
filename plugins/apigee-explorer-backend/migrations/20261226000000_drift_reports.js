@@ -9,10 +9,8 @@ exports.up = async function up(knex) {
     // What the report was computed from, and the report with its dates as JSON text; null until one succeeded.
     table.text('input_digest');
     table.text('data');
-    table.timestamp('failed_at', { useTz: true });
-    table.text('error_class');
-    // The last good desired state (#158): an empty export after a restart is compared with it.
-    table.text('desired_document');
+    // Of the last good desired state, only what the next one is compared with (#158): how many environments it lists.
+    table.integer('desired_environments');
   });
 };
 

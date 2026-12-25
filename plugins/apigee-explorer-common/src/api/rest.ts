@@ -406,7 +406,7 @@ const environmentCounts = z.object({
 
 /**
  * `GET /v1/drift/summary`: `counts.total` adds the report-level deviations to those of the findings. `bySpace` counts
- * the proxies of each Space and their key value maps; `outsideSpaces` those of the proxies of no Space.
+ * the proxies of each Space and their key value maps; `outsideSpaces` what no Space holds (`/v1/drift/unplaced`).
  *
  * @public
  */
@@ -428,6 +428,21 @@ export const driftSummaryResponseSchema = z.object({
 });
 /** @public */
 export type DriftSummaryResponse = z.infer<typeof driftSummaryResponseSchema>;
+
+/**
+ * `GET /v1/drift/unplaced`: the findings that belong to no Space: proxies in none, shared flows nothing is told to
+ * use. Deviations first.
+ *
+ * @public
+ */
+export const driftUnplacedResponseSchema = z.object({
+  ...driftAnswer,
+  findings: z.array(driftFinding),
+  counts: driftCounts.optional(),
+  page: page,
+});
+/** @public */
+export type DriftUnplacedResponse = z.infer<typeof driftUnplacedResponseSchema>;
 
 /**
  * `GET /v1/spaces/{id}/drift`: the findings of the proxies of the Space and of their key value maps, and those it

@@ -11,7 +11,8 @@ import {
   DesiredStateDocument,
   DesiredStateSummary,
   DriftFinding,
-  MatrixRow,
+  resolveSpaces,
+  DataStatus,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { createHash } from 'node:crypto';
 import type {
@@ -20,6 +21,7 @@ import type {
 } from '../sources/desiredState';
 import type { DriftStore, StoredDrift } from '../store/driftStore';
 import type { SnapshotStore } from '../store/snapshotStore';
+import { key, OrganizationView } from './views';
 
 export const desiredSummary = (
   state: DesiredStateOfOrganization,
@@ -69,7 +71,7 @@ export interface DriftServiceOptions {
 export class DriftService {
   private readonly memo = new Map<
     string,
-    { digest: string; evaluation: StoredDrift }
+    { digest: string; evaluation: StoredDrift; stored: boolean }
   >();
 
   constructor(private readonly options: DriftServiceOptions) {}
@@ -83,75 +85,78 @@ export class DriftService {
   }
 
   /**
-   * The report for what is held now. It never throws for a comparison that fails: the previous report is then given,
-   * flagged, and the failure is kept with it.
+   * The report for what is held now. A request writes nothing: only the task, with `store`, keeps the report. A
+   * comparison that fails gives the previous report, flagged; a database that cannot be read or written throws.
    */
   async evaluate(
     organization: string,
     state: DesiredStateOfOrganization,
+    { store = false } = {},
   ): Promise<DriftResult> {
     const { snapshots, reports, config, logger } = this.options;
     // Not configured, or not read yet (as after a restart): nothing to compare with.
     if (!state.input) return { outdated: false };
     const version = await snapshots.version(organization);
     if (version === undefined) return { outdated: false };
-    const desired = desiredDigest(state);
-    const digest = hash([version, desired, config.drift]);
+    const digest = hash([version, desiredDigest(state), config.drift]);
 
-    const kept = this.memo.get(organization);
-    if (kept?.digest === digest) {
-      return { evaluation: kept.evaluation, outdated: false };
-    }
-    const row = await reports.state(organization);
-    if (row.inputDigest === digest) {
-      const evaluation = await reports.report(organization);
-      if (evaluation) {
-        this.memo.set(organization, { digest, evaluation });
-        return { evaluation, outdated: false };
+    let kept = this.memo.get(organization);
+    if (kept?.digest !== digest) {
+      kept = undefined;
+      if ((await reports.inputDigest(organization)) === digest) {
+        const evaluation = await reports.report(organization);
+        if (evaluation) kept = { digest, evaluation, stored: true };
       }
     }
-    const at = this.now();
-    try {
-      const { snapshot } = await snapshots.getStored(organization);
-      if (!snapshot) return { outdated: false };
-      const report = computeDrift(state.input, snapshot, {
-        now: at,
-        maxDesiredAgeHours: config.drift.maxDesiredAgeHours,
-        exclusions: config.drift.exclusions,
-        compareApiProducts: config.drift.compareApiProducts,
-      });
-      const evaluation = {
-        report,
-        evaluatedAt: at.toISOString(),
-        observedAt: snapshot.collectedAt,
-        desiredDigest: desired,
-      };
-      await reports.save(organization, digest, evaluation);
-      this.memo.set(organization, { digest, evaluation });
-      logger.info(
-        `Drift of "${organization}": ${report.counts.deviations} deviation(s)`,
-      );
-      return { evaluation, outdated: false };
-    } catch (error) {
-      const errorClass = (error as Error)?.name ?? 'unknown';
-      logger.warn(
-        `Drift of "${organization}": the evaluation failed (${errorClass}), the previous report is kept`,
-      );
-      await reports.fail(organization, errorClass, at);
-      return {
-        evaluation: await reports.report(organization),
-        outdated: true,
-        failedAt: at.toISOString(),
-        errorClass,
-      };
+    if (!kept) {
+      const at = this.now();
+      try {
+        const { snapshot } = await snapshots.getStored(organization);
+        if (!snapshot) return { outdated: false };
+        const report = computeDrift(state.input, snapshot, {
+          now: at,
+          maxDesiredAgeHours: config.drift.maxDesiredAgeHours,
+          exclusions: config.drift.exclusions,
+          compareApiProducts: config.drift.compareApiProducts,
+        });
+        kept = {
+          digest,
+          stored: false,
+          evaluation: {
+            report,
+            evaluatedAt: at.toISOString(),
+            observedAt: snapshot.collectedAt,
+          },
+        };
+      } catch (error) {
+        const errorClass = (error as Error)?.name ?? 'unknown';
+        logger.warn(
+          `Drift of "${organization}": the evaluation failed (${errorClass}), the previous report is kept`,
+        );
+        return {
+          evaluation: await reports.report(organization),
+          outdated: true,
+          failedAt: at.toISOString(),
+          errorClass,
+        };
+      }
     }
+    this.memo.set(organization, kept);
+    if (store && !kept.stored) {
+      await reports.save(organization, digest, kept.evaluation);
+      kept.stored = true;
+      logger.info(
+        `Drift of "${organization}": ${kept.evaluation.report.counts.deviations} deviation(s)`,
+      );
+    }
+    return { evaluation: kept.evaluation, outdated: false };
   }
 
   /** The scheduled task: every organisation, one failure leaving the others evaluated. */
   async run(): Promise<void> {
     for (const { name } of this.options.config.organizations) {
       try {
-        await this.evaluate(name, this.desired(name));
+        await this.evaluate(name, this.desired(name), { store: true });
       } catch (error) {
         this.options.logger.warn(
           `Drift of "${name}": not evaluated (${(error as Error)?.name})`,
@@ -159,6 +164,45 @@ export class DriftService {
       }
     }
   }
+}
+
+/** What "all clear" rests on, beside the findings in question. */
+export interface ClearInput {
+  status: DataStatus;
+  failed: boolean;
+  outdated: boolean;
+  desired: { status: string; lastRead: string };
+  report?: {
+    deviations: string[];
+    warnings?: string[];
+    notCheckedEnvironments: string[];
+    apiProducts?: { coverage: string };
+  };
+  freshness?: { coverage?: string; warnings: string[] };
+}
+
+/** Why "all clear" cannot be said, whatever the findings; empty when it can. */
+export function whyNotClear(input: ClearInput): string[] {
+  const { report, freshness, desired } = input;
+  const conditions: Array<[string, boolean]> = [
+    ['not-ok', input.status !== 'ok'],
+    ['nothing-compared', !report],
+    ['evaluation-failed', input.failed],
+    ['outdated', input.outdated],
+    ['desired-not-current', desired.status !== 'loaded'],
+    ['desired-not-read-again', desired.lastRead !== 'ok'],
+    ['report-deviation', Boolean(report?.deviations.length)],
+    ['environment-not-checked', Boolean(report?.notCheckedEnvironments.length)],
+    ['no-freshness', !freshness],
+    ['inventory-partial', freshness?.coverage === 'partial'],
+    ['products-partial', report?.apiProducts?.coverage === 'partial'],
+    [
+      'products-not-compared',
+      Boolean(report?.warnings?.includes('api-products-not-compared')),
+    ],
+    ['inventory-not-current', Boolean(freshness?.warnings.length)],
+  ];
+  return conditions.filter(([, holds]) => holds).map(([reason]) => reason);
 }
 
 /** Deviations first, then what could not be compared, what is excluded, what matches. */
@@ -180,33 +224,72 @@ export function proxyOfFinding(finding: DriftFinding): string | undefined {
   return undefined;
 }
 
+export interface PlacedFindings {
+  /** By lowercased id, in the order of the ids. */
+  spaces: Map<
+    string,
+    { proxies: Set<string>; own: DriftFinding[]; shared: DriftFinding[] }
+  >;
+  /** What no Space holds: its proxies are in none, or nothing tells who would use it. */
+  outside: DriftFinding[];
+}
+
 /**
- * The findings of a Space: those of its proxies, and those it shares. Shared: the shared flows its revisions name and
- * every missing one (who would use it cannot be told), the resources of its environments and of the organisation.
+ * Where each finding belongs. Proxies are placed by the resolver of the Spaces over every name that is observed,
+ * declared by `spaces.json` or has a finding, so that a declared proxy that does not exist is in the Space its rule
+ * names; one claimed by several is in each. Shared, in a Space: the shared flows its revisions name and every
+ * missing one, and the environment and organisation resources.
  */
-export function findingsOfSpace(
+export function placeFindings(
   findings: readonly DriftFinding[],
-  proxies: ReadonlySet<string>,
-  rows: readonly MatrixRow[],
-): { own: DriftFinding[]; shared: DriftFinding[] } {
-  const flows = new Set(
-    rows.filter(r => r.kind === 'sharedFlow').map(r => r.name),
+  view: Pick<OrganizationView, 'document' | 'proxyRows' | 'spaces'>,
+  claims: Parameters<typeof resolveSpaces>[2] = [],
+): PlacedFindings {
+  const names = new Set([
+    ...view.proxyRows.keys(),
+    ...view.document.spaces.flatMap(s => s.proxies?.map(p => p.name) ?? []),
+    ...findings.flatMap(f => proxyOfFinding(f) ?? []),
+  ]);
+  const resolution = resolveSpaces(view.document, [...names], claims);
+  const proxies = new Map<string, Set<string>>(
+    [...view.spaces.keys()].map(id => [id, new Set<string>()]),
   );
-  const own: DriftFinding[] = [];
-  const shared: DriftFinding[] = [];
-  for (const finding of findings) {
-    const proxy = proxyOfFinding(finding);
-    if (proxy !== undefined) {
-      if (proxies.has(proxy)) own.push(finding);
-    } else if (finding.resourceType === 'sharedFlow') {
-      if (flows.has(finding.name) || finding.kind === 'missing') {
+  const add = (space: string, name: string) => {
+    const id = key(space);
+    proxies.set(id, (proxies.get(id) ?? new Set()).add(name));
+  };
+  for (const s of resolution.bySpace) {
+    for (const p of s.proxies) add(s.id, p.name);
+  }
+  for (const c of resolution.conflicts) {
+    for (const s of c.spaces) add(s, c.proxy);
+  }
+  const held = new Set<DriftFinding>();
+  const spaces: PlacedFindings['spaces'] = new Map();
+  for (const id of [...proxies.keys()].sort()) {
+    const flows = new Set(
+      (view.spaces.get(id)?.rows ?? [])
+        .filter(r => r.kind === 'sharedFlow')
+        .map(r => r.name),
+    );
+    const own: DriftFinding[] = [];
+    const shared: DriftFinding[] = [];
+    for (const finding of findings) {
+      const proxy = proxyOfFinding(finding);
+      if (proxy !== undefined) {
+        if (proxies.get(id)!.has(proxy)) own.push(finding);
+      } else if (
+        finding.resourceType !== 'sharedFlow' ||
+        flows.has(finding.name) ||
+        finding.kind === 'missing'
+      ) {
         shared.push(finding);
       }
-    } else {
-      shared.push(finding);
     }
+    for (const f of [...own, ...shared]) held.add(f);
+    spaces.set(id, { proxies: proxies.get(id)!, own, shared });
   }
-  return { own, shared };
+  return { spaces, outside: findings.filter(f => !held.has(f)) };
 }
 
 /** Stable: the order given is kept within a kind. */

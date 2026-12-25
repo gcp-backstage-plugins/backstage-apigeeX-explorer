@@ -30,13 +30,18 @@ import { describePostgres, postgres } from './store/__testUtils__/testDatabase';
 jest.setTimeout(120_000);
 
 const BASE = '/api/apigee-explorer';
-const DRIFT_ROUTES = ['/v1/drift/summary', '/v1/spaces/payments/drift'];
+const DRIFT_ROUTES = [
+  '/v1/drift/summary',
+  '/v1/drift/unplaced',
+  '/v1/spaces/payments/drift',
+];
 const OPENAPI = path.resolve(__dirname, '../openapi.json');
 
 function conforms(url: string, status: number, body: unknown) {
   const document = JSON.parse(fs.readFileSync(OPENAPI, 'utf8'));
   const route = url.split('?')[0];
   let template = route;
+  if (/^\/v1\/proxies\/[^/]+$/.test(route)) template = '/v1/proxies/{name}';
   if (/^\/v1\/spaces\/[^/]+\/(drift|matrix)$/.test(route)) {
     template = route.replace(/\/spaces\/[^/]+\//, '/spaces/{id}/');
   }
@@ -435,6 +440,190 @@ describePostgres('drift in the started plugin', () => {
     expect((await again.get('/v1/drift/summary')).body.allClear).toBe(false);
   });
 
+  /** Every proxy as deployed, and the target server: nothing differs. */
+  const matching = (extra: object = {}) => {
+    const proxies = (revision: string) =>
+      ['pay-api', 'order-api'].map(name => ({ name, revision }));
+    return {
+      ...desired(),
+      environments: [
+        { name: 'env-dev', proxies: proxies('2') },
+        { name: 'env-prod', proxies: proxies('1') },
+      ],
+      ...extra,
+    };
+  };
+
+  it('counts a declared proxy that does not exist against its Space, in the three routes', async () => {
+    const state = matching();
+    state.environments[0].proxies.push({ name: 'pay-ghost', revision: '1' });
+    const { get } = await start({
+      desired: state,
+      spaces: {
+        schemaVersion: '1.1',
+        spaces: [
+          {
+            id: 'payments',
+            title: 'P',
+            owner: 'team',
+            proxyPatterns: ['pay-*'],
+          },
+          {
+            id: 'orders',
+            title: 'O',
+            owner: 'team',
+            proxies: [{ name: 'order-api' }],
+          },
+        ],
+      },
+    });
+    const space = (await get('/v1/spaces/payments/drift')).body;
+    expect(kinds(space)[0]).toBe('missing:proxy:pay-ghost:env-dev');
+    expect(space.allClear).toBe(false);
+    const matrix = (await get('/v1/spaces/payments/matrix')).body;
+    expect(matrix.drift.allClear).toBe(false);
+    const summary = (await get('/v1/drift/summary')).body;
+    expect(
+      summary.bySpace.map((b: any) => [b.space, b.counts.deviations]),
+    ).toEqual([
+      ['orders', 0],
+      ['payments', 1],
+    ]);
+    expect(summary.allClear).toBe(false);
+    const other = (await get('/v1/spaces/orders/drift')).body;
+    expect(other.allClear).toBe(true);
+    expect((await get('/v1/spaces/orders/matrix')).body.drift.allClear).toBe(
+      true,
+    );
+  });
+
+  it('has a page for a Space of which only missing proxies are left', async () => {
+    const state = matching();
+    state.environments[0].proxies.push({ name: 'new-api', revision: '1' });
+    const { get } = await start({
+      desired: state,
+      spaces: {
+        schemaVersion: '1.1',
+        spaces: [
+          ...SPACES.spaces,
+          { id: 'new', title: 'New', owner: 'team', proxyPatterns: ['new-*'] },
+        ],
+      },
+    });
+    const { body } = await get('/v1/spaces/new/drift');
+    expect(kinds(body)).toEqual(['missing:proxy:new-api:env-dev']);
+    expect(body.space).toEqual({ id: 'new', title: 'New' });
+  });
+
+  it('is not all clear for what is shared, and lists what no Space holds', async () => {
+    const state = matching();
+    state.environments[1] = {
+      ...state.environments[1],
+      targetServers: [{ name: 'gone', host: 'b.example.com' }],
+    } as any;
+    state.environments[0].proxies.push({ name: 'orphan', revision: '1' });
+    const { get } = await start({ desired: state });
+    const space = (await get('/v1/spaces/payments/drift')).body;
+    expect(space.counts.deviations).toBe(0);
+    expect(space.sharedCounts.deviations).toBe(1);
+    expect(space.allClear).toBe(false);
+    const { body } = await get('/v1/drift/unplaced');
+    expect(kinds(body)).toEqual(['missing:proxy:orphan:env-dev']);
+    expect(body.counts.deviations).toBe(1);
+    expect(body.allClear).toBe(false);
+    expect((await get('/v1/drift/summary')).body.outsideSpaces.deviations).toBe(
+      1,
+    );
+  });
+
+  it('is not all clear while declared API products are not compared', async () => {
+    const { get } = await start({
+      desired: matching({ apiProducts: [{ name: 'shop' }] }),
+    });
+    for (const route of DRIFT_ROUTES) {
+      const { body } = await get(route);
+      expect([route, body.allClear, body.warnings]).toEqual([
+        route,
+        false,
+        ['api-products-not-compared'],
+      ]);
+    }
+  });
+
+  it('compares them with the switch on', async () => {
+    const { get } = await start({
+      desired: matching({ apiProducts: [{ name: 'shop' }] }),
+      drift: { compareApiProducts: true },
+    });
+    const { body } = await get('/v1/spaces/payments/drift');
+    expect(body.warnings).toEqual([]);
+    expect(body.findings[0]).toMatchObject({
+      resourceType: 'apiProduct',
+      kind: 'unknown',
+    });
+    expect(body.sharedCounts.unknown).toBe(1);
+    expect(body.allClear).toBe(false);
+  });
+
+  it('leaves the matrix as it is when the drift table cannot be read', async () => {
+    const { get, knex, save } = await start();
+    await knex.schema.renameTable('apigee_drift_reports', 'elsewhere');
+    // A new inventory: what is held in memory no longer answers.
+    await save({
+      ...snapshot(),
+      collectedAt: new Date(Date.now() + 2000).toISOString(),
+    });
+    const res = await get('/v1/spaces/payments/matrix');
+    expect(res.status).toBe(200);
+    expect(res.body.matrix.rows.length).toBeGreaterThan(0);
+    expect(res.body.drift).toEqual({
+      status: 'unavailable',
+      deviations: [],
+      allClear: false,
+      cells: [],
+    });
+    for (const route of [...DRIFT_ROUTES, '/v1/proxies/pay-api']) {
+      expect([route, (await get(route)).status]).toEqual([route, 200]);
+    }
+    await knex.schema.renameTable('elsewhere', 'apigee_drift_reports');
+  });
+
+  it('writes no report when it is read, only when the task runs', async () => {
+    const { get, knex, save, evaluate } = await start();
+    const row = () =>
+      knex('apigee_drift_reports')
+        .select('input_digest', 'data')
+        .where({ organization: 'my-org' })
+        .first();
+    const written = await row();
+    expect(written.data).toEqual(expect.any(String));
+    await save({
+      ...snapshot(),
+      collectedAt: new Date(Date.now() + 2000).toISOString(),
+    });
+    await get('/v1/spaces/payments/matrix');
+    await get('/v1/drift/summary');
+    expect(await row()).toEqual(written);
+    await evaluate();
+    expect((await row()).input_digest).not.toBe(written.input_digest);
+  });
+
+  it('forgets an organisation whose desired state is no longer configured', async () => {
+    const first = await start();
+    const rows = () => first.knex('apigee_drift_reports').select('*');
+    expect(await rows()).toHaveLength(1);
+    await start({ knex: first.knex, desired: null });
+    expect(await rows()).toEqual([]);
+  });
+
+  it('keeps of the last good export only how many environments it lists', async () => {
+    const { knex } = await start();
+    const row = await knex('apigee_drift_reports').first();
+    expect(row.desired_environments).toBe(2);
+    expect(row).not.toHaveProperty('desired_document');
+    expect(row.data).not.toBeNull();
+  });
+
   it('keeps excluded findings, with their reason', async () => {
     const { get } = await start({
       drift: {
@@ -495,9 +684,8 @@ describePostgres('drift in the started plugin', () => {
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('the previous report is kept'),
     );
-    expect(await reports.state('my-org')).toMatchObject({
-      errorClass: 'TypeError',
-    });
+    // A request persists nothing of a failure.
+    expect(await reports.report('my-org')).toEqual(before);
   });
 
   it('pages the findings and counts them all', async () => {

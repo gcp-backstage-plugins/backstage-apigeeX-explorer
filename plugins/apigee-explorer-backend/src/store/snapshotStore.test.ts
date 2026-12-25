@@ -1,3 +1,6 @@
+import os from 'os';
+import path from 'path';
+import fs from 'fs';
 import type { ObservedSnapshot } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { MIGRATIONS_DIRECTORY, prepareDatabase } from './database';
 import { MAX_SNAPSHOT_BYTES, SnapshotStore } from './snapshotStore';
@@ -368,6 +371,43 @@ describePostgres('SnapshotStore on PostgreSQL 16', () => {
     expect(latest.snapshot?.organization).toBe('demo-org');
     expect(latest.staleEnvironments).toEqual([]);
     expect(latest.lastRun?.status).toBe('succeeded');
+  });
+
+  it('goes back to the release before drift by the steps of the playbook', async () => {
+    const knex = await database();
+    const config = {
+      directory: MIGRATIONS_DIRECTORY,
+      loadExtensions: ['.js'],
+    };
+    await knex.migrate.latest(config);
+    const { store } = { store: new SnapshotStore(knex) };
+    await save(store, snapshot(T0, ['dev']));
+    await knex('apigee_drift_reports').insert({ organization: 'demo-org' });
+
+    const playbook = fs.readFileSync(
+      path.resolve(__dirname, '../../../../HOW_TO_INTEGRATE.md'),
+      'utf8',
+    );
+    const block = /##### To go back[\s\S]*?```sql\n([\s\S]*?)```/.exec(
+      playbook,
+    )![1];
+    for (const statement of block.split(';').filter(s => s.trim())) {
+      await knex.raw(statement);
+    }
+
+    // The earlier release: the first migration only.
+    const earlier = fs.mkdtempSync(path.join(os.tmpdir(), 'earlier-'));
+    const first = '20261225000000_snapshot_store.js';
+    fs.copyFileSync(
+      path.join(MIGRATIONS_DIRECTORY, first),
+      path.join(earlier, first),
+    );
+    await knex.migrate.latest({ ...config, directory: earlier });
+    expect((await store.getLatest('demo-org')).snapshot).toBeDefined();
+    // And forward again.
+    await knex.migrate.latest(config);
+    await expect(knex('apigee_drift_reports')).resolves.toEqual([]);
+    fs.rmSync(earlier, { recursive: true, force: true });
   });
 
   it('runs the migrations down and up again', async () => {

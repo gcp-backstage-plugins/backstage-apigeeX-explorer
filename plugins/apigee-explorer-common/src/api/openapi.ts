@@ -3,6 +3,7 @@ import {
   DEFAULT_PAGE_LIMIT,
   errorResponseSchema,
   driftSummaryResponseSchema,
+  driftUnplacedResponseSchema,
   healthResponseSchema,
   inventoryResponseSchema,
   MAX_PAGE_LIMIT,
@@ -136,6 +137,12 @@ export function generateOpenApi(): string {
           organization,
           ...paging,
         ],
+        ['400', '404'],
+      ),
+      '/v1/drift/unplaced': operation(
+        'The differences that belong to no Space, deviations first.',
+        driftUnplacedResponseSchema,
+        [organization, ...paging],
         ['400', '404'],
       ),
       '/v1/drift/summary': operation(

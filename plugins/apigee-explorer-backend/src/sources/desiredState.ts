@@ -66,11 +66,8 @@ function parseFor(organization: string) {
 
 /** Where the last good export of each organisation is kept beyond a restart. */
 export interface DesiredStateMemory {
-  loadDesired(organization: string): Promise<DesiredStateDocument | undefined>;
-  saveDesired(
-    organization: string,
-    document: DesiredStateDocument,
-  ): Promise<void>;
+  loadDesired(organization: string): Promise<number | undefined>;
+  saveDesired(organization: string, environments: number): Promise<void>;
 }
 
 /**
@@ -80,11 +77,11 @@ export interface DesiredStateMemory {
 function unusable(
   maxAgeHours: number,
   clock: () => Date,
-  /** The export kept from before a restart: compared with, never served. */
-  before: () => DesiredStateDocument | undefined,
+  /** How many environments the export kept from before a restart listed. */
+  before: () => number | undefined,
 ) {
   return (next: DesiredStateDocument, inUse?: DesiredStateDocument) => {
-    const current = inUse ?? before();
+    const listed = inUse ? inUse.environments.length : before();
     const age = desiredStateAge(
       next.generatedAt,
       clock().getTime(),
@@ -93,7 +90,7 @@ function unusable(
     if (age.status === 'invalid') {
       return { path: '/generatedAt', message: age.reason };
     }
-    if (!next.environments.length && current?.environments.length) {
+    if (!next.environments.length && listed) {
       return {
         path: '/environments',
         message:
@@ -137,8 +134,8 @@ export async function createDesiredStateSource(options: {
 
   const sources = new Map<string, DocumentSource<DesiredStateDocument>>();
   const { memory } = options;
-  const before = new Map<string, DesiredStateDocument>();
-  const saved = new Map<string, string>();
+  const before = new Map<string, number>();
+  const saved = new Map<string, number>();
   const notKept = (organization: string, what: string, error: unknown) =>
     logger.warn(
       `Desired state of "${organization}": the kept export was not ${what} (${
@@ -155,22 +152,23 @@ export async function createDesiredStateSource(options: {
     if (memory && !source.getState().document) {
       try {
         const kept = await memory.loadDesired(organization);
-        if (kept) before.set(organization, kept);
+        if (kept !== undefined) before.set(organization, kept);
       } catch (error) {
         notKept(organization, 'loaded', error);
       }
     }
     const { document } = await source.refresh(signal);
-    const content = document && JSON.stringify(document);
-    if (memory && document && saved.get(organization) !== content) {
+    const count = document?.environments.length;
+    if (memory && count !== undefined && saved.get(organization) !== count) {
       try {
-        await memory.saveDesired(organization, document);
-        saved.set(organization, content!);
+        await memory.saveDesired(organization, count);
+        saved.set(organization, count);
       } catch (error) {
         notKept(organization, 'saved', error);
       }
     }
   }
+
   for (const organization of config.organizations) {
     const source: SourceConfig | undefined =
       organization.desiredState ??

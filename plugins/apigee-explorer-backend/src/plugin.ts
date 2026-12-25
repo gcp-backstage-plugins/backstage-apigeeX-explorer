@@ -147,6 +147,27 @@ export function createApigeeExplorerPlugin(
                     scheduler,
                     memory: reports,
                   });
+                  // What is kept of an organisation goes with its setting; not on a configuration with errors.
+                  if (!invalidSections.length) {
+                    const source = desired;
+                    await reports
+                      .keepOnly(
+                        loaded.organizations
+                          .map(o => o.name)
+                          .filter(
+                            name =>
+                              source.get(name, new Date()).status !==
+                              'not-configured',
+                          ),
+                      )
+                      .catch(error =>
+                        logger.warn(
+                          `The drift reports of removed settings were not deleted (${
+                            (error as Error)?.name
+                          })`,
+                        ),
+                      );
+                  }
                   if (desired) {
                     drift = new DriftService({
                       config: loaded,

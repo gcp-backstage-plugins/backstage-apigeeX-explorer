@@ -413,14 +413,17 @@ describe('an export that cannot be used', () => {
 });
 
 describe('the last good export, kept beyond a restart', () => {
-  function memory(document_?: object) {
-    const kept = new Map<string, any>(document_ ? [['org-a', document_]] : []);
+  function memory(environments?: number) {
+    const kept = new Map<string, number>(
+      environments === undefined ? [] : [['org-a', environments]],
+    );
     return {
       kept,
       loadDesired: async (organization: string) => kept.get(organization),
-      saveDesired: async (organization: string, doc: object) => {
-        kept.set(organization, doc);
+      saveDesired: async (organization: string, count: number) => {
+        kept.set(organization, count);
       },
+      keepOnly: async () => {},
     };
   }
 
@@ -454,12 +457,12 @@ describe('the last good export, kept beyond a restart', () => {
     const save = jest.spyOn(store, 'saveDesired');
     const { refresh } = await started(document('org-a', hoursBefore(1)), store);
     await refresh();
-    expect(store.kept.get('org-a').generatedAt).toBe(hoursBefore(1));
+    expect(store.kept.get('org-a')).toBe(1);
     expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('refuses an empty export after a restart, without serving the old one', async () => {
-    const store = memory(document('org-a', hoursBefore(2)));
+    const store = memory(1);
     const { source } = await started(
       { ...document('org-a', hoursBefore(1)), environments: [] },
       store,
@@ -469,7 +472,7 @@ describe('the last good export, kept beyond a restart', () => {
       input: { status: 'invalid' },
       lastRead: 'invalid-update',
     });
-    expect(store.kept.get('org-a').environments).toHaveLength(1);
+    expect(store.kept.get('org-a')).toBe(1);
   });
 
   it('reads on when it cannot be loaded or saved, and says so', async () => {
@@ -480,6 +483,7 @@ describe('the last good export, kept beyond a restart', () => {
       saveDesired: async () => {
         throw new TypeError('nope');
       },
+      keepOnly: async () => {},
     };
     const { source, logger } = await started(
       document('org-a', hoursBefore(1)),
