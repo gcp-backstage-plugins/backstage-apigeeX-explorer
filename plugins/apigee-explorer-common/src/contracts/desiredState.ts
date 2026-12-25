@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { DESIRED_STATE_COMPARED_RESOURCES, FLOW_HOOK_POINTS } from './compared';
 import { reportDuplicates } from './duplicates';
-import { httpUrl, schemaVersionField, text } from './fields';
+import {
+  httpUrl,
+  schemaReferenceField,
+  schemaVersionField,
+  text,
+} from './fields';
 import {
   ContractParseResult,
   ContractReadOptions,
@@ -267,6 +272,7 @@ const environmentSchema = z.strictObject({
  */
 export const desiredStateSchema = z
   .strictObject({
+    $schema: schemaReferenceField,
     schemaVersion: schemaVersionField,
     generatedAt: z.iso
       .datetime({

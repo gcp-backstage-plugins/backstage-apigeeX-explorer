@@ -1,4 +1,4 @@
-# backstage-plugin-apigee-explorer
+# @gcp-backstage/backstage-plugin-apigee-explorer
 
 Frontend plugin of the Apigee explorer (new frontend system). Empty scaffold: it registers the plugin and nothing else yet.
 

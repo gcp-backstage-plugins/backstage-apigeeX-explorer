@@ -13,6 +13,7 @@
     "test": "backstage-cli repo test --no-watch",
     "build": "backstage-cli repo build --all",
     "check:generated": "node scripts/generated-check.cjs",
+    "check:pack": "node scripts/pack-check.cjs",
     "check:generated:schemas": "yarn schemas:check",
     "schemas:generate": "node --require @backstage/cli/config/nodeTransform.cjs scripts/schemas.cjs generate",
     "schemas:check": "node --require @backstage/cli/config/nodeTransform.cjs scripts/schemas.cjs check",
@@ -24,7 +25,9 @@
     "cli": {
       "new": {
         "globals": {
-          "license": "Apache-2.0"
+          "license": "Apache-2.0",
+          "namePrefix": "@gcp-backstage/",
+          "namePluginInfix": "backstage-plugin-"
         }
       }
     }

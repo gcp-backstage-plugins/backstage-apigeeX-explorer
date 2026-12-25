@@ -204,6 +204,11 @@ yarn lint || rc=1
 yarn test --coverage || rc=1
 yarn build || rc=1
 yarn check:generated || rc=1
+yarn check:pack || rc=1
+if [ "$rc" = 0 ] && [ -z "${BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING:-}" ]; then
+  echo "database tests skipped: set BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING (CONTRIBUTING.md)"
+  exit 75
+fi
 exit "$rc"
 CMD
 

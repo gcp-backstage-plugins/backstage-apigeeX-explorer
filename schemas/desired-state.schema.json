@@ -1,14 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://francoisgn.github.io/backstage-apigeeX-explorer/schemas/v1/desired-state.schema.json",
+  "$id": "https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v1/desired-state.schema.json",
   "title": "Apigee Explorer desired state",
   "description": "The desired state of an Apigee X organization, as your IaC intends it, exported by your CI. The plugin compares it with what runs in Apigee, by exact match, and reports every gap as drift. Required: the document header, the organization, the environment names and the identity of each resource. Every other attribute and every array is optional, and an omitted attribute is not managed: it is not compared and is never a deviation. A resource observed in Apigee and absent from the document is still reported as unmanaged (a deviation) unless the plugin configuration excludes it. Unknown properties are rejected, so that a typo fails in your CI. Not expressible in JSON Schema, enforced by the reader and the validation CLI: an environment is listed once, and within one environment each proxy name, shared flow name, target server name, key value map name (per scope) and flow hook point is listed once, compared exactly.",
   "type": "object",
   "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional address of the JSON Schema of this document, for editors. The plugin never reads it: `schemaVersion` alone decides how the document is read."
+    },
     "schemaVersion": {
       "type": "string",
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
-      "description": "Version of this document format, \"<major>.<minor>\", starting at \"1.0\". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major 1."
+      "description": "Version of this document format, \"<major>.<minor>\", starting at \"1.0\"; this release writes \"1.1\". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major 1."
     },
     "generatedAt": {
       "type": "string",

@@ -9,6 +9,7 @@ import type {
   MatrixSpacesInput,
 } from '../api';
 import type { Deployment, ObservedSnapshot, ProxyRevisionInfo } from '../model';
+import { environmentsNotChecked } from './environments';
 
 const byText = (a: string, b: string): number => {
   if (a < b) return -1;
@@ -238,6 +239,7 @@ export function buildMatrix(
     collectedAt: snapshot.collectedAt,
     coverage: snapshot.coverage,
     unlisted: [...snapshot.unlisted],
+    notCheckedEnvironments: environmentsNotChecked(snapshot, names),
     environments: columns,
     organizationKeyValueMaps: sorted(snapshot.organizationKeyValueMaps),
     rows,

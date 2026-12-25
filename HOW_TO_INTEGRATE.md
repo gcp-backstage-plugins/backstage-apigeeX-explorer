@@ -151,7 +151,12 @@ catalog entity reference, `group:default/<team>`); `proxies[]` and `proxyPattern
 is matched against the whole proxy name, case-sensitive, and `*` is its only wildcard (`team-a-*`, `*-batch`); the
 schema refuses `?`, brackets, braces, `**`, a bare `*`, spaces, non-ASCII characters and the other special
 characters (`schemas/README.md` lists them), so your JSON Schema validator catches them. An explicit name beats a pattern. Write
-`"schemaVersion": "1.0"`. Validate the file before committing it, with any JSON Schema validator that supports draft
+`"schemaVersion": "1.1"`. If the platform team restricts where a Space deploys, list the environment names in its
+`allowedEnvironments` (leave it out for no restriction; never an empty list). The deployments outside the list will be
+reported once the plugin's API and matrix show them (planned, issues #20 and #23); the check itself exists
+(`checkAllowedEnvironments`). The plugin reads the configured environments only: the others that a deployment
+names are reported as "not checked", never as compliant, so configure every environment you want checked (or
+`environments: all`). Validate the file before committing it, with any JSON Schema validator that supports draft
 2020-12, against the schema file. Some rules cannot be expressed in JSON Schema and are checked by the plugin's reader
 when it reads the file: Space ids are unique (compared case-insensitively, `Orders` and `orders` collide); in
 `desired-state.json`, an environment is listed once, and within one environment each proxy, shared flow, target server
@@ -207,17 +212,21 @@ Two rules already hold, whatever the final document says:
   that role in the
   [predefined roles reference](https://docs.cloud.google.com/iam/docs/roles-permissions/apigee)).
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): `docs/iam-permissions.md` does not exist yet.
+> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): `docs/iam-permissions.md` does not exist yet. Until it does, the
+> permissions the inventory collector uses, as the method pages state them, are `apigee.environments.list`,
+> `apigee.proxies.list`, `apigee.proxyrevisions.get`, `apigee.sharedflows.list`, `apigee.deployments.list`,
+> `apigee.targetservers.list`, `apigee.targetservers.get`, `apigee.flowhooks.list`, `apigee.flowhooks.getSharedFlow`
+> and `apigee.keyvaluemaps.list`
+> ([ADR 0003, amendment LOT-007](docs/adr/0003-apigee-data-access.md#amendment-2026-11-30-lot-007-issue-14-the-deployments-listing-and-what-the-method-pages-state)).
+> That a custom role with exactly these is enough has **not been tested live** (LOT-027).
 
 ## Phase 5. Install and configure the Backstage packages
 
 **Inputs**: Backstage repository (1.3); `templates/app-config.example.yaml`.
 
-**Do**: add the two plugin packages (`plugins/apigee-explorer` for the app, `plugins/apigee-explorer-backend` for the
-backend; `plugins/apigee-explorer-common` comes as their dependency, and the catalog module
-`plugins/catalog-backend-module-apigee-explorer` is optional, ADR 0001), register the backend plugin with the New Backend System, add the frontend route, and fill the configuration
-from the example. Add the plugin packages with the package manager (exact command 🚧 Planned, see
-[docs/LOTS.md](docs/LOTS.md)); keep the `@backstage/*` versions aligned with `backstage-cli versions:bump`
+**Do**: install the packages [from GitHub](#install-from-github) (the backend plugin and the frontend plugin;
+`-common` comes as their dependency; the catalog module is optional, ADR 0001), then fill the configuration from
+the example. Keep the `@backstage/*` versions aligned with `backstage-cli versions:bump`
 ([keeping Backstage updated](https://backstage.io/docs/getting-started/keeping-backstage-updated)).
 
 **Outputs**: a PR in the Backstage repository that builds.
@@ -235,10 +244,163 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
+#### Where `spaces.json` is read from
+
+`apigeeExplorer.sources.spaces` takes exactly one of:
+
+- `url`: an `https` URL with no user or password in it, whose host (with its port, if not 443) is listed in
+  `apigeeExplorer.allowedFetchHosts`. It is read by Backstage's
+  [URL reader service](https://backstage.io/docs/backend-system/core-services/url-reader), so it must also be readable by
+  it: a host of an entry of [`integrations`](https://backstage.io/docs/integrations/) (the backend's credential for that
+  integration is sent), or a host of
+  [`backend.reading.allow`](https://backstage.io/docs/backend-system/core-services/url-reader) (no credential). Anything
+  else is refused before any request.
+  **Redirects are the URL reader's**: the plugin cannot turn them off. The reader of a plain web server follows them
+  only to hosts of `backend.reading.allow`; the reader of an integration uses its own HTTP client. So list in
+  `backend.reading.allow` only hosts you trust to redirect each other.
+- `path`: a file inside `sources.baseDir` (default: the working directory of the backend), symbolic links resolved. A
+  relative path starts from that directory.
+
+The source is read at start-up and every `schedules.spaces.frequencyMinutes`, by each backend instance. A document over
+10 MB or that the contract refuses never replaces the last valid one; the log says why (`stale`, `invalid-update`,
+`too-large`, `refused`), without the URL. The last valid document is kept in memory only: after a restart there is none
+until a read succeeds. The API that serves it, and shows these states, comes with issue #20.
+
+#### Upgrading to the inventory collector
+
+An application that already has `apigeeExplorer.organizations` starts collecting as soon as it takes this version
+([CHANGELOG](CHANGELOG.md)). In order, before upgrading:
+
+1. Make the grants of [phase 4](#phase-4-iam) on each configured organisation.
+2. Check that `backend.database` is PostgreSQL.
+3. Not ready? Remove `organizations`, or set `demo: true`, until it is.
+
+After the upgrade, the backend log says for each organisation what was stored, or why not.
+
+#### What the inventory collector needs
+
+- **PostgreSQL** in `backend.database`
+  ([database service](https://backstage.io/docs/backend-system/core-services/database)); with another client, such as
+  the SQLite of a local Backstage, the plugin logs why and collects nothing. It creates its tables at start; with
+  `backend.database.migrations.skip` it logs the missing migrations and collects nothing.
+- A database that cannot be reached or migrated **does not stop Backstage**: the plugin catches it, logs
+  `the inventory is not collected until a restart` and serves its health route. Fix the database, then restart the
+  backend. Backstage also has its own per-plugin setting for a start that fails,
+  `backend.startup.plugins.apigee-explorer.onPluginBootFailure`
+  (read by `createAllowBootFailurePredicate` of `@backstage/backend-app-api`, Backstage 1.57.4); it is not needed for this.
+- **Application Default Credentials** for the backend, holding the read permissions of phase 4.
+- Settings: `schedules.inventory` (default every 30 minutes, 10 minutes per organisation) and
+  `apigee.rateLimits.managementPerMinute`.
+
+The log says each run: deployments stored and API calls made, or why it failed (the previous snapshot is then kept).
+An environment whose reads are refused (403), fail (5xx) or time out is left out and said to be not read; the others
+are stored, the last content of that one is kept with its date, and the run is `partial`. When no environment can be
+read, or a read of the whole organisation fails, the run fails.
+
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): package names, install commands and the frontend route are defined by
-> the scaffold and feature lots; none is documented here until it exists.
+> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the frontend route and the npm install commands; neither exists yet.
+
+### Install from GitHub
+
+The packages are not on npm yet: your application takes them from this repository, pinned to a commit (SUITE.md §2,
+[how gcp-core does it](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/master/docs/adr/0004-distribution-as-git-dependency.md)).
+Yarn clones the repository, installs it and builds each package, once per commit.
+
+**What you get today**: a backend plugin that checks the `apigeeExplorer` configuration, answers
+`GET /api/apigee-explorer/health`, reads `spaces.json` on a schedule when `sources.spaces` is set
+([below](#where-spacesjson-is-read-from)) and, once `organizations` is configured, **reads those Apigee organisations
+on a schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
+([inventory](#what-the-inventory-collector-needs)). Nothing serves that data yet: there is **no page**, no menu entry
+and no card (the frontend plugin only registers its id); the catalog module is empty and adds no entity;
+`demo: true` serves no synthetic data and collects nothing. It writes nothing to Google Cloud. Without
+`organizations` it needs no cloud access, no IAM grant and no database of its own.
+
+**Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes), on the **new backend system** and the
+**new frontend system** (there is no legacy frontend export), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
+to `github.com` from the machines that install; `<sha>`, the full commit of this repository you install (a commit of
+`master`, or the one of the pull request you were asked to try).
+
+**Before you install**, in the adopter's application:
+
+- **Backstage release.** `npx @backstage/create-app@0.9.5` (Backstage 1.58) makes an application that builds as it is.
+  On Backstage 1.57, new (`create-app@0.9.4`) or existing, add one line to the root `resolutions`:
+
+  ```json
+      "@backstage/cli": "0.37.0",
+  ```
+
+  Without it, `yarn build:all` or `yarn start` can stop, with or without this plugin, with `TypeError: Cannot read
+  properties of undefined (reading 'join')` at `cmd.path.join` in `CliInitializer`: the application resolved
+  `@backstage/cli-module-*` releases that the 0.36 CLI cannot load. Remove the line when you move to 1.58.
+- **`git`** is needed wherever `yarn install` runs, the image build included: in `packages/backend/Dockerfile` of a new
+  application, add `git ca-certificates` to the `apt-get install` line, else the image build stops (`spawn git ENOENT`).
+- **First install.** Yarn builds each package from its repository and prints nothing meanwhile: allow several minutes.
+
+1. In the **root** `package.json`, add these lines to `resolutions` (keep yours). The packages refer to each other by
+   version numbers that no registry has; without these lines `yarn install` fails on the first missing one. Leave out
+   the catalog module line if you do not install that module:
+
+```json
+  "resolutions": {
+    "@gcp-backstage/backstage-plugin-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-apigee-explorer-backend": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-backend&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-apigee-explorer-common": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-common&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer&commit=<sha>"
+  }
+```
+
+2. In `packages/backend/package.json`, add to `dependencies` (the second line only for the optional catalog module):
+
+```json
+    "@gcp-backstage/backstage-plugin-apigee-explorer-backend": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-backend&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer&commit=<sha>"
+```
+
+3. In `packages/app/package.json`, add to `dependencies`:
+
+```json
+    "@gcp-backstage/backstage-plugin-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer&commit=<sha>"
+```
+
+4. Wire the backend in `packages/backend/src/index.ts`, before `backend.start()`. A dependency alone loads nothing in
+   the backend (health then answers `404`):
+
+```ts
+backend.add(import('@gcp-backstage/backstage-plugin-apigee-explorer-backend'));
+// optional, empty today:
+backend.add(import('@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer'));
+```
+
+   The frontend needs no code when `app.packages` is `all` in your `app-config.yaml` (a new application has it);
+   otherwise add the default export of `@gcp-backstage/backstage-plugin-apigee-explorer` to the `features` of `createApp`.
+
+5. From the root: `yarn install`, then `yarn tsc`, `yarn build:all` and `yarn start`. Commit the `package.json` files,
+   `packages/backend/src/index.ts` and `yarn.lock`; a CI that runs `yarn install --immutable` then installs the same
+   commit.
+
+**To check it**, without any cloud access: with no `apigeeExplorer` section the backend logs one warning
+(`apigeeExplorer is not configured`) and starts; `apigeeExplorer: { demo: true }` in `app-config.yaml` removes the
+warning. The health route needs a signed-in caller: without a token it answers `401`. With the guest sign-in of a new
+application, on your own machine:
+
+```bash
+TOKEN=$(curl -s http://localhost:7007/api/auth/guest/refresh | node -p 'JSON.parse(require("fs").readFileSync(0)).backstageIdentity.token')
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:7007/api/apigee-explorer/health   # {"status":"ok"}
+```
+
+**To move to a newer commit**: replace `<sha>` in every line above, then run `yarn install`, `yarn tsc` and
+`yarn build:all`.
+
+| What you see | What to do |
+| --- | --- |
+| `yarn install`: a `@gcp-backstage/…` package is not found on the registry (`404`) | A line of step 1 is missing: add the one for the package the message names |
+| `yarn install`: `Packing … failed`, and in the log file Yarn names, `Node … does not satisfy …` | Install and build with a Node of the range above |
+| `yarn install`: `Packing … failed`, and in that log, `prepack-git: the build of … failed` | The errors are above that line; check the commit you pinned passed CI |
+| `yarn build:all` or `yarn start` stops with `Cannot read properties of undefined (reading 'join')` | See **Backstage release** above |
+
+**Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
+`github.com`, or company policy forbids dependencies built at install time.
 
 ## Phase 6. Verify
 

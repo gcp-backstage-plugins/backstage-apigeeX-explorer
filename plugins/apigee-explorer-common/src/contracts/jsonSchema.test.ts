@@ -68,7 +68,7 @@ describe('generated JSON Schemas', () => {
         'https://json-schema.org/draft/2020-12/schema',
       );
       expect(schema.$id).toBe(
-        `https://francoisgn.github.io/backstage-apigeeX-explorer/schemas/v1/${file}`,
+        `https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v1/${file}`,
       );
       expect(schema.$id).toContain('/v1/');
       expect(typeof schema.title).toBe('string');

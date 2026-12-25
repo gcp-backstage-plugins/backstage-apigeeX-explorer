@@ -1350,3 +1350,46 @@ describe('computeDrift: order and purity', () => {
     expect(report.findings.map(f => f.name)).toEqual(['B', '_', 'a', 'b']);
   });
 });
+
+describe('computeDrift, environments that were not checked', () => {
+  const drift = (observed: ObservedSnapshot, desired: DriftDesiredState) =>
+    computeDrift(desired, observed, { now: NOW, maxDesiredAgeHours: 24 });
+  const declaring = (...names: string[]): DriftDesiredState => ({
+    status: 'loaded',
+    document: {
+      schemaVersion: '1.0',
+      generatedAt: NOW,
+      generator: 'test',
+      organization: 'my-org',
+      environments: names.map(name => ({ name })),
+    },
+  });
+
+  it('lists the environments known and not observed, declared or deployed in', () => {
+    const report = drift(
+      snap({
+        notCheckedEnvironments: ['env-prod'],
+        deployments: [
+          { kind: 'proxy', name: 'p', environment: 'env-x', revision: '1' },
+        ],
+      }),
+      declaring(ENV, 'env-declared'),
+    );
+    expect(report.notCheckedEnvironments).toEqual([
+      'env-declared',
+      'env-prod',
+      'env-x',
+    ]);
+  });
+
+  it('lists them when there is no desired state to compare', () => {
+    const report = drift(snap({ notCheckedEnvironments: ['env-prod'] }), {
+      status: 'absent',
+    });
+    expect(report.notCheckedEnvironments).toEqual(['env-prod']);
+  });
+
+  it('lists none when every known environment was read', () => {
+    expect(drift(snap(), declaring(ENV)).notCheckedEnvironments).toEqual([]);
+  });
+});

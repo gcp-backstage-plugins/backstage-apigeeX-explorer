@@ -803,10 +803,9 @@ backend or UI lot; UI lots depend on the API lot that feeds them; documentation 
 - **Labels:** `type: docs` · `priority: low` · `difficulty: easy` (solid tier, reviewed by strong) · `area: docs`
 - **Depends on:** LOT-028  ·  **Unblocks:** none
 - **ADR:** [0002](adr/0002-contracts-first-schemas.md)
-- **Scope:** Publish `docs/`, the schema reference and the schemas themselves (at the `$id` URLs of ADR 0002) to GitHub Pages.
+- **Scope:** Publish `docs/` and the schema reference to GitHub Pages.
 - **Touches:** `docs/`, `mkdocs.yml or equivalent`, `.github/workflows/docs.yml`
 - **Definition of done:**
-  - Given the deployed site, then each schema `$id` URL returns the committed schema.
   - Given `doc-links.py`, then no broken link.
   - Operator enabled Pages (recorded in `docs/DECISIONS.md`).
 - **Out of scope:** Versioned docs.
@@ -847,7 +846,7 @@ backend or UI lot; UI lots depend on the API lot that feeds them; documentation 
 
 | Key | Question | ADR | Proposed | Blocks |
 |---|---|---|---|---|
-| DEC-1 | Under which npm names are the four packages published: unscoped `backstage-plugin-apigee-explorer`, `…-backend`, `…-common` and `backstage-plugin-catalog-backend-module-apigee-explorer` (proposed default, needs no npm organisation), or a scope you own (for example `@<scope>/backstage-plugin-apigee-explorer`)? | [0001](adr/0001-architecture-and-package-layout.md) | Unscoped names (proposed). | LOT-029 |
+| DEC-1 | Under which npm names are the four packages published? | [0001](adr/0001-architecture-and-package-layout.md) | **Decided** (`docs/DECISIONS.md` › `packages.npm-scope`, `packages.publication`): the `@gcp-backstage` scope (#123); the npm organisation exists; publication (#41) needs the operator's approval. | LOT-029 |
 | DEC-2 | For 0.1.0, is the unit of the matrix and of dormancy the API proxy per environment (proposed), or must it go down to the base path or to individual paths? | [0004](adr/0004-drift-and-dormancy-engine.md) | Proxy per environment in 0.1.0, base path as a later lot (proposed). **Decided 2026-11-30** on measurement: proxy per environment, no path suffix (ADR 0004 §2). | LOT-021, LOT-022 |
 | DEC-3 | Should the plugin also read Apigee's native Spaces (`ApiProxy.space`) as a third source of Spaces, next to `spaces.json` and catalog annotations? | [0005](adr/0005-entity-model-and-annotations.md) | Not in 0.1.0 (proposed). **Decided 2026-11-30**: optional source, off by default, below `spaces.json`; new lot LOT-040 (`docs/DECISIONS.md`). | nothing |
 | DEC-4 | When the optional provider creates catalog entities for proxies, should they be `Resource` entities of type `apigee-api-proxy` (proposed), or `API` entities? | [0005](adr/0005-entity-model-and-annotations.md) | `Resource` of type `apigee-api-proxy` (proposed). **Decided 2026-11-30** (`docs/DECISIONS.md`), with a configurable annotation key and the provider left off when entities exist. | LOT-016 |

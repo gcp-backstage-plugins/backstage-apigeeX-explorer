@@ -58,9 +58,11 @@ Facts (read 2026-11-28, [Zod: JSON Schema](https://zod.dev/json-schema)):
    - Major: anything a valid old document could fail on, or an old reader could misread (removal, rename, tightening,
      change of meaning). A major needs a superseding ADR, a migration note in `HOW_TO_INTEGRATE.md`, and the reader
      supports the previous major for at least one minor release of the plugin.
-   - `$id` contains the major only: `https://francoisgn.github.io/backstage-apigeeX-explorer/schemas/v1/<name>.schema.json`
-     (the URL is an identifier of this project, a product constant in the sense of ADR 0007; hosting it is optional,
-     LOT-031).
+   - `$id` contains the major only: `https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/schemas/v1/<name>.schema.json`
+     (amended 2026-12-23, #124, `docs/DECISIONS.md` › `schemas.id-base`; the URL is an identifier of this project, a product constant in the sense of ADR 0007; nothing serves the
+     file at that address).
+     A document may name its schema in an optional top-level `$schema`; the reader ignores it and decides on
+     `schemaVersion` alone (added with #124, before the first publication).
    - An unsupported major is refused with an error that names the supported versions; nothing is partially loaded.
 7. **Cross-field rules** that JSON Schema cannot express (unique Space ids, an environment listed twice) are Zod
    refinements, documented in the schema `description` and enforced by the validation CLI (LOT-025), so the
@@ -192,3 +194,11 @@ Open questions of this ADR: none closed by the measurements (the two Zod questio
   `isValidNamespace` = `isValidDnsLabel`): a name is 1 to 63 characters, starts and ends with an alphanumeric, with
   `-`, `_` and `.` inside; a namespace is alphanumerics separated by one or more `-`, accepted in either case since
   Backstage lower-cases a reference.
+
+## Amendment, issue #125 (2026-12-24): schema 1.1
+
+The first additive minor (§6). `spaces[].allowedEnvironments`: optional, at least one environment name, no name twice
+(`minItems`, `uniqueItems`, both enforced by the reader too). `SCHEMA_VERSION` is `1.1` and `SUPPORTED_SCHEMA_MINOR` 1
+for both documents; a 1.0 document is read as before. A document that uses a 1.1 property says `"1.1"`: an earlier
+reader then ignores the property with a warning, and refuses the document if it says `"1.0"`. A validator holding a
+copy of the 1.0 JSON Schema rejects the new property (`additionalProperties: false`): update the copy first.

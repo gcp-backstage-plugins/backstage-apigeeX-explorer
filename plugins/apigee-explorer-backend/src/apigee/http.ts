@@ -1,4 +1,4 @@
-import { checkApigeeBaseUrl } from 'backstage-plugin-apigee-explorer-common';
+import { checkApigeeBaseUrl } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { raceAbort } from './abort';
 import type { AccessTokenProvider } from './auth';
 import {

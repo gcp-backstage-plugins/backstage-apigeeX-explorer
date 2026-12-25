@@ -134,21 +134,29 @@ export function normalizeSnapshot(
     })),
     keyValueMaps: e.keyValueMaps,
   }));
+  const allDeployments = [
+    ...proxyDeployments,
+    ...deployments(
+      raw.sharedFlowDeploymentsList,
+      'sharedFlow',
+      'sharedFlowDeploymentsList',
+    ),
+  ];
+  const read = new Set(environments.map(e => e.environment));
+  const notChecked = [
+    ...new Set(
+      allDeployments.map(d => d.environment).filter(n => !read.has(n)),
+    ),
+  ].sort();
   return {
     organization: raw.organization,
     collectedAt,
     coverage: unlisted.length ? 'partial' : 'complete',
     unlisted,
+    ...(notChecked.length ? { notCheckedEnvironments: notChecked } : {}),
     proxies,
     sharedFlows: (raw.sharedFlowsList.sharedFlows ?? []).map(listed),
-    deployments: [
-      ...proxyDeployments,
-      ...deployments(
-        raw.sharedFlowDeploymentsList,
-        'sharedFlow',
-        'sharedFlowDeploymentsList',
-      ),
-    ],
+    deployments: allDeployments,
     revisionInfo: raw.revisions.map(r => ({
       proxy: r.name ?? '',
       revision: r.revision ?? '',

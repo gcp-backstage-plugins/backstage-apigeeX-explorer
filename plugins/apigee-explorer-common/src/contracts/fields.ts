@@ -51,8 +51,17 @@ export const schemaVersionField = z
     error: `must be a "${SUPPORTED_SCHEMA_MAJOR}.<minor>" version such as "${SCHEMA_VERSION}"`,
   })
   .meta({
-    description: `Version of this document format, "<major>.<minor>", starting at "${SCHEMA_VERSION}". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major ${SUPPORTED_SCHEMA_MAJOR}.`,
+    description: `Version of this document format, "<major>.<minor>", starting at "${SUPPORTED_SCHEMA_MAJOR}.0"; this release writes "${SCHEMA_VERSION}". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major ${SUPPORTED_SCHEMA_MAJOR}.`,
   });
+
+/** The optional `$schema` property of a document: editors use it to find the JSON Schema; the reader ignores it. */
+export const schemaReferenceField = z
+  .string()
+  .meta({
+    description:
+      'Optional address of the JSON Schema of this document, for editors. The plugin never reads it: `schemaVersion` alone decides how the document is read.',
+  })
+  .optional();
 
 /** A non-empty string with its description (the JSON Schema `description` is mandatory on every property). */
 export function text(description: string) {
