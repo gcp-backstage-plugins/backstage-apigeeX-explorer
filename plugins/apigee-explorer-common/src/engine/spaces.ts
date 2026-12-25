@@ -43,6 +43,8 @@ export interface SpaceClaimLayer {
 export interface SpacePlacement {
   readonly name: string;
   readonly source: SpaceClaimSource;
+  /** For an `annotation`: the entities that claim it, when known. */
+  readonly entities?: readonly string[];
 }
 
 /** A Space as the resolver returns it. @public */
@@ -302,7 +304,15 @@ export function resolveSpaceLayers(
       declared: false,
       proxies: [],
     };
-    space.proxies.push({ name: proxy, source: layer.id });
+    const entities =
+      layer.id === 'annotation'
+        ? [...new Set(claims.flatMap(c => c.detail ?? []))].sort(byCodeUnit)
+        : [];
+    space.proxies.push({
+      name: proxy,
+      source: layer.id,
+      ...(entities.length ? { entities } : {}),
+    });
     spaces.set(ids[0], space);
   }
 

@@ -20,7 +20,8 @@ export type ConfigSection =
   | 'drift'
   | 'refresh'
   | 'dormancy'
-  | 'links';
+  | 'links'
+  | 'annotations';
 
 /**
  * One validation failure: the exact configuration key and what is allowed there.
@@ -133,7 +134,12 @@ export interface ApigeeExplorerConfig {
     rateLimits: { managementPerMinute: number; analyticsPerMinute: number };
   };
   organizations: OrganizationConfig[];
-  sources: { spaces?: SourceConfig; desiredState?: SourceConfig };
+  sources: {
+    spaces?: SourceConfig;
+    desiredState?: SourceConfig;
+    /** Directory a `path` source must stay in; absent: the working directory of the backend. */
+    baseDir?: string;
+  };
   allowedFetchHosts: string[];
   schedules: {
     inventory: ScheduleConfig;
@@ -159,6 +165,10 @@ export interface ApigeeExplorerConfig {
     exceptions: Record<string, DormancyException>;
   };
   links: Record<string, string>;
+  annotations: {
+    /** Whether a lifecycle exception set by a catalog annotation is taken. */
+    lifecycleExceptions: boolean;
+  };
 }
 
 /**

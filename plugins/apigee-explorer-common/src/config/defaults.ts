@@ -31,6 +31,8 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
   },
   // Windows only: no rule and no exception class is built in (ADR 0004 §6).
   dormancy: { windows: [7, 30, 90] },
+  // Off: whoever writes a catalog entity would otherwise set one (ADR 0005).
+  annotations: { lifecycleExceptions: false },
 } as const;
 
 /**

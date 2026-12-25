@@ -324,7 +324,9 @@ unchanged, and `drift.exclusions[]` does not apply to it.
   so they are "not checked". Its `coverage` is then `partial`, as with a partial snapshot: no finding does not mean no
   deployment outside.
 
-The API and the matrix do not show it yet: issues #20 and #23.
+The API serves it since LOT-011 (issue #20), with "not checked: conflict" for a proxy claimed by several Spaces; the
+screens are issue #23. The API gives the engine, as known environments, the configured ones and every one the collection
+names.
 
 ## Amendment, issue #126 (2026-12-24): the service account of a deployment
 
@@ -333,8 +335,8 @@ definition writes one account two ways: `Deployment.serviceAccount` is `projects
 `serviceAccount` parameter of `deploy` is the bare `{ACCOUNT_ID}@{PROJECT}.iam.gserviceaccount.com`. That exact prefix
 is removed on both sides and the e-mails are compared exactly; the report shows the values as written. A prefix that
 names a project (`projects/{PROJECT_ID}/serviceAccounts/…`, a form of the IAM API that the Apigee reference does not
-show) is not removed: it is `changed`, with a hint. Proposed clarification of `drift.policy` (`docs/DECISIONS.md`,
-"Proposed"). One difference from the other attributes: when the document declares it and the response has none, it is
+show) is not removed: it is `changed`, with a hint. **Accepted** (`docs/DECISIONS.md` › `drift.same-value`), a
+clarification of `drift.policy`. One difference from the other attributes: when the document declares it and the response has none, it is
 not `changed`, it is listed under `unobserved` on the finding, which is then `unknown` (`attribute-not-observed`)
 unless another attribute already makes it `changed`. Never `in-sync`. The reason: no reference says that the listings
 fill the field, so its absence proves neither a gap nor a match. It does not count as a deviation.
@@ -352,7 +354,7 @@ Decision `drift.api-products` (docs/DECISIONS.md). `computeDrift` takes `compare
   `apiProducts` at all) gives `apiProducts.coverage: partial` in the report and the report deviation
   `inventory-incomplete`; a declared product that is not observed is `unknown`. Other resources are unaffected.
 - **Lists:** `environments` and `proxies` are bindings and are compared as sets (order and repetition mean nothing):
-  proposed clarification of `drift.policy` (`docs/DECISIONS.md`, "Proposed"). The other compared lists,
+  **accepted** (`docs/DECISIONS.md` › `drift.same-value`), a clarification of `drift.policy`. The other compared lists,
   `tls.protocols` and `tls.ciphers`, stay compared in order (§5).
 - **Not compared:** operation groups and their quotas, `apiResources`, `scopes`, `attributes`, the description and the
   other fields of `ApiProduct`. A product that binds its proxies through operation groups is not covered by `proxies`:
@@ -371,3 +373,13 @@ The plugin reads the configured environments only (ADR 0003). Nothing about the 
 - Limit: the names come from the deployment listings, so an environment that holds no deployment (only target
   servers, flow hooks or key value maps) is not listed unless it is named otherwise; with a truncated listing
   (`coverage: partial`) a name may be missing too.
+
+## Amendment, LOT-034 (2026-12-25): exceptions set by annotation are a setting
+
+Section 6 takes a lifecycle exception from `spaces.json` or from the annotation of an entity. **Accepted**
+(`docs/DECISIONS.md` › `annotations.lifecycle-exception`): the annotation is taken only when
+`apigeeExplorer.annotations.lifecycleExceptions` is `true`, **off by default**, because it is for whoever can write a
+catalog entity to set. `spaces.json` is unchanged.
+
+**Proposed, awaiting the operator:** when on, it applies only to a proxy placed in the entity's own Space, and two
+different classes there apply neither.

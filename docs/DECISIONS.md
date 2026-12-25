@@ -13,6 +13,12 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-25 | `drift.same-value` | The same value written differently (one service account in two spellings, a list in another order) is not a drift. Clarifies `drift.policy`, which stays in force; #126, PR #141. | Operator, decision sheet of 2026-12-25, question 14 (orchestrator relay) | in force |
+| 2026-12-25 | `drift.not-checked` | An environment that is not read shows "not checked"; #125. | Operator, decision sheet of 2026-12-25, question 14 (orchestrator relay) | in force |
+| 2026-12-25 | `ui.explorer-page` | The frontend has its own page, `/apigee-explorer`, with an entry in the menu; #23, PR #152. | Operator, decision sheet of 2026-12-25, question 18 (orchestrator relay) | in force |
+| 2026-12-25 | `deps.backstage-ui-packages` | The frontend depends on the four Backstage packages `@backstage/ui`, `@backstage/plugin-catalog-react`, `@backstage/catalog-model` and `@backstage/core-plugin-api`; #22, PR #152. | Operator, decision sheet of 2026-12-25, question 18 (orchestrator relay) | in force |
+| 2026-12-25 | `annotations.lifecycle-exception` | Lifecycle exceptions set by annotation are ignored by default: they count only with `apigeeExplorer.annotations.lifecycleExceptions: true`; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
+| 2026-12-25 | `deps.catalog-node` | The backend depends on `@backstage/plugin-catalog-node` to read the catalog; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
 | 2026-12-23 | `packages.publication` | The npm organisation `gcp-backstage` exists (created by the operator; the registry answers 200 for its scope), so the condition of this key and of `packages.npm-scope` is met; publishing still needs the operator's approval, the packages stay `private: true`; #123, #41, #2. | Operator, 2026-12-23 (orchestrator relay; gcp-backstage-plugins/backstage-apigeeX-explorer#2 comment) | in force |
 | 2026-12-23 | `schemas.id-base` | The `$id` of the suite's JSON Schemas has the base `https://github.com/gcp-backstage-plugins/<repo>/schemas/...`, one convention for the suite, as spend-protection uses today; it is an identifier and does not serve the schema. Reason: one convention for the suite; replaces the base that ADR 0002 writes, changed with #124. | Operator, 2026-12-23 (orchestrator relay) | in force |
 | 2026-12-23 | `packages.publication` | The four packages are renamed to the `@gcp-backstage` scope now; nothing is published before the operator has created the npm organisation `gcp-backstage` (the registry answers that the scope is not found). Reason: naming need not wait for publication; answers the confirmation `packages.npm-scope` left open (the organisation is not there yet); that row stays in force; #123, #41. | Operator, 2026-12-23 (orchestrator relay) | replaced by 2026-12-23 |
@@ -42,12 +48,31 @@ answers that are not standing rules.
 | 2026-11-28 | `agents.privileges` | The orchestrator and the sub-agents it starts share the same privileges: each may push its own `<type>/<short-name>` lot branch and open a draft PR for it; protected branches, merges, releases and repository settings stay operator-confirmed. | Operator, chat 2026-11-28 | in force |
 | 2026-11-28 | `review.coderabbit` | Agents request a CodeRabbit review with a `@coderabbitai review` comment when it is relevant (a PR moved to Ready, or a new head after a review round), since CodeRabbit does not review this repository automatically; `.harness/config.json` › `coderabbit.agent_requests_review` is `true`. | Operator, chat 2026-11-28 | in force |
 
-## Proposed
+## Proposed, awaiting the operator (not binding)
 
-Not decided: nothing here binds until the operator answers and it is a row of the table above.
+Choices a lot had to make. None is a decision until the operator accepts it and it gets a row above.
 
-- `drift.policy`, what "no tolerance" means: it is about values, not about two spellings of one value. The bare e-mail
-  of a service account and `projects/-/serviceAccounts/<email>` are one value; a resource name that names a project is
-  not normalised. Applied in PR #141 (#126).
-- `drift.policy`, the same clarification for lists: `environments` and `proxies` of an API product are sets: the same names in another order are one value.
-  Applied in PR #142 (#127).
+- `annotations.organization` (2026-12-25, #19, PR #147): with several organisations configured, the
+  `apigee.googleapis.com/organization` annotation is required on an entity that names proxies; a `System` with neither
+  still declares its Space.
+- `annotations.lifecycle-exception-space` (2026-12-25, #19, PR #147): when exceptions set by annotation are on (row
+  `annotations.lifecycle-exception`), one counts only for a proxy placed in the entity's own Space, and two different
+  classes there give none.
+- `annotations.refresh` (2026-12-25, #19, PR #147): the catalog is read at the period of `schedules.spaces`; no key of
+  its own.
+- `api.health` (2026-12-25, #20, #138): `GET /v1/health` is public, as SUITE.md §5 says (issue #20 opts no route out);
+  `GET /health` stays behind the default policy.
+- `api.states` (2026-12-25, #20): a data route answers `200` with a `status` (`unavailable` included, for a database or
+  a source that cannot be read), never a `500`; with a Spaces source not read the status is never `ok`, the Space
+  routes keep what `spaces.json` says and the inventory is empty; `inventory` is older than two periods and one timeout: `outdated`.
+- `api.scope` (2026-12-25, #20): `apigee-explorer.read` opens the whole inventory of every configured organisation, the
+  annotated entity references included; no filtering by Space or by catalog permission.
+- `api.space-matrix` (2026-12-25, #20): the matrix of a Space holds its proxy rows and the shared flows their deployed
+  revisions name; `/inventory` accepts any service principal the permission allows, not only the catalog's.
+- `collector.spaces-names` (2026-12-25, #20): the proxy names of `spaces.json` are given to the collector only with one
+  organisation configured, since the file names none.
+- `ui.matrix-loading` (2026-12-25, #23): the screen reads every page of a Space and searches and filters itself, fifty
+  rows drawn at a time; the API gets no search parameter.
+- `drift.tls-lists` (2026-12-25, #127): whether `drift.same-value` ("a list in another order") also covers
+  `tls.protocols` and `tls.ciphers`, which are still compared in order (ADR 0004 §5: the cipher syntax orders by
+  preference).

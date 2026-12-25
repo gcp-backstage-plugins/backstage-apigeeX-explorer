@@ -131,8 +131,9 @@ Facts (read 2026-11-28):
      organisation removed from (or renamed in) the configuration leaves an orphaned provider whose entities the
      catalog removes by default, unless the adopter sets `catalog.orphanProviderStrategy: keep`
      ([catalog configuration](https://backstage.io/docs/features/software-catalog/configuration/)). Each entity has
-     `locationKey` `apigee-explorer:<organization>` and location annotations `url:` pointing at the Apigee
-     organisation.
+     `locationKey` `apigee-explorer:<organization>` and location annotations
+     `apigee-explorer:<organization>` (corrected 2026-12-25, LOT-034: the annotation source ignores the entities so
+     marked; a `url:` location could not be told apart from the adopter's own entities).
    - Proxy names that are not valid entity names are skipped and reported; nothing is silently renamed.
    - If an organisation's inventory cannot be read, its instance applies no mutation (the catalog keeps that
      organisation's previous entities).
@@ -261,3 +262,20 @@ a list without a Space filter returns the resources in no Space and those in the
 ([manage Space resources](https://docs.cloud.google.com/apigee/docs/api-platform/system-administration/spaces/manage-space-resources)).
 So the native-Spaces source works only when the role is granted at organisation or project level, never per Space;
 otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" for a native one (§6).
+
+## Amendment 2026-12-25 (LOT-034, issue #19): how the catalog is read
+
+- **API:** `catalogServiceRef` of `@backstage/plugin-catalog-node`, method `queryEntities`, with
+  `auth.getOwnServiceCredentials()`
+  (`plugins/catalog-node/src/catalogService.ts` of `backstage/backstage` at v1.57.4;
+  [auth service](https://backstage.io/docs/backend-system/core-services/auth)). The filter asks for the annotation keys
+  of §2 (`CATALOG_FILTER_EXISTS` of `@backstage/catalog-client`), 500 entities a page, at most 50 000.
+- **Accepted** (`docs/DECISIONS.md` › `annotations.lifecycle-exception`, `deps.catalog-node`): lifecycle exceptions
+  of annotations are taken only with `apigeeExplorer.annotations.lifecycleExceptions: true`, off by default (ADR 0004,
+  amendment LOT-034); the catalog is read with `@backstage/plugin-catalog-node`.
+- **Proposed, awaiting the operator:**
+  - the organisation annotation is required, with several organisations, on an entity **that names proxies**; a `System`
+    without it and without proxy names still declares its Space;
+  - with the setting on, an exception counts only for a proxy placed in the entity's own Space, and two different
+    classes there give none (`checkAnnotationClaims` of `-common`);
+  - the refresh period is `schedules.spaces`, shared with `spaces.json`.
