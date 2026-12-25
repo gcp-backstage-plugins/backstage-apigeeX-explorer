@@ -5,16 +5,23 @@ import {
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import {
   APIGEE_EXPLORER_PLUGIN_ID,
+  ApigeeExplorerConfig,
+  apigeeExplorerPermissions,
+  ConfigSection,
   formatConfigIssue,
   readApigeeExplorerConfig,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import { Router } from 'express';
 import { createApigeeInventoryClient } from './apigee';
+import { raceAbort } from './apigee/abort';
 import { scheduleInventory } from './collectors/inventory';
 import { createCatalogAnnotationsSource } from './sources/catalogAnnotations';
 import { createSpacesSource } from './sources/spaces';
+import { CollectorOffReason, createRouter, RouterOptions } from './router';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
+
+/** How long a collection waits for the first read of `spaces.json`, whose proxy names it takes. */
+const SPACES_WAIT_MS = 60_000;
 
 /** The plugin, with the Apigee client of the caller: the tests serve recorded answers through it. */
 export function createApigeeExplorerPlugin(
@@ -36,6 +43,9 @@ export function createApigeeExplorerPlugin(
           urlReader: coreServices.urlReader,
           auth: coreServices.auth,
           catalog: catalogServiceRef,
+          httpAuth: coreServices.httpAuth,
+          permissions: coreServices.permissions,
+          permissionsRegistry: coreServices.permissionsRegistry,
         },
         async init({
           httpRouter,
@@ -46,7 +56,18 @@ export function createApigeeExplorerPlugin(
           urlReader,
           auth,
           catalog,
+          httpAuth,
+          permissions,
+          permissionsRegistry,
         }) {
+          permissionsRegistry.addPermissions(apigeeExplorerPermissions);
+          let settings: ApigeeExplorerConfig | undefined;
+          let invalidSections: ConfigSection[] = [];
+          const storage: RouterOptions['storage'] = {};
+          let collectorOff: CollectorOffReason | undefined = 'no-organization';
+          let spacesState: RouterOptions['spaces'];
+          let annotationsState: RouterOptions['annotations'];
+
           // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
           // itself always starts.
           const result = readApigeeExplorerConfig(
@@ -62,58 +83,92 @@ export function createApigeeExplorerPlugin(
                 `Invalid configuration, ${formatConfigIssue(issue)}`,
               );
             }
-            const { config: settings, invalidSections } = result;
-            // Served by the REST API of LOT-011. Both sources tell what the annotations change once placed.
+            const loaded = result.config;
+            settings = loaded;
+            invalidSections = result.invalidSections;
+            // Both sources tell what the annotations change once placed.
             let onSpaces = () => {};
             const spaces = await createSpacesSource({
               onRefresh: () => onSpaces(),
-              config: settings,
+              config: loaded,
               reader: urlReader,
               logger,
               scheduler,
             });
+            spacesState = spaces.getSpaces;
             // Claims are per organisation: without one there is nothing to read them for.
-            if (settings.organizations.length) {
+            if (loaded.organizations.length) {
               const annotations = await createCatalogAnnotationsSource({
                 spaces: spaces.getSpaces,
-                config: settings,
+                config: loaded,
                 catalog,
                 auth,
                 logger,
                 scheduler,
               });
               onSpaces = annotations.reportPlacements;
+              annotationsState = () => annotations.getState();
             }
             // The collector needs the organisations and the API it was told to call. Demo mode calls no API.
-            if (
-              !settings.demo &&
-              settings.organizations.length &&
-              !invalidSections.includes('apigee')
-            ) {
+            if (!loaded.organizations.length) collectorOff = 'no-organization';
+            else if (loaded.demo) collectorOff = 'demo-mode';
+            else if (invalidSections.includes('apigee')) {
+              collectorOff = 'invalid-apigee-section';
+            } else collectorOff = undefined;
+            // What is stored is served whether or not the collector runs.
+            if (loaded.organizations.length) {
               // A database that cannot be reached or migrated stops the collector, not the Backstage backend.
               try {
-                const knex = await prepareDatabase(database, logger);
-                if (knex) {
-                  await scheduleInventory(
-                    scheduler,
-                    settings.schedules.inventory,
-                    {
-                      knex,
-                      store: new SnapshotStore(knex),
-                      client: apigeeClient({
-                        baseUrl: settings.apigee.baseUrl,
-                        managementPerMinute:
-                          settings.apigee.rateLimits.managementPerMinute,
-                        runTimeoutMs:
-                          settings.schedules.inventory.timeoutMinutes * 60_000,
+                const knex = await prepareDatabase(database, logger, reason => {
+                  storage.problem = reason;
+                });
+                if (!knex) collectorOff ??= 'storage-unavailable';
+                else {
+                  storage.store = new SnapshotStore(knex);
+                  if (!collectorOff) {
+                    await scheduleInventory(
+                      scheduler,
+                      loaded.schedules.inventory,
+                      {
+                        knex,
+                        store: storage.store,
+                        client: apigeeClient({
+                          baseUrl: loaded.apigee.baseUrl,
+                          managementPerMinute:
+                            loaded.apigee.rateLimits.managementPerMinute,
+                          runTimeoutMs:
+                            loaded.schedules.inventory.timeoutMinutes * 60_000,
+                          logger,
+                        }),
+                        organizations: loaded.organizations,
                         logger,
-                      }),
-                      organizations: settings.organizations,
-                      logger,
-                    },
-                  );
+                        // `spaces.json` names no organisation: with several, the names of one would make the others
+                        // partial, so none is passed.
+                        alsoNamedProxies:
+                          loaded.organizations.length === 1
+                            ? async signal => {
+                                await raceAbort(
+                                  spaces.firstAttempt,
+                                  AbortSignal.any([
+                                    signal,
+                                    AbortSignal.timeout(SPACES_WAIT_MS),
+                                  ]),
+                                ).catch(() => undefined);
+                                const { document } = spaces.getSpaces();
+                                return (
+                                  document?.spaces.flatMap(
+                                    s => s.proxies?.map(p => p.name) ?? [],
+                                  ) ?? []
+                                );
+                              }
+                            : undefined,
+                      },
+                    );
+                  }
                 }
               } catch (error) {
+                if (!storage.store) storage.problem = 'setup-failed';
+                collectorOff ??= 'storage-unavailable';
                 const reason =
                   error instanceof Error ? error.message : String(error);
                 logger.error(
@@ -126,11 +181,23 @@ export function createApigeeExplorerPlugin(
             }
           }
 
-          const router = Router();
-          router.get('/health', (_req, res) => {
-            res.json({ status: 'ok' });
+          httpRouter.use(
+            createRouter({
+              config: settings,
+              invalidSections,
+              logger,
+              httpAuth,
+              permissions,
+              storage,
+              collectorOff,
+              spaces: spacesState,
+              annotations: annotationsState,
+            }),
+          );
+          httpRouter.addAuthPolicy({
+            path: '/v1/health',
+            allow: 'unauthenticated',
           });
-          httpRouter.use(router);
         },
       });
     },

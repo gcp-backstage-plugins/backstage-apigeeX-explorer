@@ -77,6 +77,9 @@ export interface InventoryResult {
   revisions: ProxyRevisionInfo[];
 }
 
+/** The stored row of an organisation, without the run log. */
+export type StoredInventory = Omit<LatestInventory, 'lastRun'>;
+
 /** The snapshot is over {@link MAX_SNAPSHOT_BYTES}. */
 export class SnapshotTooLargeError extends Error {
   constructor() {
@@ -161,16 +164,33 @@ export class SnapshotStore {
   constructor(private readonly knex: Knex) {}
 
   async getLatest(organization: string): Promise<LatestInventory> {
+    const stored = await this.getStored(organization);
+    const lastRun = await this.lastRun('inventory', organization);
+    return { ...stored, ...(lastRun ? { lastRun } : {}) };
+  }
+
+  /**
+   * Changes each time the stored row of the organisation is written (the PostgreSQL row version, `xmin`), and costs
+   * no read of the JSON: what a reader derived from the row stays good while this does not change. Absent without a
+   * row.
+   */
+  async version(organization: string): Promise<string | undefined> {
+    const row = await this.knex('apigee_snapshots')
+      .where({ organization })
+      .select(this.knex.raw('xmin::text as version'))
+      .first();
+    return row?.version;
+  }
+
+  async getStored(organization: string): Promise<StoredInventory> {
     const row = await this.knex('apigee_snapshots')
       .where({ organization })
       .first();
     const data: StoredData | undefined = row && JSON.parse(row.data);
-    const lastRun = await this.lastRun('inventory', organization);
     return {
       ...(data ? { snapshot: data.snapshot } : {}),
       staleEnvironments: data?.staleEnvironments ?? [],
       failedEnvironments: data?.failedEnvironments ?? [],
-      ...(lastRun ? { lastRun } : {}),
     };
   }
 

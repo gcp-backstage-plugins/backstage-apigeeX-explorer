@@ -1,0 +1,626 @@
+/**
+ * The REST API `/api/apigee-explorer/v1` (LOT-011). Read only, from the stored snapshot and the sources in memory: no
+ * request calls Google or the catalog. Every route but health checks `apigee-explorer.read`. Contracts, inputs and
+ * answers: `api/rest.ts` of `-common`, `openapi.json`.
+ */
+import type {
+  HttpAuthService,
+  LoggerService,
+  PermissionsService,
+} from '@backstage/backend-plugin-api';
+import { InputError, NotAllowedError, NotFoundError } from '@backstage/errors';
+import { AuthorizeResult } from '@backstage/plugin-permission-common';
+import {
+  ApigeeExplorerConfig,
+  apigeeExplorerReadPermission,
+  ConfigSection,
+  DataStatus,
+  DEFAULT_PAGE_LIMIT,
+  Freshness,
+  inventoryResponseSchema,
+  MAX_PAGE_LIMIT,
+  OrganizationConfig,
+  proxyResponseSchema,
+  Sources,
+  spaceMatrixResponseSchema,
+  spacesResponseSchema,
+  SpacesDocument,
+  StatusResponse,
+  statusResponseSchema,
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import express, { Request, Response, Router } from 'express';
+import { z } from 'zod';
+import type { CatalogAnnotationsState } from './sources/catalogAnnotations';
+import type { DocumentState } from './sources/documentSource';
+import { freshnessOf } from './service/freshness';
+import { key, NO_SPACES, OrganizationView, ViewCache } from './service/views';
+import type { StorageProblem } from './store/database';
+import type { SnapshotStore } from './store/snapshotStore';
+
+export type CollectorOffReason = NonNullable<
+  StatusResponse['collector']['reason']
+>;
+
+export interface RouterOptions {
+  /** Absent: the plugin is not configured. */
+  config?: ApigeeExplorerConfig;
+  invalidSections: ConfigSection[];
+  logger: LoggerService;
+  httpAuth: HttpAuthService;
+  permissions: PermissionsService;
+  storage: { store?: SnapshotStore; problem?: StorageProblem };
+  /** Why the inventory is not collected; absent: it is. */
+  collectorOff?: CollectorOffReason;
+  spaces?: () => DocumentState<SpacesDocument>;
+  annotations?: () => CatalogAnnotationsState;
+  now?: () => Date;
+}
+
+const SPACES_HELP =
+  'No Space is declared. There are two ways: list the Spaces in a spaces.json file named by apigeeExplorer.sources.spaces, ' +
+  'or annotate a System of the catalog with apigee.googleapis.com/space and name its proxies with ' +
+  'apigee.googleapis.com/proxy-name on that System or on its members (HOW_TO_INTEGRATE.md).';
+/** Source errors and warnings shown in the status. */
+const SHOWN_ISSUES = 20;
+
+const SPACE_ID = /^[a-zA-Z0-9]([a-zA-Z0-9._-]{0,61}[a-zA-Z0-9])?$/;
+const PROXY_NAME = /^[^\s\p{C}]{1,255}$/u;
+
+const digits = z.string().regex(/^\d{1,15}$/);
+const listQuery = z.strictObject({
+  organization: z.string().min(1).max(255).optional(),
+  limit: digits.refine(v => Number(v) > 0).optional(),
+  offset: digits.optional(),
+});
+const proxyQuery = listQuery.pick({ organization: true });
+
+class OrganizationRequired extends InputError {
+  constructor(readonly organizations: string[]) {
+    super('Several organisations are configured: set "organization"');
+  }
+}
+
+function input<T>(schema: z.ZodType<T>, value: unknown, name?: string): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    // Names of parameters only, never their values.
+    const names = parsed.error.issues.map(i =>
+      i.code === 'unrecognized_keys'
+        ? 'unknown parameter'
+        : name ?? i.path.join('.'),
+    );
+    throw new InputError(`Invalid parameter: ${names.join(', ')}`);
+  }
+  return parsed.data;
+}
+
+function pageOf<T>(
+  items: readonly T[],
+  query: { limit?: string; offset?: string },
+) {
+  const limit = Math.min(
+    query.limit === undefined ? DEFAULT_PAGE_LIMIT : Number(query.limit),
+    MAX_PAGE_LIMIT,
+  );
+  const offset = Number(query.offset ?? 0);
+  return {
+    items: items.slice(offset, offset + limit),
+    page: { limit, offset, total: items.length },
+  };
+}
+
+const bounded = <T>(items: readonly T[]) => items.slice(0, MAX_PAGE_LIMIT);
+
+function annotationsStatus(
+  state: CatalogAnnotationsState | undefined,
+): Sources['annotations']['status'] {
+  if (!state) return 'off';
+  if (state.annotations) return state.stale ? 'stale' : 'ok';
+  return state.stale ? 'unavailable' : 'loading';
+}
+
+export function createRouter(options: RouterOptions): Router {
+  const { config, logger, httpAuth, permissions, storage, collectorOff } =
+    options;
+  const organizations = config?.organizations ?? [];
+  const now = options.now ?? (() => new Date());
+  const views = new ViewCache(config?.annotations.lifecycleExceptions ?? false);
+
+  function sources(): Sources {
+    const file = options.spaces?.();
+    const catalog = options.annotations?.();
+    return {
+      spaces: {
+        status: file?.status ?? 'not-configured',
+        fetchedAt: file?.fetchedAt,
+      },
+      annotations: {
+        status: annotationsStatus(catalog),
+        fetchedAt: catalog?.fetchedAt,
+      },
+    };
+  }
+
+  /** `spaces.json`, when one is configured and none was read yet: nothing is concluded about the placements. */
+  function fileMissing(): DataStatus | undefined {
+    const file = options.spaces?.();
+    if (!file || file.status === 'not-configured' || file.document) {
+      return undefined;
+    }
+    return file.status === 'loading' ? 'collecting' : 'unavailable';
+  }
+
+  /** Why the annotation claims are not known, when they were never read. */
+  function claimsMissing(): DataStatus | undefined {
+    const status = annotationsStatus(options.annotations?.());
+    if (status === 'loading') return 'collecting';
+    return status === 'unavailable' ? 'unavailable' : undefined;
+  }
+
+  const documentNow = () => options.spaces?.().document ?? NO_SPACES;
+  const claimsOf = (organization: string) =>
+    options.annotations?.().annotations?.byOrganization.get(organization);
+
+  /** Whether a Space is declared for one of these organisations: else why it cannot be told, or `no-spaces`. */
+  function declaredStatus(names: OrganizationConfig[]): DataStatus | undefined {
+    if (
+      documentNow().spaces.length ||
+      names.some(o => claimsOf(o.name)?.spaces.length)
+    ) {
+      return undefined;
+    }
+    return claimsMissing() ?? 'no-spaces';
+  }
+
+  function selectOrganization(
+    name: string | undefined,
+  ): OrganizationConfig | undefined {
+    if (!organizations.length) return undefined;
+    if (name === undefined) {
+      if (organizations.length === 1) return organizations[0];
+      throw new OrganizationRequired(organizations.map(o => o.name));
+    }
+    const found = organizations.find(o => o.name === name);
+    if (!found) throw new NotFoundError('Unknown organisation');
+    return found;
+  }
+
+  interface Loaded {
+    status: DataStatus;
+    organization?: OrganizationConfig;
+    freshness?: Freshness;
+    view?: OrganizationView;
+  }
+
+  /**
+   * The data of one organisation, or why there is none. `placements`: the answer needs `spaces.json` to have been
+   * read. `spaces`: it lists Spaces, so none declared is a state of its own. `claims`: without a Space of the file,
+   * the proxies cannot be placed before the catalog is read.
+   */
+  async function load(
+    organization: OrganizationConfig | undefined,
+    needs: { placements?: boolean; spaces?: boolean; claims?: boolean },
+  ): Promise<Loaded> {
+    if (!organization) return { status: 'not-configured' };
+    const { store } = storage;
+    if (!store) return { status: 'unavailable', organization };
+    try {
+      const lastRun = await store.lastRun('inventory', organization.name);
+      const view = await views.get(
+        store,
+        organization,
+        documentNow(),
+        claimsOf(organization.name),
+      );
+      const freshness = freshnessOf({
+        organization,
+        stored: view?.stored ?? {
+          staleEnvironments: [],
+          failedEnvironments: [],
+        },
+        lastRun,
+        collecting: !collectorOff,
+        schedule: config!.schedules.inventory,
+        now: now(),
+      });
+      const loaded = { organization, freshness };
+      const early =
+        (needs.placements ? fileMissing() : undefined) ??
+        (needs.spaces ? declaredStatus([organization]) : undefined) ??
+        (needs.claims && !documentNow().spaces.length
+          ? claimsMissing()
+          : undefined);
+      if (early) return { status: early, ...loaded };
+      if (!view) {
+        return {
+          status: collectorOff ? 'not-configured' : 'collecting',
+          ...loaded,
+        };
+      }
+      return { status: 'ok', ...loaded, view };
+    } catch (error) {
+      logger.warn(
+        `The stored inventory cannot be read (${(error as Error)?.name})`,
+      );
+      return { status: 'unavailable', organization };
+    }
+  }
+
+  const head = (loaded: Loaded) => ({
+    status: loaded.status,
+    organization: loaded.organization?.name,
+    freshness: loaded.freshness,
+    sources: sources(),
+  });
+
+  async function authorize(req: Request, allow: Array<'user' | 'service'>) {
+    const credentials = await httpAuth.credentials(req, { allow });
+    const [decision] = await permissions.authorize(
+      [{ permission: apigeeExplorerReadPermission }],
+      { credentials },
+    );
+    if (decision.result !== AuthorizeResult.ALLOW) {
+      throw new NotAllowedError('Not allowed to read the Apigee explorer');
+    }
+  }
+
+  const router = express.Router();
+
+  function get<T>(
+    path: string,
+    schema: z.ZodType<T>,
+    answer: (req: Request) => Promise<T>,
+    allow: Array<'user' | 'service'> = ['user', 'service'],
+  ) {
+    router.get(path, (req: Request, res: Response, next) => {
+      authorize(req, allow)
+        .then(() => answer(req))
+        .then(body => res.json(schema.parse(body)))
+        .catch(next);
+    });
+  }
+
+  // Liveness only, and public (SUITE.md §5). `/health` is the path of earlier releases, behind the default policy.
+  router.get(['/health', '/v1/health'], (_req, res) => {
+    res.json({ status: 'ok' });
+  });
+
+  get('/v1/status', statusResponseSchema, async req => {
+    input(z.strictObject({}), req.query);
+    const file = options.spaces?.();
+    const catalog = options.annotations?.();
+    const warnings = catalog?.annotations?.warnings ?? [];
+    const short = sources();
+    const states = await Promise.all(organizations.map(o => load(o, {})));
+    const worst = (wanted: DataStatus) =>
+      states.some(s => s.status === wanted) ? wanted : undefined;
+    const status: DataStatus = organizations.length
+      ? worst('unavailable') ??
+        fileMissing() ??
+        declaredStatus(organizations) ??
+        worst('collecting') ??
+        worst('not-configured') ??
+        'ok'
+      : 'not-configured';
+    let storageStatus: StatusResponse['storage']['status'] = 'not-used';
+    if (organizations.length) {
+      storageStatus = storage.store ? 'ok' : 'unavailable';
+    }
+    return {
+      status,
+      configured: Boolean(config),
+      demo: config?.demo ?? false,
+      invalidSections: options.invalidSections,
+      storage: { status: storageStatus, reason: storage.problem },
+      collector: { enabled: !collectorOff, reason: collectorOff },
+      organizations: organizations.map((o, i) => ({
+        name: o.name,
+        environments: o.environments,
+        freshness: states[i].freshness,
+      })),
+      sources: {
+        spaces: {
+          ...short.spaces,
+          checkedAt: file?.checkedAt,
+          errorClass: file?.errorClass,
+          errorCount: file?.errors.length ?? 0,
+          errors: (file?.errors ?? [])
+            .slice(0, SHOWN_ISSUES)
+            .map(({ path, message }) => ({ path, message })),
+          warningCount: file?.warnings.length ?? 0,
+        },
+        annotations: {
+          ...short.annotations,
+          checkedAt: catalog?.checkedAt,
+          errorClass: catalog?.errorClass,
+          warningCount:
+            warnings.length + (catalog?.annotations?.omittedWarnings ?? 0),
+          warnings: warnings.slice(0, SHOWN_ISSUES),
+        },
+      },
+      help: status === 'no-spaces' ? SPACES_HELP : undefined,
+    };
+  });
+
+  get('/v1/spaces', spacesResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const loaded = await load(selectOrganization(query.organization), {
+      placements: true,
+      spaces: true,
+    });
+    // `no-spaces` and the other states come with no view: nothing is listed with them.
+    const { view } = loaded;
+    const { items, page } = pageOf(
+      [...(view?.spaces.values() ?? [])].map(s => s.summary),
+      query,
+    );
+    const conflicts = view?.resolution.conflicts ?? [];
+    const unassigned = view?.resolution.unassigned ?? [];
+    return {
+      ...head(loaded),
+      spaces: items,
+      conflicts: bounded(conflicts),
+      conflictCount: conflicts.length,
+      unassigned: bounded(unassigned),
+      unassignedCount: unassigned.length,
+      page,
+    };
+  });
+
+  function restrictionOf(view: OrganizationView, id: string) {
+    const allowed = view.spaces.get(id)!.summary.allowedEnvironments;
+    if (!allowed) return undefined;
+    const { restriction, resolution } = view;
+    const findings = restriction.findings.filter(f => key(f.space) === id);
+    const notCheckedProxies = resolution.conflicts
+      .filter(c => c.spaces.some(s => key(s) === id))
+      .map(c => ({ proxy: c.proxy, reason: 'conflict' as const }));
+    return {
+      allowedEnvironments: allowed,
+      coverage: notCheckedProxies.length
+        ? ('partial' as const)
+        : restriction.coverage,
+      notCheckedEnvironments: restriction.notCheckedEnvironments,
+      notCheckedProxies: bounded(notCheckedProxies),
+      findings: bounded(findings),
+      findingCount: findings.length,
+      warnings: bounded(restriction.warnings.filter(w => key(w.space) === id)),
+    };
+  }
+
+  function overridesOf(view: OrganizationView, id: string) {
+    const inSpace = new Set(view.spaces.get(id)!.rows.map(r => r.name));
+    const { overridden, joined, ignoredExceptions } = view.claims;
+    return {
+      overridden: bounded(
+        overridden.filter(
+          o => key(o.space) === id || o.claimedSpaces.some(s => key(s) === id),
+        ),
+      ),
+      joined: bounded(joined.filter(j => key(j.space) === id)),
+      ignoredExceptions: bounded(
+        ignoredExceptions.filter(e => inSpace.has(e.proxy)),
+      ),
+    };
+  }
+
+  function staleOf(
+    view: OrganizationView,
+    wanted: (kind: string, name: string) => boolean,
+  ) {
+    return bounded(
+      view.stored.staleEnvironments.flatMap(e =>
+        e.deployments
+          .filter(d => wanted(d.kind, d.name))
+          .map(d => ({
+            environment: e.environment,
+            collectedAt: e.collectedAt,
+            kind: d.kind,
+            name: d.name,
+            revision: d.revision,
+          })),
+      ),
+    );
+  }
+
+  get('/v1/spaces/:id/matrix', spaceMatrixResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
+    const loaded = await load(selectOrganization(query.organization), {
+      placements: true,
+    });
+    const { view } = loaded;
+    const none = {
+      ...head(loaded),
+      page: pageOf([], query).page,
+      conflicts: [],
+      staleDeployments: [],
+    };
+    if (!view) return none;
+    const space = view.spaces.get(id);
+    if (!space) {
+      // It may be declared by an annotation that was not read yet.
+      const missing = claimsMissing();
+      if (missing) return { ...none, status: missing };
+      throw new NotFoundError('Unknown Space');
+    }
+    const { items, page } = pageOf(space.rows, query);
+    const shown = new Set(items.map(r => `${r.kind}\n${r.name}`));
+    return {
+      ...head(loaded),
+      space: space.summary,
+      matrix: {
+        ...view.matrix,
+        unlisted: bounded(view.matrix.unlisted),
+        rows: items,
+      },
+      page,
+      conflicts: bounded(
+        view.resolution.conflicts.filter(c =>
+          c.spaces.some(s => key(s) === id),
+        ),
+      ),
+      environmentRestriction: restrictionOf(view, id),
+      overrides: overridesOf(view, id),
+      staleDeployments: staleOf(view, (kind, name) =>
+        shown.has(`${kind}\n${name}`),
+      ),
+    };
+  });
+
+  /** The class of `spaces.json` for the Space that holds the proxy, else the accepted annotation. */
+  function exceptionOf(view: OrganizationView, proxy: string, space?: string) {
+    const declared = view.document.spaces
+      .find(s => space !== undefined && key(s.id) === key(space))
+      ?.proxies?.find(p => p.name === proxy)?.lifecycleException;
+    return (
+      declared ??
+      view.claims.lifecycleExceptions.find(e => e.proxy === proxy)?.exception
+    );
+  }
+
+  function proxyOf(view: OrganizationView, name: string) {
+    const row = view.proxyRows.get(name);
+    if (!row) throw new NotFoundError('Unknown API proxy');
+    const { snapshot } = view.stored;
+    const info = snapshot.proxies.find(p => p.name === name);
+    // `spaces.json` not read yet, or nothing but annotations that were not: the placement is unknown, the rest of the
+    // proxy is not.
+    const unknown =
+      fileMissing() ??
+      (documentNow().spaces.length ? undefined : claimsMissing());
+    const placed = unknown ? undefined : row.space;
+    const spaceId = placed?.status === 'assigned' ? placed.space : undefined;
+    const space =
+      spaceId === undefined ? undefined : view.spaces.get(key(spaceId));
+    let restriction;
+    if (placed?.status === 'conflict') {
+      restriction = { status: 'not-checked-conflict' as const };
+    } else if (space?.summary.allowedEnvironments) {
+      restriction = {
+        status: 'checked' as const,
+        allowedEnvironments: space.summary.allowedEnvironments,
+        coverage: view.restriction.coverage,
+        notCheckedEnvironments: view.restriction.notCheckedEnvironments,
+        findings: view.restriction.findings.filter(f => f.proxy === name),
+      };
+    } else if (placed) {
+      restriction = { status: 'not-restricted' as const };
+    }
+    const { space: _, ...withoutSpace } = row;
+    return {
+      name,
+      listed: row.listed,
+      revisions: (info?.revisions ?? []).slice(-MAX_PAGE_LIMIT),
+      latestRevisionId: info?.latestRevisionId,
+      createdAt: info?.createdAt,
+      lastModifiedAt: info?.lastModifiedAt,
+      environments: view.columns,
+      row: placed ? row : withoutSpace,
+      revisionInfo: bounded(
+        snapshot.revisionInfo.filter(r => r.proxy === name),
+      ),
+      space: placed,
+      placedBy: view.resolution.bySpace
+        .find(s => s.id === spaceId)
+        ?.proxies.find(p => p.name === name)?.source,
+      lifecycleException: placed ? exceptionOf(view, name, spaceId) : undefined,
+      environmentRestriction: restriction,
+      override: view.claims.overridden.find(o => o.proxy === name),
+      staleDeployments: staleOf(
+        view,
+        (kind, proxy) => kind === 'proxy' && proxy === name,
+      ),
+    };
+  }
+
+  get('/v1/proxies/:name', proxyResponseSchema, async req => {
+    const query = input(proxyQuery, req.query);
+    const name = input(z.string().regex(PROXY_NAME), req.params.name, 'name');
+    const loaded = await load(selectOrganization(query.organization), {});
+    return {
+      ...head(loaded),
+      proxy: loaded.view && proxyOf(loaded.view, name),
+    };
+  });
+
+  get(
+    '/v1/inventory',
+    inventoryResponseSchema,
+    async req => {
+      const query = input(listQuery, req.query);
+      const loaded = await load(selectOrganization(query.organization), {
+        placements: true,
+        claims: true,
+      });
+      const { view } = loaded;
+      const rows = [...(view?.proxyRows.values() ?? [])].sort((a, b) =>
+        a.name < b.name ? -1 : 1,
+      );
+      const { items, page } = pageOf(rows, query);
+      const ids = new Set(
+        items.flatMap(r =>
+          r.space?.status === 'assigned' ? [key(r.space.space)] : [],
+        ),
+      );
+      return {
+        ...head(loaded),
+        spaces: [...ids].sort().map(id => view!.spaces.get(id)!.summary),
+        proxies: items.map(r => ({
+          name: r.name,
+          listed: r.listed,
+          assignment: r.space!,
+          deployedEnvironments: r.cells
+            .filter(c => c.status === 'deployed')
+            .map(c => c.environment),
+        })),
+        page,
+      };
+    },
+    ['service'],
+  );
+
+  // Under `/v1` only: other paths of the plugin belong to the framework.
+  router.use('/v1', (_req, _res, next) => {
+    next(new NotFoundError('No such route'));
+  });
+
+  router.use(
+    (error: unknown, _req: Request, res: Response, _next: unknown): void => {
+      const { name, message, status } = (error ?? {}) as {
+        name?: string;
+        message?: string;
+        status?: number;
+      };
+      const send = (code: number, body: object) => {
+        res.status(code).json({ error: body });
+      };
+      if (error instanceof OrganizationRequired) {
+        send(400, {
+          code: 'INVALID_REQUEST',
+          message,
+          details: { organizations: error.organizations },
+        });
+      } else if (name === 'InputError') {
+        send(400, { code: 'INVALID_REQUEST', message });
+      } else if (name === 'NotAllowedError') {
+        send(403, { code: 'FORBIDDEN', message: 'Not allowed' });
+      } else if (name === 'NotFoundError') {
+        send(404, { code: 'NOT_FOUND', message });
+      } else if (name === 'AuthenticationError') {
+        send(401, {
+          code: 'UNAUTHENTICATED',
+          message: 'Authentication required',
+        });
+      } else if (status === 400) {
+        // A path that does not decode, refused by Express.
+        send(400, { code: 'INVALID_REQUEST', message: 'Invalid request' });
+      } else {
+        logger.error(`A request failed (${name ?? 'unknown'})`);
+        send(500, { code: 'INTERNAL', message: 'Internal error' });
+      }
+    },
+  );
+
+  return router;
+}

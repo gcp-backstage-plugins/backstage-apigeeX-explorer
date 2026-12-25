@@ -1,0 +1,1126 @@
+/**
+ * The REST API of LOT-011 through the started plugin: a real PostgreSQL 16 seeded through the store, the catalog and
+ * the permissions of the test backend. Every answer of a route is checked against the committed `openapi.json`.
+ */
+import {
+  coreServices,
+  createServiceFactory,
+} from '@backstage/backend-plugin-api';
+import {
+  mockCredentials,
+  mockServices,
+  startTestBackend,
+} from '@backstage/backend-test-utils';
+import type { Entity } from '@backstage/catalog-model';
+import { AuthorizeResult } from '@backstage/plugin-permission-common';
+import { catalogServiceRef } from '@backstage/plugin-catalog-node';
+import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
+import {
+  buildMatrix,
+  type ObservedSnapshot,
+  resolveSpaces,
+  type SpacesDocument,
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import Ajv2020 from 'ajv/dist/2020';
+import addFormats from 'ajv-formats';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import request from 'supertest';
+import { createApigeeInventoryClient } from './apigee';
+import { fixtureTransport, STUB_BASE_URL, TOKEN } from './apigee/testSupport';
+import { createApigeeExplorerPlugin } from './plugin';
+import { SnapshotStore } from './store/snapshotStore';
+import { describePostgres, postgres } from './store/__testUtils__/testDatabase';
+import { prepareDatabase } from './store/database';
+
+jest.setTimeout(120_000);
+
+const BASE = '/api/apigee-explorer';
+const DATA_ROUTES = [
+  '/v1/status',
+  '/v1/spaces',
+  '/v1/spaces/payments/matrix',
+  '/v1/proxies/pay-api',
+  '/v1/inventory',
+];
+
+// --- the committed OpenAPI description ------------------------------------------------------------------------------
+
+const OPENAPI_PATH = path.resolve(__dirname, '../openapi.json');
+
+const TEMPLATES: Array<[RegExp, string]> = [
+  [/^\/v1\/health$/, '/v1/health'],
+  [/^\/v1\/status$/, '/v1/status'],
+  [/^\/v1\/spaces$/, '/v1/spaces'],
+  [/^\/v1\/spaces\/[^/]+\/matrix$/, '/v1/spaces/{id}/matrix'],
+  [/^\/v1\/proxies\/[^/]+$/, '/v1/proxies/{name}'],
+  [/^\/v1\/inventory$/, '/v1/inventory'],
+];
+
+function conforms(url: string, status: number, body: unknown) {
+  const document = JSON.parse(fs.readFileSync(OPENAPI_PATH, 'utf8'));
+  const template = TEMPLATES.find(([re]) => re.test(url.split('?')[0]));
+  if (!template) throw new Error(`no template for ${url}`);
+  const response = document.paths[template[1]].get.responses[String(status)];
+  if (!response) {
+    throw new Error(`${template[1]} does not describe a ${status}`);
+  }
+  const schema = response.$ref
+    ? document.components.responses[response.$ref.split('/').pop()]
+    : response;
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const validate = ajv.compile({
+    ...schema.content['application/json'].schema,
+    components: document.components,
+  });
+  if (!validate(body)) {
+    throw new Error(
+      `${url} ${status} does not match openapi.json: ${ajv.errorsText(
+        validate.errors,
+      )}`,
+    );
+  }
+}
+
+// --- the data -------------------------------------------------------------------------------------------------------
+
+const SPACES: SpacesDocument = {
+  schemaVersion: '1.1',
+  spaces: [
+    {
+      id: 'payments',
+      title: 'Payments',
+      owner: 'group:default/team-pay',
+      proxies: [
+        { name: 'pay-api', lifecycleException: 'batch' },
+        { name: 'shared-name' },
+      ],
+      allowedEnvironments: ['env-dev'],
+    },
+    {
+      id: 'orders',
+      title: 'Orders',
+      owner: 'group:default/team-orders',
+      proxies: [{ name: 'shared-name' }],
+      proxyPatterns: ['order-*'],
+    },
+  ],
+};
+
+function snapshot(overrides: Partial<ObservedSnapshot> = {}): ObservedSnapshot {
+  const proxies = ['pay-api', 'order-api', 'shared-name', 'lonely-api'];
+  const environment = (name: string) => ({
+    environment: name,
+    targetServers: [
+      { name: 'backend', host: 'backend.example.com', port: 443 },
+    ],
+    flowHooks: [
+      { hookPoint: 'PreProxyFlowHook' as const, sharedFlow: 'common-flow' },
+    ],
+    keyValueMaps: ['settings'],
+  });
+  return {
+    organization: 'my-org',
+    collectedAt: new Date().toISOString(),
+    coverage: 'complete',
+    unlisted: [],
+    proxies: proxies.map(name => ({ name, revisions: ['1', '2'] })),
+    sharedFlows: [{ name: 'common-flow', revisions: ['1'] }],
+    deployments: [
+      ...proxies.flatMap(name =>
+        ['env-dev', 'env-prod'].map(env => ({
+          kind: 'proxy' as const,
+          name,
+          environment: env,
+          revision: env === 'env-dev' ? '2' : '1',
+          deployStartTime: '2026-01-02T03:04:05.000Z',
+        })),
+      ),
+      {
+        kind: 'sharedFlow',
+        name: 'common-flow',
+        environment: 'env-dev',
+        revision: '1',
+      },
+    ],
+    revisionInfo: ['1', '2'].map(revision => ({
+      proxy: 'pay-api',
+      revision,
+      basepaths: ['/pay'],
+      sharedFlows: ['common-flow'],
+      targetServers: ['backend'],
+    })),
+    organizationKeyValueMaps: [],
+    proxyKeyValueMaps: [{ proxy: 'pay-api', name: 'pay-settings' }],
+    environments: [environment('env-dev'), environment('env-prod')],
+    ...overrides,
+  };
+}
+
+const ORG = { name: 'my-org', environments: ['env-dev', 'env-prod'] };
+
+const system = (name: string, annotations: Record<string, string>): Entity => ({
+  apiVersion: 'backstage.io/v1alpha1',
+  kind: 'System',
+  metadata: { name, annotations },
+  spec: { owner: 'team' },
+});
+
+const component = (
+  name: string,
+  systemRef: string,
+  annotations: Record<string, string>,
+): Entity => ({
+  apiVersion: 'backstage.io/v1alpha1',
+  kind: 'Component',
+  metadata: { name, annotations },
+  spec: { type: 'service', system: systemRef },
+});
+
+// --- the backend ----------------------------------------------------------------------------------------------------
+
+const tmpDirs: string[] = [];
+afterAll(() => {
+  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function spacesFile(content: unknown) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apigee-explorer-api-'));
+  tmpDirs.push(dir);
+  fs.writeFileSync(path.join(dir, 'spaces.json'), JSON.stringify(content));
+  return { baseDir: dir, spaces: { path: 'spaces.json' } };
+}
+
+describePostgres('the REST API of the started plugin', () => {
+  const database = postgres();
+
+  interface Options {
+    config?: Record<string, unknown> | null;
+    spaces?: unknown;
+    entities?: Entity[];
+    seed?: ObservedSnapshot[];
+    features?: any[];
+    client?: typeof createApigeeInventoryClient;
+    /** Leave the collector on (by default the demo switch keeps it off, so that only the seed is served). */
+    collect?: boolean;
+    /** Instead of the database of the test. */
+    getClient?: () => Promise<any>;
+    /** Instead of the catalog of the test. */
+    catalog?: any;
+  }
+
+  async function seed(knex: any, snapshots: ObservedSnapshot[]) {
+    await prepareDatabase(
+      { getClient: async () => knex },
+      mockServices.logger.mock(),
+    );
+    const store = new SnapshotStore(knex);
+    for (const s of snapshots) {
+      const run = await store.startRun('inventory', s.organization, new Date());
+      await store.saveInventory(run, {
+        snapshot: s,
+        failedEnvironments: [],
+        warnings: [],
+        apiCalls: 3,
+        endedAt: new Date(),
+        revisions: [],
+      });
+    }
+    return store;
+  }
+
+  async function start(options: Options = {}) {
+    const knex = await database();
+    if (options.seed) await seed(knex, options.seed);
+    const stub = fixtureTransport();
+    const config =
+      options.config === null
+        ? {}
+        : {
+            apigeeExplorer: {
+              ...(options.collect ? {} : { demo: true }),
+              organizations: [ORG],
+              ...(options.spaces
+                ? { sources: spacesFile(options.spaces) }
+                : {}),
+              ...options.config,
+            },
+          };
+    const { server } = await startTestBackend({
+      features: [
+        createApigeeExplorerPlugin({
+          apigeeClient:
+            options.client ??
+            (o =>
+              createApigeeInventoryClient({
+                ...o,
+                baseUrl: STUB_BASE_URL,
+                transport: stub.transport,
+                tokenProvider: async () => TOKEN,
+              })),
+        }),
+        mockServices.logger.mock().factory,
+        createServiceFactory({
+          service: coreServices.database,
+          deps: {},
+          factory: () => ({
+            getClient: options.getClient ?? (async () => knex),
+          }),
+        }),
+        options.catalog ??
+          catalogServiceMock.factory({ entities: options.entities ?? [] }),
+        mockServices.rootConfig.factory({ data: config }),
+        ...(options.features ?? []),
+      ],
+    });
+
+    async function get(url: string, authorization?: string) {
+      let call = request(server).get(`${BASE}${url}`);
+      if (authorization) call = call.set('authorization', authorization);
+      const res = await call;
+      // 401 comes from the default policy of the backend, in Backstage's own error format.
+      if (res.status !== 401) conforms(url, res.status, res.body);
+      return res;
+    }
+
+    /** Waits for the first read of each source. */
+    async function ready() {
+      const end = Date.now() + 20_000;
+      for (;;) {
+        const { body } = await get('/v1/status');
+        const pending = [
+          body.sources?.spaces.status,
+          body.sources?.annotations.status,
+        ].includes('loading');
+        if (!pending) return body;
+        if (Date.now() > end) throw new Error('sources not read');
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+    return { server, knex, stub, get, ready };
+  }
+
+  describe('access', () => {
+    it('answers 401 on every data route without credentials', async () => {
+      const { get } = await start();
+      for (const route of DATA_ROUTES) {
+        const res = await get(route, mockCredentials.none.header());
+        expect([route, res.status]).toEqual([route, 401]);
+      }
+    });
+
+    it('answers GET /v1/health without credentials', async () => {
+      const { get } = await start();
+      const res = await get('/v1/health', mockCredentials.none.header());
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ status: 'ok' });
+    });
+
+    it('answers 403 with no data when the permission is denied', async () => {
+      const asked: string[] = [];
+      const { get } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+        features: [
+          createServiceFactory({
+            service: coreServices.permissions,
+            deps: {},
+            factory: () => ({
+              authorize: async (queries: any[]) => {
+                asked.push(...queries.map(q => q.permission.name));
+                return queries.map(() => ({ result: AuthorizeResult.DENY }));
+              },
+              authorizeConditional: async () => [],
+            }),
+          }),
+        ],
+      });
+      for (const route of DATA_ROUTES) {
+        const res = await get(
+          route,
+          route === '/v1/inventory'
+            ? mockCredentials.service.header()
+            : undefined,
+        );
+        expect([route, res.status]).toEqual([route, 403]);
+        expect(res.body).toEqual({
+          error: { code: 'FORBIDDEN', message: expect.any(String) },
+        });
+      }
+      expect(new Set(asked)).toEqual(new Set(['apigee-explorer.read']));
+    });
+
+    it('keeps /inventory to services', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+      });
+      await ready();
+      const user = await get('/v1/inventory', mockCredentials.user.header());
+      expect(user.status).toBe(403);
+      const service = await get(
+        '/v1/inventory',
+        mockCredentials.service.header({
+          onBehalfOf: mockCredentials.service('plugin:catalog'),
+          targetPluginId: 'apigee-explorer',
+        }),
+      );
+      expect(service.status).toBe(200);
+      expect(service.body.status).toBe('ok');
+      expect(service.body.proxies.map((p: any) => p.name)).toContain('pay-api');
+    });
+  });
+
+  describe('states', () => {
+    it('says it is not configured', async () => {
+      const { get } = await start({ config: null });
+      const status = await get('/v1/status');
+      expect(status.body).toMatchObject({
+        status: 'not-configured',
+        configured: false,
+      });
+      for (const route of [
+        '/v1/spaces',
+        '/v1/spaces/x/matrix',
+        '/v1/proxies/x',
+      ]) {
+        const res = await get(route);
+        expect([route, res.status, res.body.status]).toEqual([
+          route,
+          200,
+          'not-configured',
+        ]);
+      }
+    });
+
+    it('answers collecting, with empty data, before a first snapshot', async () => {
+      const { get, ready } = await start({
+        collect: true,
+        spaces: SPACES,
+        // The collection fails: there is still nothing to serve.
+        client: () =>
+          ({
+            collectInventory: () => Promise.reject(new Error('unreachable')),
+          } as any),
+      });
+      await ready();
+      const spaces = await get('/v1/spaces');
+      expect(spaces.status).toBe(200);
+      expect(spaces.body).toMatchObject({ status: 'collecting', spaces: [] });
+      for (const route of DATA_ROUTES.slice(2)) {
+        const res = await get(
+          route,
+          route === '/v1/inventory'
+            ? mockCredentials.service.header()
+            : undefined,
+        );
+        expect([route, res.status, res.body.status]).toEqual([
+          route,
+          200,
+          'collecting',
+        ]);
+        expect(res.body.matrix).toBeUndefined();
+        expect(res.body.proxy).toBeUndefined();
+      }
+      expect((await get('/v1/status')).body.status).toBe('collecting');
+    });
+
+    it('answers no-spaces and explains the two ways to declare Spaces', async () => {
+      const { get, ready } = await start({ seed: [snapshot()] });
+      await ready();
+      const spaces = await get('/v1/spaces');
+      expect(spaces.body).toMatchObject({ status: 'no-spaces', spaces: [] });
+      const status = await get('/v1/status');
+      expect(status.body.status).toBe('no-spaces');
+      expect(status.body.help).toContain('spaces.json');
+      expect(status.body.help).toContain('apigee.googleapis.com/space');
+    });
+
+    it('never says there is no Space when spaces.json could not be read', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        spaces: { schemaVersion: '1.0', spaces: 'nope' },
+      });
+      await ready();
+      const spaces = await get('/v1/spaces');
+      expect(spaces.body).toMatchObject({ status: 'unavailable', spaces: [] });
+      expect(spaces.body.sources.spaces.status).toBe('invalid-update');
+      // The proxy is served, its place is not claimed.
+      const proxy = await get('/v1/proxies/pay-api');
+      expect(proxy.body.status).toBe('ok');
+      expect(proxy.body.proxy.row.space).toBeUndefined();
+      expect(proxy.body.proxy.space).toBeUndefined();
+      const status = await get('/v1/status');
+      expect(status.body.sources.spaces.errorCount).toBeGreaterThan(0);
+    });
+
+    it('shows an unusable database in the status, and no detail of it', async () => {
+      const { get } = await start({
+        collect: true,
+        getClient: async () => {
+          throw new Error('connect ECONNREFUSED db.internal:5432');
+        },
+      });
+      const status = await get('/v1/status');
+      expect(status.body).toMatchObject({
+        status: 'unavailable',
+        storage: { status: 'unavailable', reason: 'setup-failed' },
+      });
+      const spaces = await get('/v1/spaces');
+      expect(spaces.body.status).toBe('unavailable');
+      expect(JSON.stringify([status.body, spaces.body])).not.toContain('5432');
+    });
+
+    it('says so when the stored inventory cannot be read any more', async () => {
+      const { get, knex } = await start({ seed: [snapshot()], spaces: SPACES });
+      await knex.schema.dropTable('apigee_snapshots');
+      const spaces = await get('/v1/spaces');
+      expect(spaces.status).toBe(200);
+      expect(spaces.body.status).toBe('unavailable');
+      expect(JSON.stringify(spaces.body)).not.toContain('apigee_snapshots');
+    });
+
+    it('serves the stored snapshot with the collector off, and says it is off', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot({ collectedAt: '2020-01-01T00:00:00.000Z' })],
+        spaces: SPACES,
+      });
+      await ready();
+      const status = await get('/v1/status');
+      expect(status.body.collector).toEqual({
+        enabled: false,
+        reason: 'demo-mode',
+      });
+      const res = await get('/v1/spaces/payments/matrix');
+      expect(res.body.status).toBe('ok');
+      expect(res.body.freshness.collectedAt).toBe('2020-01-01T00:00:00.000Z');
+      expect(res.body.freshness.lastRun.status).toBe('succeeded');
+      expect(res.body.freshness.warnings).toEqual(
+        expect.arrayContaining(['collector-off', 'outdated']),
+      );
+    });
+
+    it('says a partial and stale snapshot, and shows the old content as old', async () => {
+      const first = snapshot();
+      const { get, ready, knex } = await start({
+        seed: [first],
+        spaces: SPACES,
+      });
+      const store = new SnapshotStore(knex);
+      const run = await store.startRun('inventory', 'my-org', new Date());
+      await store.saveInventory(run, {
+        snapshot: {
+          ...first,
+          collectedAt: new Date().toISOString(),
+          coverage: 'partial',
+          notCheckedEnvironments: ['env-prod'],
+          environments: first.environments.slice(0, 1),
+          deployments: first.deployments.filter(
+            d => d.environment === 'env-dev',
+          ),
+        },
+        failedEnvironments: [
+          { environment: 'env-prod', errorClass: 'ApigeeAuthError' },
+        ],
+        warnings: [
+          { code: 'environment-not-read', message: 'from db.internal' },
+        ],
+        apiCalls: 1,
+        endedAt: new Date(),
+        revisions: [],
+      });
+      await ready();
+      const res = await get('/v1/spaces/payments/matrix');
+      expect(res.body.freshness.coverage).toBe('partial');
+      expect(res.body.freshness.lastRun.warningCounts).toEqual([
+        { code: 'environment-not-read', count: 1 },
+      ]);
+      expect(res.body.freshness.lastRun.status).toBe('partial');
+      expect(res.body.freshness.staleEnvironments).toEqual([
+        {
+          environment: 'env-prod',
+          collectedAt: first.collectedAt,
+          errorClass: 'ApigeeAuthError',
+        },
+      ]);
+      expect(res.body.freshness.warnings).toEqual(
+        expect.arrayContaining(['partial', 'environments-stale']),
+      );
+      expect(res.body.staleDeployments).toContainEqual({
+        environment: 'env-prod',
+        collectedAt: first.collectedAt,
+        kind: 'proxy',
+        name: 'pay-api',
+        revision: '1',
+      });
+      const pay = res.body.matrix.rows.find((r: any) => r.name === 'pay-api');
+      expect(pay.cells[1]).toEqual({
+        environment: 'env-prod',
+        status: 'unknown',
+        reason: 'environment-not-collected',
+      });
+      expect(res.body.environmentRestriction.coverage).toBe('partial');
+      expect(res.body.environmentRestriction.notCheckedEnvironments).toEqual([
+        'env-prod',
+      ]);
+      const failed = await store.startRun('inventory', 'my-org', new Date());
+      await store.failRun(failed, {
+        errorClass: 'ApigeeRequestError',
+        apiCalls: 1,
+        endedAt: new Date(),
+      });
+      const after = await get('/v1/spaces');
+      expect(after.body.freshness.lastRun).toMatchObject({
+        status: 'failed',
+        errorClass: 'ApigeeRequestError',
+      });
+      expect(after.body.freshness.warnings).toContain('last-run-failed');
+      const status = await get('/v1/status');
+      expect(JSON.stringify(status.body)).not.toContain('db.internal');
+    });
+  });
+
+  describe('data', () => {
+    it('gives the matrix of a Space as the engine builds it', async () => {
+      const seeded = snapshot();
+      const { get, ready, stub } = await start({
+        seed: [seeded],
+        spaces: SPACES,
+      });
+      await ready();
+      const res = await get('/v1/spaces/Payments/matrix');
+      expect(res.status).toBe(200);
+      const names = seeded.proxies.map(p => p.name);
+      const full = buildMatrix(
+        seeded,
+        ORG.environments,
+        resolveSpaces(SPACES, names),
+      );
+      expect(res.body.matrix).toEqual({
+        ...full,
+        rows: full.rows.filter(r =>
+          ['pay-api', 'common-flow'].includes(r.name),
+        ),
+      });
+      expect(res.body.space).toMatchObject({
+        id: 'payments',
+        title: 'Payments',
+        proxyCount: 1,
+        conflictCount: 1,
+      });
+      expect(res.body.conflicts).toEqual([
+        { proxy: 'shared-name', spaces: ['orders', 'payments'], layer: 'name' },
+      ]);
+      expect(res.body.environmentRestriction).toMatchObject({
+        allowedEnvironments: ['env-dev'],
+        coverage: 'partial',
+        notCheckedProxies: [{ proxy: 'shared-name', reason: 'conflict' }],
+        findings: [
+          {
+            proxy: 'pay-api',
+            space: 'payments',
+            environment: 'env-prod',
+            revisions: ['1'],
+            allowedEnvironments: ['env-dev'],
+          },
+        ],
+        findingCount: 1,
+      });
+      expect(stub.requests).toHaveLength(0);
+    });
+
+    it('does not call unknown an environment the collection named but did not read', async () => {
+      const { get, ready } = await start({
+        config: {
+          organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+        },
+        seed: [snapshot({ notCheckedEnvironments: ['env-other'] })],
+        spaces: {
+          schemaVersion: '1.1',
+          spaces: [
+            {
+              ...SPACES.spaces[0],
+              allowedEnvironments: ['env-dev', 'env-other', 'env-typo'],
+            },
+          ],
+        },
+      });
+      await ready();
+      const res = await get('/v1/spaces/payments/matrix');
+      expect(res.body.environmentRestriction.warnings).toEqual([
+        {
+          code: 'unknown-environment',
+          space: 'payments',
+          path: '/spaces/0/allowedEnvironments/2',
+        },
+      ]);
+    });
+
+    it('answers 404 with the envelope on an unknown route', async () => {
+      const { server } = await start();
+      const res = await request(server).get(`${BASE}/v1/nothing`);
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+    });
+
+    it('lists the Spaces, the conflicts and the unassigned proxies', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+      });
+      await ready();
+      const res = await get('/v1/spaces');
+      expect(res.body.status).toBe('ok');
+      expect(res.body.spaces.map((s: any) => [s.id, s.proxyCount])).toEqual([
+        ['orders', 1],
+        ['payments', 1],
+      ]);
+      expect(res.body.unassigned).toEqual(['lonely-api']);
+      expect(res.body.conflictCount).toBe(1);
+      expect(res.body.page).toEqual({ limit: 200, offset: 0, total: 2 });
+    });
+
+    it('lists an annotation-only Space with the annotated proxies', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        entities: [
+          system('billing', { 'apigee.googleapis.com/space': 'billing' }),
+          component('invoices', 'billing', {
+            'apigee.googleapis.com/proxy-name': 'lonely-api',
+          }),
+        ],
+      });
+      await ready();
+      const spaces = await get('/v1/spaces');
+      expect(spaces.body.status).toBe('ok');
+      expect(spaces.body.spaces).toEqual([
+        { id: 'billing', declared: false, proxyCount: 1, conflictCount: 0 },
+      ]);
+      const res = await get('/v1/spaces/billing/matrix');
+      expect(res.body.matrix.rows.map((r: any) => r.name)).toEqual([
+        'lonely-api',
+      ]);
+      expect(res.body.environmentRestriction).toBeUndefined();
+    });
+
+    it('reports both sources and what spaces.json overrides', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+        entities: [
+          system('billing', { 'apigee.googleapis.com/space': 'billing' }),
+          component('payer', 'billing', {
+            'apigee.googleapis.com/proxy-name': 'pay-api',
+            'apigee.googleapis.com/lifecycle-exception': 'mine',
+          }),
+          component('extra', 'payments-system', {
+            'apigee.googleapis.com/proxy-name': 'lonely-api',
+          }),
+          system('payments-system', {
+            'apigee.googleapis.com/space': 'payments',
+          }),
+        ],
+      });
+      await ready();
+      const status = await get('/v1/status');
+      expect(status.body.sources.spaces.status).toBe('ok');
+      expect(status.body.sources.annotations.status).toBe('ok');
+      const res = await get('/v1/spaces/payments/matrix');
+      expect(res.body.overrides).toEqual({
+        overridden: [
+          {
+            proxy: 'pay-api',
+            space: 'payments',
+            claimedSpaces: ['billing'],
+            entities: ['component:default/payer'],
+          },
+        ],
+        joined: [
+          {
+            proxy: 'lonely-api',
+            space: 'payments',
+            entities: ['component:default/extra'],
+          },
+        ],
+        ignoredExceptions: [
+          {
+            proxy: 'pay-api',
+            entity: 'component:default/payer',
+            reason: 'not-accepted',
+          },
+        ],
+      });
+      const proxy = await get('/v1/proxies/pay-api');
+      // The claim of the annotation does not count: the file's own class stands.
+      expect(proxy.body.proxy.lifecycleException).toBe('batch');
+    });
+
+    it.each([
+      [false, undefined],
+      [true, 'mine'],
+    ])(
+      'serves a lifecycle exception set by annotation only with the setting on (%s)',
+      async (on, served) => {
+        const { get, ready } = await start({
+          config: { annotations: { lifecycleExceptions: on } },
+          seed: [snapshot()],
+          entities: [
+            system('billing', { 'apigee.googleapis.com/space': 'billing' }),
+            component('payer', 'billing', {
+              'apigee.googleapis.com/proxy-name': 'lonely-api',
+              'apigee.googleapis.com/lifecycle-exception': 'mine',
+            }),
+          ],
+        });
+        await ready();
+        const proxy = await get('/v1/proxies/lonely-api');
+        expect(proxy.body.proxy.lifecycleException).toBe(served);
+      },
+    );
+
+    it('computes the Spaces again only when the snapshot or a source changed', async () => {
+      const first = snapshot();
+      const { get, ready, knex } = await start({
+        seed: [first],
+        spaces: SPACES,
+      });
+      await ready();
+      // The stored JSON is read only to compute again.
+      const resolve = jest.spyOn(SnapshotStore.prototype, 'getStored');
+      await get('/v1/spaces');
+      await get('/v1/spaces/payments/matrix');
+      await get('/v1/proxies/pay-api');
+      expect(resolve.mock.calls.length).toBeLessThanOrEqual(1);
+      resolve.mockClear();
+      await get('/v1/spaces');
+      expect(resolve).not.toHaveBeenCalled();
+      const store = new SnapshotStore(knex);
+      const run = await store.startRun('inventory', 'my-org', new Date());
+      await store.saveInventory(run, {
+        snapshot: {
+          ...first,
+          collectedAt: new Date().toISOString(),
+          proxies: [...first.proxies, { name: 'new-api', revisions: ['1'] }],
+        },
+        failedEnvironments: [],
+        warnings: [],
+        apiCalls: 1,
+        endedAt: new Date(),
+        revisions: [],
+      });
+      const after = await get('/v1/spaces');
+      expect(after.body.unassigned).toContain('new-api');
+      expect(resolve).toHaveBeenCalledTimes(1);
+      resolve.mockRestore();
+    });
+
+    it('gives one proxy', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+      });
+      await ready();
+      const res = await get('/v1/proxies/pay-api');
+      expect(res.body.proxy).toMatchObject({
+        name: 'pay-api',
+        listed: true,
+        revisions: ['1', '2'],
+        space: { status: 'assigned', space: 'payments' },
+        environmentRestriction: {
+          status: 'checked',
+          findings: [{ environment: 'env-prod' }],
+        },
+      });
+      expect(res.body.proxy.row.cells).toHaveLength(2);
+      expect(res.body.proxy.revisionInfo).toHaveLength(2);
+      const conflict = await get('/v1/proxies/shared-name');
+      expect(conflict.body.proxy.environmentRestriction).toEqual({
+        status: 'not-checked-conflict',
+      });
+    });
+
+    it('answers a typed 404 for an unknown Space, proxy or organisation', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+      });
+      await ready();
+      for (const route of [
+        '/v1/spaces/nothing/matrix',
+        '/v1/proxies/nothing',
+        '/v1/spaces?organization=other-org',
+      ]) {
+        const res = await get(route);
+        expect([route, res.status]).toEqual([route, 404]);
+        expect(res.body.error.code).toBe('NOT_FOUND');
+      }
+    });
+
+    it('answers 400 for a malformed parameter', async () => {
+      const { get } = await start({ seed: [snapshot()], spaces: SPACES });
+      for (const route of [
+        '/v1/spaces?limit=abc',
+        '/v1/spaces?limit=0',
+        '/v1/spaces?offset=-1',
+        '/v1/spaces?organisation=my-org',
+        '/v1/spaces?organization=a&organization=b',
+        '/v1/spaces/-bad-/matrix',
+        `/v1/proxies/${'x'.repeat(256)}`,
+        '/v1/proxies/a%20b',
+        '/v1/proxies/%E0%A4%A',
+      ]) {
+        const res = await get(route);
+        expect([route, res.status]).toEqual([route, 400]);
+        expect(res.body.error.code).toBe('INVALID_REQUEST');
+      }
+    });
+
+    it('pages, and clamps a page that is too large', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        spaces: SPACES,
+      });
+      await ready();
+      const big = await get('/v1/spaces/payments/matrix?limit=100000');
+      expect(big.body.page).toEqual({ limit: 1000, offset: 0, total: 2 });
+      const second = await get('/v1/spaces/payments/matrix?limit=1&offset=1');
+      expect(second.body.matrix.rows.map((r: any) => r.name)).toEqual([
+        'common-flow',
+      ]);
+      const inventory = await get(
+        '/v1/inventory?limit=1&offset=2',
+        mockCredentials.service.header(),
+      );
+      expect(inventory.body.proxies).toHaveLength(1);
+      expect(inventory.body.page.total).toBe(4);
+    });
+
+    it('asks for the organisation when there are several', async () => {
+      const { get, ready } = await start({
+        config: {
+          organizations: [
+            ORG,
+            { name: 'other-org', environments: ['env-dev'] },
+          ],
+        },
+        seed: [
+          snapshot(),
+          snapshot({ organization: 'other-org', proxies: [], deployments: [] }),
+        ],
+        spaces: SPACES,
+      });
+      await ready();
+      const none = await get('/v1/spaces');
+      expect(none.status).toBe(400);
+      expect(none.body.error.details).toEqual({
+        organizations: ['my-org', 'other-org'],
+      });
+      const other = await get('/v1/spaces?organization=other-org');
+      expect(other.body.spaces.map((s: any) => s.proxyCount)).toEqual([0, 0]);
+      const status = await get('/v1/status');
+      expect(status.body.organizations.map((o: any) => o.name)).toEqual([
+        'my-org',
+        'other-org',
+      ]);
+    });
+
+    it('takes the environments collected as columns when configured with all', async () => {
+      const { get, ready } = await start({
+        config: {
+          organizations: [{ name: 'my-org', environments: 'all' }],
+        },
+        seed: [snapshot()],
+        spaces: SPACES,
+      });
+      await ready();
+      const res = await get('/v1/spaces/payments/matrix');
+      expect(res.body.matrix.environments.map((e: any) => e.name)).toEqual([
+        'env-dev',
+        'env-prod',
+      ]);
+    });
+
+    it('gives the collector the proxy names of spaces.json', async () => {
+      const { get } = await start({
+        collect: true,
+        config: {
+          organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+        },
+        spaces: {
+          schemaVersion: '1.0',
+          spaces: [
+            {
+              id: 'a',
+              title: 'A',
+              owner: 'team',
+              proxies: [{ name: 'ghost-proxy' }],
+            },
+          ],
+        },
+      });
+      const end = Date.now() + 30_000;
+      let status = await get('/v1/status');
+      while (!status.body.organizations[0].freshness.lastRun) {
+        if (Date.now() > end) throw new Error('no run');
+        await new Promise(resolve => setTimeout(resolve, 50));
+        status = await get('/v1/status');
+      }
+      expect(status.body.organizations[0].freshness).toMatchObject({
+        coverage: 'partial',
+        unlistedCount: 1,
+      });
+    });
+
+    it('does not say a proxy is in no Space before the catalog could be read', async () => {
+      const { get, ready } = await start({
+        seed: [snapshot()],
+        catalog: createServiceFactory({
+          service: catalogServiceRef,
+          deps: {},
+          factory: () =>
+            ({
+              queryEntities: async () => {
+                throw new Error('catalog down');
+              },
+            } as any),
+        }),
+      });
+      await ready();
+      const spaces = await get('/v1/spaces');
+      expect(spaces.body.status).toBe('unavailable');
+      const proxy = await get('/v1/proxies/pay-api');
+      expect(proxy.body.proxy.name).toBe('pay-api');
+      expect(proxy.body.proxy.space).toBeUndefined();
+    });
+
+    it('gives the collector no name of spaces.json with several organisations', async () => {
+      const { get } = await start({
+        collect: true,
+        config: {
+          organizations: [
+            { name: 'my-org', environments: ['env-dev'] },
+            { name: 'other-org', environments: ['env-dev'] },
+          ],
+        },
+        spaces: {
+          schemaVersion: '1.0',
+          spaces: [
+            {
+              id: 'a',
+              title: 'A',
+              owner: 'team',
+              proxies: [{ name: 'ghost-proxy' }],
+            },
+          ],
+        },
+      });
+      const end = Date.now() + 30_000;
+      let status = await get('/v1/status');
+      while (!status.body.organizations[0].freshness.lastRun) {
+        if (Date.now() > end) throw new Error('no run');
+        await new Promise(resolve => setTimeout(resolve, 50));
+        status = await get('/v1/status');
+      }
+      expect(status.body.organizations[0].freshness.unlistedCount).toBe(0);
+    });
+
+    it('registers the read permission', async () => {
+      const { server } = await start();
+      const res = await request(server).get(
+        `${BASE}/.well-known/backstage/permissions/metadata`,
+      );
+      expect(res.body.permissions.map((p: any) => p.name)).toEqual([
+        'apigee-explorer.read',
+      ]);
+    });
+
+    it('answers 800 proxies in 10 environments in well under a second', async () => {
+      const environments = Array.from({ length: 10 }, (_, i) => `env-${i}`);
+      const names = Array.from({ length: 800 }, (_, i) => `proxy-${i}`);
+      const big = snapshot({
+        proxies: names.map(name => ({
+          name,
+          revisions: ['1', '2', '3'],
+        })),
+        sharedFlows: [],
+        deployments: names.flatMap(name =>
+          environments.map((environment, i) => ({
+            kind: 'proxy' as const,
+            name,
+            environment,
+            revision: String(1 + (i % 3)),
+            deployStartTime: '2026-01-01T00:00:00.000Z',
+          })),
+        ),
+        revisionInfo: names.flatMap(proxy =>
+          ['1', '2', '3'].map(revision => ({
+            proxy,
+            revision,
+            basepaths: [`/${proxy}`],
+            sharedFlows: ['common-flow'],
+            targetServers: ['backend'],
+          })),
+        ),
+        environments: environments.map(environment => ({
+          environment,
+          targetServers: [],
+          flowHooks: [],
+          keyValueMaps: [],
+        })),
+      });
+      const { server, ready, knex } = await start({
+        config: { organizations: [{ name: 'my-org', environments }] },
+        seed: [big],
+        spaces: {
+          schemaVersion: '1.1',
+          spaces: [
+            {
+              id: 'big',
+              title: 'Big',
+              owner: 'team',
+              proxyPatterns: ['proxy-*'],
+              allowedEnvironments: ['env-0'],
+            },
+          ],
+        },
+      });
+      await ready();
+      const store = new SnapshotStore(knex);
+      const run = await store.startRun('inventory', 'my-org', new Date());
+      await store.saveInventory(run, {
+        snapshot: { ...big, collectedAt: new Date().toISOString() },
+        failedEnvironments: [],
+        warnings: [],
+        apiCalls: 1,
+        endedAt: new Date(),
+        revisions: [],
+      });
+      const timings: Record<string, number> = {};
+      for (const route of [
+        // The first request after a new snapshot computes the view.
+        '/v1/spaces?offset=0',
+        '/v1/status',
+        '/v1/spaces',
+        '/v1/spaces/big/matrix',
+        '/v1/spaces/big/matrix?limit=1000',
+        '/v1/proxies/proxy-5',
+        '/v1/inventory?limit=1000',
+      ]) {
+        const call = request(server).get(`${BASE}${route}`);
+        if (route.startsWith('/v1/inventory')) {
+          call.set('authorization', mockCredentials.service.header());
+        }
+        const started = performance.now();
+        const answer = await call;
+        timings[route] = Math.round(performance.now() - started);
+        expect(answer.status).toBe(200);
+      }
+      process.stdout.write(`timings (ms): ${JSON.stringify(timings)}\n`);
+      for (const value of Object.values(timings)) {
+        expect(value).toBeLessThan(2000);
+      }
+    });
+  });
+});

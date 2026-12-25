@@ -24,6 +24,11 @@ export interface InventoryRun {
   logger: LoggerService;
   signal?: AbortSignal;
   now?: () => Date;
+  /**
+   * Proxy names another source knows (`spaces.json`): one that `apis.list` does not return makes the snapshot
+   * `partial` (ADR 0003 section 9).
+   */
+  alsoNamedProxies?: (signal: AbortSignal) => Promise<string[]>;
 }
 
 /**
@@ -46,6 +51,7 @@ async function collectOne(
   run: InventoryRun,
   organization: OrganizationConfig,
   signal: AbortSignal,
+  alsoNamedProxies: string[],
 ) {
   const { store, client, logger } = run;
   const now = run.now ?? (() => new Date());
@@ -65,6 +71,7 @@ async function collectOne(
       organization.environments,
       {
         signal,
+        alsoNamedProxies,
         onRequest: () => {
           apiCalls++;
         },
@@ -156,9 +163,10 @@ export async function runInventory(run: InventoryRun): Promise<void> {
   const acquired = await withAdvisoryLock(knex, LOCK_NAME, async lost => {
     const signal = run.signal ? AbortSignal.any([run.signal, lost]) : lost;
     await store.closeAbandonedRuns(INVENTORY_TASK_ID, now());
+    const named = (await run.alsoNamedProxies?.(signal)) ?? [];
     for (const organization of organizations) {
       if (signal.aborted) return;
-      await collectOne(run, organization, signal);
+      await collectOne(run, organization, signal, named);
     }
     await store.prune(now());
   });

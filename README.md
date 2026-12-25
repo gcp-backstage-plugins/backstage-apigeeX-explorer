@@ -47,29 +47,30 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 ## How it works
 
 Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)). Today the backend plugin checks its
-configuration, answers a health route, reads `spaces.json` when a source is configured, reads the annotated entities
-of the catalog and stores an inventory of the configured organisations on a schedule. The `desired-state.json` reader
-and the engines are written and tested, but the plugin does not call them yet.
+configuration, reads `spaces.json` when a source is configured, reads the annotated entities of the catalog, stores
+an inventory of the configured organisations on a schedule, and serves it, with the Spaces and the matrix, through a
+read API. The `desired-state.json` reader and the drift engine are written and tested, but the plugin does not call
+them yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
-  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, answers GET /health, reads the team's spaces.json and the annotated catalog entities on a schedule, keeping the last valid result, and on a schedule a read-only client turns Apigee X Management API answers into a snapshot stored in PostgreSQL. Built and tested but not called by the plugin yet: a contract reader checks desired-state.json, and feeds, with the snapshot and spaces.json, three pure engines, Spaces, matrix and drift.">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, serves a read API, reads the team's spaces.json and the annotated catalog entities on a schedule, keeping the last valid result, and on a schedule a read-only client turns Apigee X Management API answers into a snapshot stored in PostgreSQL. The read API answers from that snapshot with the Spaces and matrix engines. Built and tested but not called by the plugin yet: a contract reader checks desired-state.json and feeds, with the snapshot, the drift engine.">
 </picture>
 
 | Step | What the code does | Called by the plugin |
 |---|---|---|
 | Configuration check | Reads the `apigeeExplorer` section at start-up; each wrong key is logged by name, a missing section gives one warning, and the plugin starts in every case | Yes |
-| Health route | `GET /api/apigee-explorer/health` answers `status: ok` | Yes |
+| Read API | `/api/apigee-explorer/v1`: status, Spaces, the matrix of a Space, a proxy, the inventory; `apigee-explorer.read` on each, `/v1/health` public | Yes |
 | Read-only client | Sends only an allow-list of `GET` requests to the Apigee X Management API, with Application Default Credentials and a rate limit; its tests use the fixtures, not a real organization | Yes |
 | Snapshot | One organization, normalized: what runs in each environment, stored in PostgreSQL by a scheduled task; a failed run keeps the previous one | Yes |
 | Spaces source | Reads `spaces.json` from a file or an allowed `https` URL on a schedule, and keeps the last valid one in memory | Yes |
 | Annotation source | Reads the `apigee.googleapis.com/` annotations of the catalog (read only) and turns them into Space claims per organization | Yes |
 | Contract readers | Turn the adopter's `spaces.json` and `desired-state.json` into typed data, or into located errors | `spaces.json` only |
-| Spaces engine | From the proxy names and `spaces.json`: one Space per proxy, unassigned, or a conflict | Not yet |
-| Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Not yet |
+| Spaces engine | From the proxy names, `spaces.json` and the annotations: one Space per proxy, unassigned, or a conflict | Yes |
+| Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Yes |
 | Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Not yet |
 
-Not there yet: the data API, the screens and the dormancy engine.
+Not there yet: the screens, drift in the API and the dormancy engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
@@ -80,7 +81,7 @@ Not there yet: the data API, the screens and the dormancy engine.
 |---|---|---|
 | `plugins/apigee-explorer` | Frontend plugin: registers, no screen yet | Plugs into the adopter's Backstage app; imports the common package |
 | `plugins/catalog-backend-module-apigee-explorer` | Optional catalog module: registers, empty | Plugs into the adopter's Backstage app |
-| `plugins/apigee-explorer-backend` | Backend plugin: configuration check, health route, `spaces.json` and catalog annotation sources, read-only Apigee client, inventory collector and snapshot store | Plugs into the adopter's Backstage app; imports the common package; reads the Apigee X Management API and writes to PostgreSQL |
+| `plugins/apigee-explorer-backend` | Backend plugin: configuration check, read API, `spaces.json` and catalog annotation sources, read-only Apigee client, inventory collector and snapshot store | Plugs into the adopter's Backstage app; imports the common package; reads the Apigee X Management API and writes to PostgreSQL |
 | `plugins/apigee-explorer-common` | Configuration reader, contracts (Zod), data model, engines | Generates `schemas/` |
 | `schemas/` | JSON Schemas of the adopter's two files | Generated, checked in CI |
 | `fixtures/` | Synthetic Apigee responses | Feed the tests of the common and backend packages |
@@ -147,7 +148,7 @@ States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 
 ## Quick start
 
 **Not yet released**: the four packages give no user-facing feature yet, and nothing is published to npm. To put
-today's health route in a Backstage app, install from GitHub:
+the backend and its read API in a Backstage app, install from GitHub:
 [HOW_TO_INTEGRATE.md › Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github).
 
 To work on the plugin itself (Node `^24.15.0 || ^26.13.0`; Yarn is the release committed in `.yarn/releases`, so Corepack
