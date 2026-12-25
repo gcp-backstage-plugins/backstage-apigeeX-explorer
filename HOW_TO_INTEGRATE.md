@@ -221,9 +221,10 @@ cannot be verified.
 
 **Inputs**: the service account or federated identity the backend and the CI will use.
 
-**Do**: read `docs/iam-permissions.md` and prepare the least-privilege grants it lists, for
-Apigee read access and Apigee Analytics read access. Prepare them as a change request (IaC PR or a ticket); do not
-apply IAM changes yourself.
+**Do**: read [`docs/iam-permissions.md`](docs/iam-permissions.md) and prepare the least-privilege grants it lists,
+from [`templates/terraform`](templates/terraform) or
+[`templates/iam/apigee-explorer-role.yaml`](templates/iam/apigee-explorer-role.yaml). Prepare them as a change request
+(IaC PR or a ticket); do not apply IAM changes yourself.
 
 **Outputs**: the proposed grants, per identity, with the reason for each.
 
@@ -246,13 +247,7 @@ Only if `apigeeExplorer.drift.compareApiProducts` is on, add `apigee.apiproducts
 ([organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list))
 to that role.
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): `docs/iam-permissions.md` does not exist yet. Until it does, the
-> permissions the inventory collector uses, as the method pages state them, are `apigee.environments.list`,
-> `apigee.proxies.list`, `apigee.proxyrevisions.get`, `apigee.sharedflows.list`, `apigee.deployments.list`,
-> `apigee.targetservers.list`, `apigee.targetservers.get`, `apigee.flowhooks.list`, `apigee.flowhooks.getSharedFlow`
-> and `apigee.keyvaluemaps.list`
-> ([ADR 0003, amendment LOT-007](docs/adr/0003-apigee-data-access.md#amendment-2026-11-30-lot-007-issue-14-the-deployments-listing-and-what-the-method-pages-state)).
-> That a custom role with exactly these is enough has **not been tested live** (LOT-027).
+A custom role with exactly these permissions has **not been tried on a real Apigee organization**.
 
 ## Phase 5. Install and configure the Backstage packages
 

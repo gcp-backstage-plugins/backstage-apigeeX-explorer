@@ -148,6 +148,14 @@ step "Workflows (actionlint)" "actionlint" ".github/workflows/*" <<'CMD'
 actionlint -color
 CMD
 
+step "Terraform example (fmt, validate)" "terraform" "templates/terraform/* templates/terraform/.terraform.lock.hcl" <<'CMD'
+cd templates/terraform
+export CHECKPOINT_DISABLE=1
+terraform fmt -check -diff -recursive
+terraform init -backend=false -input=false -lockfile=readonly
+terraform validate
+CMD
+
 step "JSON validity (schemas, settings)" "jq" "schemas/* .github/*.json .harness/config.json" <<'CMD'
 shopt -s nullglob globstar
 files=(schemas/**/*.json .github/*.json .harness/config.json)
