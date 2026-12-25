@@ -13,6 +13,8 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-25 | `annotations.lifecycle-exception` | Lifecycle exceptions set by annotation are ignored by default: they count only with `apigeeExplorer.annotations.lifecycleExceptions: true`; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
+| 2026-12-25 | `deps.catalog-node` | The backend depends on `@backstage/plugin-catalog-node` to read the catalog; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
 | 2026-12-23 | `packages.publication` | The npm organisation `gcp-backstage` exists (created by the operator; the registry answers 200 for its scope), so the condition of this key and of `packages.npm-scope` is met; publishing still needs the operator's approval, the packages stay `private: true`; #123, #41, #2. | Operator, 2026-12-23 (orchestrator relay; gcp-backstage-plugins/backstage-apigeeX-explorer#2 comment) | in force |
 | 2026-12-23 | `schemas.id-base` | The `$id` of the suite's JSON Schemas has the base `https://github.com/gcp-backstage-plugins/<repo>/schemas/...`, one convention for the suite, as spend-protection uses today; it is an identifier and does not serve the schema. Reason: one convention for the suite; replaces the base that ADR 0002 writes, changed with #124. | Operator, 2026-12-23 (orchestrator relay) | in force |
 | 2026-12-23 | `packages.publication` | The four packages are renamed to the `@gcp-backstage` scope now; nothing is published before the operator has created the npm organisation `gcp-backstage` (the registry answers that the scope is not found). Reason: naming need not wait for publication; answers the confirmation `packages.npm-scope` left open (the organisation is not there yet); that row stays in force; #123, #41. | Operator, 2026-12-23 (orchestrator relay) | replaced by 2026-12-23 |
@@ -49,9 +51,9 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
 - `annotations.organization` (2026-12-25, #19, PR #147): with several organisations configured, the
   `apigee.googleapis.com/organization` annotation is required on an entity that names proxies; a `System` with neither
   still declares its Space.
-- `annotations.lifecycle-exception` (2026-12-25, #19, PR #147): exceptions set by annotation are ignored unless
-  `apigeeExplorer.annotations.lifecycleExceptions` is `true` (off by default); when on, one counts only for a proxy
-  placed in the entity's own Space, and two different classes there give none.
+- `annotations.lifecycle-exception-space` (2026-12-25, #19, PR #147): when exceptions set by annotation are on (row
+  `annotations.lifecycle-exception`), one counts only for a proxy placed in the entity's own Space, and two different
+  classes there give none.
 - `annotations.refresh` (2026-12-25, #19, PR #147): the catalog is read at the period of `schedules.spaces`; no key of
   its own.
 - `api.health` (2026-12-25, #20, #138): `GET /v1/health` is public, as SUITE.md §5 says (issue #20 opts no route out);
