@@ -47,12 +47,13 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 ## How it works
 
 Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)). Today the backend plugin checks its
-configuration, answers a health route and reads `spaces.json` when a source is configured. The Apigee client, the
+configuration, answers a health route, reads `spaces.json` when a source is configured and reads the annotated
+entities of the catalog. The Apigee client, the
 `desired-state.json` reader and the engines are written and tested, but the plugin does not call them yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
-  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, answers GET /health, and reads the team's spaces.json on a schedule, keeping the last valid one. Built and tested but not called by the plugin yet: a read-only client turns Apigee X Management API answers into a snapshot, a contract reader checks desired-state.json, and both feed three pure engines, Spaces, matrix and drift.">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, answers GET /health, and reads the team's spaces.json and the annotated catalog entities on a schedule, keeping the last valid result. Built and tested but not called by the plugin yet: a read-only client turns Apigee X Management API answers into a snapshot, a contract reader checks desired-state.json, and both feed three pure engines, Spaces, matrix and drift.">
 </picture>
 
 | Step | What the code does | Called by the plugin |
@@ -62,6 +63,7 @@ configuration, answers a health route and reads `spaces.json` when a source is c
 | Read-only client | Sends only an allow-list of `GET` requests to the Apigee X Management API, with Application Default Credentials and a rate limit; its tests use the fixtures, not a real organization | Not yet |
 | Snapshot | One organization, normalized: what runs in each environment | Not yet |
 | Spaces source | Reads `spaces.json` from a file or an allowed `https` URL on a schedule, and keeps the last valid one in memory | Yes |
+| Annotation source | Reads the `apigee.googleapis.com/` annotations of the catalog (read only) and turns them into Space claims per organization | Yes |
 | Contract readers | Turn the adopter's `spaces.json` and `desired-state.json` into typed data, or into located errors | `spaces.json` only |
 | Spaces engine | From the proxy names and `spaces.json`: one Space per proxy, unassigned, or a conflict | Not yet |
 | Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Not yet |
@@ -78,7 +80,7 @@ Not there yet: scheduled inventory collection, storage, the data API, the screen
 |---|---|---|
 | `plugins/apigee-explorer` | Frontend plugin: registers, no screen yet | Plugs into the adopter's Backstage app; imports the common package |
 | `plugins/catalog-backend-module-apigee-explorer` | Optional catalog module: registers, empty | Plugs into the adopter's Backstage app |
-| `plugins/apigee-explorer-backend` | Backend plugin: configuration check, health route, `spaces.json` source, read-only Apigee client | Plugs into the adopter's Backstage app; imports the common package; its client targets the Apigee X Management API, not called yet |
+| `plugins/apigee-explorer-backend` | Backend plugin: configuration check, health route, `spaces.json` and catalog annotation sources, read-only Apigee client | Plugs into the adopter's Backstage app; imports the common package; its client targets the Apigee X Management API, not called yet |
 | `plugins/apigee-explorer-common` | Configuration reader, contracts (Zod), data model, engines | Generates `schemas/` |
 | `schemas/` | JSON Schemas of the adopter's two files | Generated, checked in CI |
 | `fixtures/` | Synthetic Apigee responses | Feed the tests of the common and backend packages |
@@ -131,7 +133,7 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 | LOT-031 | Documentation site (optional) | 🔴 blocked | #43 |
 | LOT-032 | Release 0.1.0 | 🔴 blocked | #44 |
 | LOT-033 | Spaces file loader (file, URL) and shared document source | 🔵 in progress | #18 |
-| LOT-034 | Annotation source: Spaces and proxy links read from the catalog | 🔴 blocked | #19 |
+| LOT-034 | Annotation source: Spaces and proxy links read from the catalog | 🔵 in progress | #19 |
 | LOT-035 | Worked IaC adapters: Terraform and Pulumi examples to `desired-state.json` | 🔴 blocked | #38 |
 | LOT-036 | Genericity guard in CI: no company-specific value in the repository | ⚪ to do | #13 |
 | LOT-037 | Refresh now: trigger endpoint authenticated by short-lived federated tokens (backend) | 🔴 blocked | #30 |

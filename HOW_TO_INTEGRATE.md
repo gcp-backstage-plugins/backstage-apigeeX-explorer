@@ -260,6 +260,26 @@ The source is read at start-up and every `schedules.spaces.frequencyMinutes`, by
 `too-large`, `refused`), without the URL. The last valid document is kept in memory only: after a restart there is none
 until a read succeeds. The API that serves it, and shows these states, comes with issue #20.
 
+#### Spaces from catalog annotations
+
+With or without a `spaces.json`, a Space can come from entities you already have
+([ADR 0005](docs/adr/0005-entity-model-and-annotations.md)):
+
+| Annotation | On | Value |
+|---|---|---|
+| `apigee.googleapis.com/space` | `System` | The Space id: 1 to 63 letters, digits, `-`, `_` or `.`, starting and ending with a letter or digit |
+| `apigee.googleapis.com/proxy-name` | `API`, `Component`, `Resource`, `System` | One proxy name, or several separated by commas. The entity is a member of the Space when it is the annotated `System` or its `spec.system` is |
+| `apigee.googleapis.com/organization` | any of these | The Apigee organisation; needed on an entity that names proxies when several are configured |
+| `apigee.googleapis.com/lifecycle-exception` | `API`, `Component`, `Resource` | Exception class of the proxies the entity names |
+
+Nothing is written to the catalog. The backend reads it with its own service credentials, at start-up and every
+`schedules.spaces.frequencyMinutes`, asking only for entities that carry one of these annotations, 500 at a time (more
+than 50 000 is refused rather than read in part). The keys are not configurable yet (issue #70). `spaces.json` wins over
+an annotation for the proxies it places, and the log does not report that case. A proxy that two annotated Spaces claim
+is in neither, and the Space resolution reports the conflict (shown once the API serves it, issue #20). The log names
+each entity whose annotation is refused, never the value. If the catalog cannot be read, the last result is kept, with
+its date; after a restart there is none until a read succeeds.
+
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the frontend route and the npm install commands; neither exists yet.
@@ -272,7 +292,8 @@ Yarn clones the repository, installs it and builds each package, once per commit
 
 **What you get today**: a backend plugin that checks the `apigeeExplorer` configuration, answers
 `GET /api/apigee-explorer/health` and, when `sources.spaces` is set, reads `spaces.json` on a schedule and logs what it
-read ([below](#where-spacesjson-is-read-from)). **It does nothing else yet**: it does not call Apigee, so it needs no cloud access,
+read ([below](#where-spacesjson-is-read-from)); once `organizations` is set, it also reads the
+[annotated entities of your catalog](#spaces-from-catalog-annotations). **It does nothing else yet**: it does not call Apigee, so it needs no cloud access,
 no IAM grant and no database of its own; there is **no page**, no menu entry and no card (the frontend plugin only
 registers its id); the catalog module is empty and adds no entity; `demo: true` serves no synthetic data. It has no
 shadow mode because it writes nothing. Phases 2 to 4 are not needed to install it.

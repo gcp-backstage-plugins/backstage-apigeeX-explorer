@@ -93,6 +93,7 @@ export interface Config {
         /** @default 10 */
         timeoutMinutes?: number;
       };
+      /** The Spaces sources: `spaces.json` and the catalog annotations. */
       spaces?: {
         /** @default 30 */
         frequencyMinutes?: number;

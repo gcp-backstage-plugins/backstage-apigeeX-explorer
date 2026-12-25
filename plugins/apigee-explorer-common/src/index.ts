@@ -18,3 +18,4 @@ export * from './config';
 export * from './contracts';
 export * from './engine';
 export * from './model';
+export { APIGEE_ANNOTATIONS } from './annotations';

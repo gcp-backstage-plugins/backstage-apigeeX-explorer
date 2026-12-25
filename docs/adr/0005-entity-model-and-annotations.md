@@ -261,3 +261,19 @@ a list without a Space filter returns the resources in no Space and those in the
 ([manage Space resources](https://docs.cloud.google.com/apigee/docs/api-platform/system-administration/spaces/manage-space-resources)).
 So the native-Spaces source works only when the role is granted at organisation or project level, never per Space;
 otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" for a native one (§6).
+
+## Amendment 2026-12-25 (LOT-034, issue #19): how the catalog is read
+
+- **API:** `catalogServiceRef` of `@backstage/plugin-catalog-node`, method `queryEntities`, with
+  `auth.getOwnServiceCredentials()`
+  ([source at v1.57.4](https://github.com/backstage/backstage/blob/v1.57.4/plugins/catalog-node/src/catalogService.ts),
+  [auth service](https://backstage.io/docs/backend-system/core-services/auth)). The filter asks for the annotation keys
+  of §2 (`CATALOG_FILTER_EXISTS` of `@backstage/catalog-client`), 500 entities a page, at most 50 000.
+- **Proposed, awaiting the operator:**
+  - the organisation annotation is required, with several organisations, on an entity **that names proxies**; a `System`
+    without it and without proxy names still declares its Space;
+  - two entities that give one proxy different lifecycle exceptions give it none;
+  - the refresh period is `schedules.spaces`, shared with `spaces.json`;
+  - for the reader to ignore it, the provider of §3 (LOT-016) gives its entities location annotations that start with
+    `apigee-explorer:`, as issue #19 says, where §3 says `url:`.
+

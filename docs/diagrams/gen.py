@@ -180,7 +180,9 @@ def functional(dark):
     s.text(490, 290, "wrong or missing section", size=18)
     spaces = s.box(60, 340, 230, 80, "Spaces source\nreads spaces.json", fill="green", size=19)
     s.arrow([(350, 250), (270, 340)], start=start, end=spaces)
-    s.note(660, 352, "the plugin starts\nin every case")
+    s.note(590, 122, "the plugin starts in every case")
+    ann = s.box(660, 340, 220, 80, "Annotation source\nreads the catalog", fill="green", size=19)
+    s.arrow([(585, 266), (700, 340)], start=start, end=ann)
 
     s.frame(40, 480, 860, 680, "Built and tested, not called by the plugin yet", stroke="stop")
     apigee = s.box(60, 540, 230, 110, "Apigee X\nManagement API\n(fixtures in tests)", fill="violet", dashed=True)

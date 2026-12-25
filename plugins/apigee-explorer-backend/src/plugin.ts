@@ -2,12 +2,14 @@ import {
   coreServices,
   createBackendPlugin,
 } from '@backstage/backend-plugin-api';
+import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import {
   APIGEE_EXPLORER_PLUGIN_ID,
   formatConfigIssue,
   readApigeeExplorerConfig,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { Router } from 'express';
+import { createCatalogAnnotationsSource } from './sources/catalogAnnotations';
 import { createSpacesSource } from './sources/spaces';
 
 /**
@@ -25,8 +27,18 @@ export const apigeeExplorerPlugin = createBackendPlugin({
         logger: coreServices.logger,
         scheduler: coreServices.scheduler,
         urlReader: coreServices.urlReader,
+        auth: coreServices.auth,
+        catalog: catalogServiceRef,
       },
-      async init({ httpRouter, config, logger, scheduler, urlReader }) {
+      async init({
+        httpRouter,
+        config,
+        logger,
+        scheduler,
+        urlReader,
+        auth,
+        catalog,
+      }) {
         // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
         // itself always starts.
         const result = readApigeeExplorerConfig(
@@ -47,6 +59,16 @@ export const apigeeExplorerPlugin = createBackendPlugin({
             logger,
             scheduler,
           });
+          // Claims are per organisation: without one there is nothing to read them for.
+          if (result.config.organizations.length) {
+            await createCatalogAnnotationsSource({
+              config: result.config,
+              catalog,
+              auth,
+              logger,
+              scheduler,
+            });
+          }
         }
 
         const router = Router();

@@ -75,6 +75,7 @@ apigeeExplorer:
     desiredState:
       frequencyMinutes: 30
       timeoutMinutes: 10
+    # spaces.json and the catalog annotations.
     spaces:
       frequencyMinutes: 30
       timeoutMinutes: 10
