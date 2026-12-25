@@ -6,6 +6,7 @@ import {
 } from '../contracts';
 import type { DriftExclusion } from '../config';
 import type { ObservedSnapshot, SnapshotCoverage } from '../model';
+import { environmentsNotChecked } from './environments';
 
 // The drift engine of ADR 0004 section 5, under the operator's standing decision `drift.policy`: Apigee X is the truth
 // of what runs, the desired state is compared to it, and the slightest gap on a declared attribute is a deviation.
@@ -111,6 +112,11 @@ export interface DriftFinding {
    */
   notDeclared: string[];
   /**
+   * API products only, when the observed product has operation groups: they bind proxies too and are not compared, so
+   * `in-sync` says nothing about them.
+   */
+  notCompared?: Array<'operationGroups'>;
+  /**
    * Declared attributes Apigee does not report, so they could not be compared (the service account of a deployment).
    * Absent when there is none. Without another difference the finding is `unknown`, never `in-sync`.
    */
@@ -175,6 +181,12 @@ export interface DriftReport {
   warnings?: DriftReportWarning[];
   /** Present only when API products are compared: whether the list read from Apigee was whole. */
   apiProducts?: { coverage: SnapshotCoverage };
+  /**
+   * Environments that are known (declared, deployed in, or said so by the snapshot) and that the snapshot did not
+   * read: nothing of them is compared, so no finding about them is not "no drift". Sorted. A declared one also gives
+   * the deviation `inventory-incomplete`; one that is only known is not a deviation.
+   */
+  notCheckedEnvironments: string[];
   /** Exclusions that matched no item: visible, not fatal, not a deviation. */
   unusedExclusions: DriftExclusion[];
   desiredState: DriftDesiredStateInfo;
@@ -261,7 +273,7 @@ function valueAt(value: Json, path: string): Json {
   return at;
 }
 
-/** Exact equality: no coercion, lists element by element, order included. */
+/** Exact equality: no coercion, lists element by element, order included (sets are sorted before). */
 function same(a: Json, b: Json): boolean {
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
@@ -722,6 +734,10 @@ export function computeDrift(
   return {
     findings,
     deviations,
+    notCheckedEnvironments: environmentsNotChecked(
+      observed,
+      doc?.environments.map(e => e.name),
+    ),
     ...(!products &&
     desired.status === 'loaded' &&
     desired.document.apiProducts?.length
@@ -769,10 +785,50 @@ function declaredOnly(d: Item, make: Make, incomplete: boolean): DriftFinding {
     : make('missing');
 }
 
-/** Two lists holding the same strings, in whatever order. */
-function sameMembers(a: Json, b: Json): boolean {
-  if (!Array.isArray(a) || !Array.isArray(b)) return false;
-  return same([...a].sort(), [...b].sort());
+/**
+ * The attributes of an API product that are bindings: sets, where neither order nor repetition means anything. Every
+ * other compared list (`tls.protocols`, `tls.ciphers`) is compared in order.
+ */
+const SETS = new Set(['apiProduct.environments', 'apiProduct.proxies']);
+
+/** The members of a list, once each, in code-point order; anything else as it is. */
+function members(value: Json): Json {
+  return Array.isArray(value) ? [...new Set(value)].sort() : value;
+}
+
+/**
+ * The prefix of `Deployment.serviceAccount` in the REST API definition (`projects/-/serviceAccounts/{email}`). The
+ * `deploy` method, and so IaC tools, take the bare e-mail: the two are one value written two ways.
+ */
+const ACCOUNT_PREFIX = 'projects/-/serviceAccounts/';
+/** The IAM resource name that names a project instead of the `-` wildcard: not a form Apigee documents. */
+const PROJECT_ACCOUNT = /^projects\/[^/]+\/serviceAccounts\//;
+
+/** The value that is compared: the service account without its exact prefix, every other value as it is. */
+function comparable(attribute: string, value: Json): Json {
+  return attribute === 'serviceAccount' &&
+    typeof value === 'string' &&
+    value.startsWith(ACCOUNT_PREFIX)
+    ? value.slice(ACCOUNT_PREFIX.length)
+    : value;
+}
+
+/** Why two different strings may be meant as one; they stay a difference. */
+function valueHint(
+  attribute: string,
+  expected: string,
+  actual: string,
+): string | undefined {
+  const a = comparable(attribute, expected) as string;
+  const b = comparable(attribute, actual) as string;
+  if (
+    attribute === 'serviceAccount' &&
+    a.replace(PROJECT_ACCOUNT, '') === b.replace(PROJECT_ACCOUNT, '')
+  ) {
+    return `the same e-mail, but one value names a project in the resource name: declare the bare e-mail or \`${ACCOUNT_PREFIX}<email>\``;
+  }
+  const how = nearMiss(a, b);
+  return how && `differs only in ${how} from the observed value`;
 }
 
 /** Both present: every declared attribute is compared exactly; an omitted one is listed, never compared. */
@@ -792,14 +848,14 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
       unobserved.push(attribute);
       continue;
     }
-    if (same(expected, actual)) continue;
+    const asSet = SETS.has(`${o.resourceType}.${attribute}`);
+    const read = (value: Json) =>
+      asSet ? members(value) : comparable(attribute, value);
+    if (same(read(expected), read(actual))) continue;
     const change: DriftAttributeChange = { attribute, expected, actual };
-    // The lists of an API product are compared in order like every list; say so when nothing but the order differs.
-    if (o.resourceType === 'apiProduct' && sameMembers(expected, actual))
-      change.hint = 'differs only in order from the observed value';
     if (typeof expected === 'string' && typeof actual === 'string') {
-      const how = nearMiss(expected, actual);
-      if (how) change.hint = `differs only in ${how} from the observed value`;
+      const hint = valueHint(attribute, expected, actual);
+      if (hint) change.hint = hint;
     }
     attributes.push(change);
   }
@@ -807,6 +863,10 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
     attributes,
     notDeclared,
     ...(unobserved.length ? { unobserved } : {}),
+    // Operation groups bind proxies too: `proxies` alone does not say what such a product gives access to.
+    ...(o.value.operationGroups
+      ? { notCompared: ['operationGroups' as const] }
+      : {}),
   };
   if (attributes.length) return make('changed', extra);
   if (unobserved.length)

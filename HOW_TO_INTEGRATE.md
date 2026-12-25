@@ -85,13 +85,13 @@ But an item that exists in Apigee and is absent from the document is still repor
 unless you exclude it explicitly in the plugin configuration (`apigeeExplorer.drift.exclusions[]`, with a reason).
 
 If your IaC sets the service account a proxy or a shared flow is deployed with, declare it as `serviceAccount`
-(schema 1.1) in the form Apigee reports, `projects/-/serviceAccounts/<service-account-email>`: the bare e-mail is
-reported as a difference. Where you deploy without one, leave the property out. The drift report that shows it is
+(schema 1.1), as the bare e-mail your IaC holds or as `projects/-/serviceAccounts/<service-account-email>`: both are
+the same account. A resource name with a project id in place of the `-` is reported as a difference. Where you deploy without one, leave the property out. The drift report that shows it is
 planned (issues #28 and #20).
 
 API products can be compared too. It is off by default: set `apigeeExplorer.drift.compareApiProducts: true` and
 declare them in `apiProducts` (schema 1.1) only if your IaC manages them, because every observed product you do not
-declare is then `unmanaged`. `environments` and `proxies` are compared in order, and operation groups are not compared.
+declare is then `unmanaged`. `environments` and `proxies` are compared as sets (their order means nothing), and operation groups are not compared: the finding of a product that has one says so.
 Reading the products and showing the result are planned (issues #15 and #28).
 
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,
@@ -164,7 +164,9 @@ characters (`schemas/README.md` lists them), so your JSON Schema validator catch
 `"schemaVersion": "1.1"`. If the platform team restricts where a Space deploys, list the environment names in its
 `allowedEnvironments` (leave it out for no restriction; never an empty list). The deployments outside the list will be
 reported once the plugin's API and matrix show them (planned, issues #20 and #23); the check itself exists
-(`checkAllowedEnvironments`). Validate the file before committing it, with any JSON Schema validator that supports draft
+(`checkAllowedEnvironments`). The plugin reads the configured environments only: the others that a deployment
+names are reported as "not checked", never as compliant, so configure every environment you want checked (or
+`environments: all`). Validate the file before committing it, with any JSON Schema validator that supports draft
 2020-12, against the schema file. Some rules cannot be expressed in JSON Schema and are checked by the plugin's reader
 when it reads the file: Space ids are unique (compared case-insensitively, `Orders` and `orders` collide); in
 `desired-state.json`, an environment is listed once, and within one environment each proxy, shared flow, target server

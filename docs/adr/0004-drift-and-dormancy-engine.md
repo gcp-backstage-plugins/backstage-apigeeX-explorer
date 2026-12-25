@@ -319,15 +319,22 @@ unchanged, and `drift.exclusions[]` does not apply to it.
 - Shared flows are not in a Space and are not evaluated.
 - Environment names are compared exactly. A name of the list that is not in `knownEnvironments` (all the environments
   of the organisation, not only the configured ones) is a warning with its JSON pointer.
-- The report carries the coverage of the snapshot: with `partial`, no finding does not mean no deployment outside.
+- The report lists in `notCheckedEnvironments` the environments that exist and that the snapshot did not read
+  (`knownEnvironments`, the snapshot's own list and those its deployments name): a deployment there gives no finding,
+  so they are "not checked". Its `coverage` is then `partial`, as with a partial snapshot: no finding does not mean no
+  deployment outside.
 
 The API and the matrix do not show it yet: issues #20 and #23.
 
 ## Amendment, issue #126 (2026-12-24): the service account of a deployment
 
-`serviceAccount` is a compared attribute of a proxy and of a shared-flow deployment (table of §5). It is compared
-exactly with `Deployment.serviceAccount` as Apigee writes it (ADR 0003): a bare e-mail against the full resource name
-is `changed`. One difference from the other attributes: when the document declares it and the response has none, it is
+`serviceAccount` is a compared attribute of a proxy and of a shared-flow deployment (table of §5). The REST API
+definition writes one account two ways: `Deployment.serviceAccount` is `projects/-/serviceAccounts/{email}`, the
+`serviceAccount` parameter of `deploy` is the bare `{ACCOUNT_ID}@{PROJECT}.iam.gserviceaccount.com`. That exact prefix
+is removed on both sides and the e-mails are compared exactly; the report shows the values as written. A prefix that
+names a project (`projects/{PROJECT_ID}/serviceAccounts/…`, a form of the IAM API that the Apigee reference does not
+show) is not removed: it is `changed`, with a hint. Proposed clarification of `drift.policy` (`docs/DECISIONS.md`,
+"Proposed"). One difference from the other attributes: when the document declares it and the response has none, it is
 not `changed`, it is listed under `unobserved` on the finding, which is then `unknown` (`attribute-not-observed`)
 unless another attribute already makes it `changed`. Never `in-sync`. The reason: no reference says that the listings
 fill the field, so its absence proves neither a gap nor a match. It does not count as a deviation.
@@ -344,6 +351,23 @@ Decision `drift.api-products` (docs/DECISIONS.md). `computeDrift` takes `compare
 - **Partial:** a product list that was not read, refused or truncated (`apiProducts.coverage` of the snapshot, or no
   `apiProducts` at all) gives `apiProducts.coverage: partial` in the report and the report deviation
   `inventory-incomplete`; a declared product that is not observed is `unknown`. Other resources are unaffected.
-- **Lists** are compared in order, as every list of the table is; when only the order differs the entry has a `hint`.
+- **Lists:** `environments` and `proxies` are bindings and are compared as sets (order and repetition mean nothing):
+  proposed clarification of `drift.policy` (`docs/DECISIONS.md`, "Proposed"). The other compared lists,
+  `tls.protocols` and `tls.ciphers`, stay compared in order (§5).
 - **Not compared:** operation groups and their quotas, `apiResources`, `scopes`, `attributes`, the description and the
-  other fields of `ApiProduct`. A product that binds its proxies through operation groups is not covered by `proxies`.
+  other fields of `ApiProduct`. A product that binds its proxies through operation groups is not covered by `proxies`:
+  its finding has `notCompared: ['operationGroups']`.
+
+## Amendment, PR #140 (2026-12-24): environments that are not checked
+
+The plugin reads the configured environments only (ADR 0003). Nothing about the others is an all-clear:
+
+- The snapshot carries `notCheckedEnvironments` (absent when empty): the environments that a deployment listing names
+  and that the run did not read, and those that answered 404. It is part of the completeness of the snapshot and does
+  not change `coverage`, which says whether what was read is complete.
+- `computeDrift`, `buildMatrix` and `checkAllowedEnvironments` each give `notCheckedEnvironments`: the snapshot's
+  list, the environments of its deployments and those they are asked about (declared ones, columns, known ones) that
+  the snapshot did not read. `computeDrift` counts no deviation for one that is not declared.
+- Limit: the names come from the deployment listings, so an environment that holds no deployment (only target
+  servers, flow hooks or key value maps) is not listed unless it is named otherwise; with a truncated listing
+  (`coverage: partial`) a name may be missing too.

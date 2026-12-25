@@ -102,6 +102,8 @@ export interface ApiProductInfo {
   approvalType?: string;
   environments: string[];
   proxies: string[];
+  /** Set when the product has an operation group of any kind; its content is not kept. */
+  operationGroups?: boolean;
   quota?: { limit?: string; interval?: string; timeUnit?: string };
 }
 
@@ -116,6 +118,12 @@ export interface ObservedSnapshot {
    * (ADR 0003 section 9).
    */
   unlisted: string[];
+  /**
+   * Environments the collection knows to exist and did not read: a deployment names them and they are not configured,
+   * or they answered 404. Part of the completeness of the snapshot: nothing may be concluded about them. Absent when
+   * there is none.
+   */
+  notCheckedEnvironments?: string[];
   proxies: ProxyInfo[];
   sharedFlows: SharedFlowInfo[];
   deployments: Deployment[];

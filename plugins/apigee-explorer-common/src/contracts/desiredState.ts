@@ -39,6 +39,9 @@ function keyValueMaps(scope: string) {
 
 const productField = (what: string) => compared(`${what}`);
 
+const comparedSet = (what: string) =>
+  `${what} Compared as a set: the order and a repeated name mean nothing; each name by exact match. ${OPTIONAL}`;
+
 const apiProductSchema = z.strictObject({
   name: text(
     'Internal name of the API product (`ApiProduct.name`, not the display name), listed once. Compared by presence.',
@@ -60,7 +63,7 @@ const apiProductSchema = z.strictObject({
   environments: z
     .array(z.string().min(1))
     .meta({
-      description: comparedList(
+      description: comparedSet(
         'Environments the product is bound to (`environments`).',
       ),
     })
@@ -68,7 +71,7 @@ const apiProductSchema = z.strictObject({
   proxies: z
     .array(z.string().min(1))
     .meta({
-      description: comparedList(
+      description: comparedSet(
         'API proxies the product is bound to (`proxies`). The proxies named in operation groups are not this field and are not compared.',
       ),
     })
@@ -275,9 +278,7 @@ const serviceAccount = (what: string) =>
     .string()
     .min(1)
     .meta({
-      description: `${compared(
-        `Since schema 1.1. Service account the deployment of ${what} runs as (\`Deployment.serviceAccount\`), written as Apigee reports it: the full resource name, \`projects/-/serviceAccounts/<email>\`.`,
-      )} A declared account that Apigee does not report is shown as unknown, never as in sync.`,
+      description: `Since schema 1.1. Service account the deployment of ${what} runs as (\`Deployment.serviceAccount\`): the bare e-mail or \`projects/-/serviceAccounts/<email>\`, the same account either way. Compared by exact match of the e-mail once that exact prefix is removed (case-sensitive, no trimming); a resource name that names a project is a difference. Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync.`,
     })
     .optional();
 

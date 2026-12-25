@@ -95,6 +95,14 @@ function apiProduct(
     environments: p.environments ?? [],
     proxies: p.proxies ?? [],
   };
+  const groups = [
+    p.operationGroup,
+    p.graphqlOperationGroup,
+    p.grpcOperationGroup,
+    p.llmOperationGroup,
+    p.payloadOperationGroup,
+  ];
+  if (groups.some(g => g !== undefined)) out.operationGroups = true;
   if (p.displayName !== undefined) out.displayName = p.displayName;
   if (p.approvalType !== undefined) out.approvalType = p.approvalType;
   const quota: NonNullable<ApiProductInfo['quota']> = {};
@@ -160,21 +168,29 @@ export function normalizeSnapshot(
     })),
     keyValueMaps: e.keyValueMaps,
   }));
+  const allDeployments = [
+    ...proxyDeployments,
+    ...deployments(
+      raw.sharedFlowDeploymentsList,
+      'sharedFlow',
+      'sharedFlowDeploymentsList',
+    ),
+  ];
+  const read = new Set(environments.map(e => e.environment));
+  const notChecked = [
+    ...new Set(
+      allDeployments.map(d => d.environment).filter(n => !read.has(n)),
+    ),
+  ].sort();
   return {
     organization: raw.organization,
     collectedAt,
     coverage: unlisted.length ? 'partial' : 'complete',
     unlisted,
+    ...(notChecked.length ? { notCheckedEnvironments: notChecked } : {}),
     proxies,
     sharedFlows: (raw.sharedFlowsList.sharedFlows ?? []).map(listed),
-    deployments: [
-      ...proxyDeployments,
-      ...deployments(
-        raw.sharedFlowDeploymentsList,
-        'sharedFlow',
-        'sharedFlowDeploymentsList',
-      ),
-    ],
+    deployments: allDeployments,
     revisionInfo: raw.revisions.map(r => ({
       proxy: r.name ?? '',
       revision: r.revision ?? '',

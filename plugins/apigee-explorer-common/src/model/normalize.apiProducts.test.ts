@@ -60,3 +60,19 @@ it('is partial when the read was refused or truncated, without touching the cove
   expect(snapshot.apiProducts).toEqual({ coverage: 'partial', items: [] });
   expect(snapshot.coverage).toBe('complete');
 });
+
+it.each([
+  'operationGroup',
+  'graphqlOperationGroup',
+  'grpcOperationGroup',
+  'llmOperationGroup',
+  'payloadOperationGroup',
+])('says that a product binds through %s, without keeping its content', key => {
+  const response = { apiProduct: [{ name: 'a', [key]: {} }] };
+  expect(
+    normalizeSnapshot(raw({ response, complete: true }), NOW).apiProducts
+      ?.items,
+  ).toEqual([
+    { name: 'a', environments: [], proxies: [], operationGroups: true },
+  ]);
+});

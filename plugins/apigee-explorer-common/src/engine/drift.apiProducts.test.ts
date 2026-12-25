@@ -109,6 +109,10 @@ describe('computeDrift: API products, switch off', () => {
     expect(report.findings).toEqual([]);
     expect(report.counts.deviations).toBe(0);
   });
+
+  it('does not warn about an empty list: nothing is declared', () => {
+    expect(run([], observed, OFF)).not.toHaveProperty('warnings');
+  });
 });
 
 describe('computeDrift: API products, switch on', () => {
@@ -150,21 +154,46 @@ describe('computeDrift: API products, switch on', () => {
     },
   );
 
-  it('compares lists in order, and says when only the order differs', () => {
+  it.each([
+    ['environments', ['env-b', 'env-a']],
+    ['proxies', ['proxy-b', 'proxy-a']],
+  ])('compares %s as a set: order and repetition are no difference', (key, v) => {
+    const declared = { ...FULL, proxies: ['proxy-a', 'proxy-b'] };
+    const observed = { ...declared, [key]: [...v, v[0]] };
+    const report = run(
+      [declared],
+      snapshot([product('product-a', observed)]),
+    );
+    expect(report.findings[0]).toMatchObject({
+      kind: 'in-sync',
+      attributes: [],
+    });
+    expect(report.counts.deviations).toBe(0);
+  });
+
+  it.each([
+    ['one more', ['env-a', 'env-b', 'env-c']],
+    ['one replaced', ['env-a', 'env-c']],
+    ['another case', ['env-a', 'Env-b']],
+  ])('is changed with %s in a set, showing the lists as written', (_, v) => {
     const report = run(
       [FULL],
-      snapshot([
-        product('product-a', { ...FULL, environments: ['env-b', 'env-a'] }),
-      ]),
+      snapshot([product('product-a', { ...FULL, environments: v })]),
     );
     expect(report.findings[0].attributes).toEqual([
-      {
-        attribute: 'environments',
-        expected: ['env-a', 'env-b'],
-        actual: ['env-b', 'env-a'],
-        hint: 'differs only in order from the observed value',
-      },
+      { attribute: 'environments', expected: FULL.environments, actual: v },
     ]);
+  });
+
+  it('says on the finding that bindings through operation groups are not compared', () => {
+    const report = run(
+      [FULL],
+      snapshot([product('product-a', { ...FULL, operationGroups: true })]),
+    );
+    expect(report.findings[0]).toMatchObject({
+      kind: 'in-sync',
+      notCompared: ['operationGroups'],
+    });
   });
 
   it('reports observed and not declared as unmanaged whatever coverage says, declared and not observed as missing', () => {

@@ -86,13 +86,64 @@ describe.each(KINDS)(
       ]);
     });
 
-    it('does not take the bare e-mail for the full resource name', () => {
-      const email = '<service-account-email>';
+    const EMAIL = '<service-account-email>';
+
+    it.each([
+      ['the bare e-mail declared, the resource name observed', EMAIL, SA],
+      ['the resource name declared, the bare e-mail observed', SA, EMAIL],
+      ['the bare e-mail on both sides', EMAIL, EMAIL],
+    ])('is in sync with %s: one account, two spellings', (_, d, o) => {
       const [finding] = run(
-        { serviceAccount: email },
+        { serviceAccount: d },
+        { serviceAccount: o },
+      ).findings;
+      expect(finding).toMatchObject({ kind: 'in-sync', attributes: [] });
+    });
+
+    it('is changed for another account in either spelling, showing both values as written', () => {
+      const [finding] = run(
+        { serviceAccount: '<other-service-account-email>' },
+        { serviceAccount: SA },
+      ).findings;
+      expect(finding.attributes).toEqual([
+        {
+          attribute: 'serviceAccount',
+          expected: '<other-service-account-email>',
+          actual: SA,
+        },
+      ]);
+    });
+
+    it('does not drop a project id from the resource name: a difference, with the reason as a hint', () => {
+      const named = `projects/<gcp-project-id>/serviceAccounts/${EMAIL}`;
+      for (const observed of [SA, EMAIL]) {
+        const [finding] = run(
+          { serviceAccount: named },
+          { serviceAccount: observed },
+        ).findings;
+        expect(finding.kind).toBe('changed');
+        expect(finding.attributes[0].hint).toContain('project');
+      }
+    });
+
+    it.each([
+      `projects/-/serviceaccounts/${EMAIL}`,
+      ` projects/-/serviceAccounts/${EMAIL}`,
+      `projects/-/serviceAccounts/projects/-/serviceAccounts/${EMAIL}`,
+    ])('removes the exact prefix once and nothing else (%s)', written => {
+      const [finding] = run(
+        { serviceAccount: written },
         { serviceAccount: SA },
       ).findings;
       expect(finding.kind).toBe('changed');
+    });
+
+    it('hints at a difference of case between two spellings', () => {
+      const [finding] = run(
+        { serviceAccount: '<Service-Account-Email>' },
+        { serviceAccount: SA },
+      ).findings;
+      expect(finding.attributes[0].hint).toContain('case');
     });
 
     it('is unknown, never in sync, when Apigee reports none', () => {

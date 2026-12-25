@@ -41,3 +41,13 @@ answers that are not standing rules.
 | 2026-11-28 | `deploy.reference` | Reference deployment, documented and tested first (never hard-coded, per `repo.genericity`): Backstage runs on Google Cloud with Google / Workspace federated sign-in; the backend reaches Apigee with its runtime identity (ADC, no key); GitHub Actions reach Google Cloud through Workload Identity Federation (OIDC, no long-lived key), and call "refresh now" with a short-lived federated token, no static secret. Other setups stay possible through configuration. | Operator, chat 2026-11-28 | in force |
 | 2026-11-28 | `agents.privileges` | The orchestrator and the sub-agents it starts share the same privileges: each may push its own `<type>/<short-name>` lot branch and open a draft PR for it; protected branches, merges, releases and repository settings stay operator-confirmed. | Operator, chat 2026-11-28 | in force |
 | 2026-11-28 | `review.coderabbit` | Agents request a CodeRabbit review with a `@coderabbitai review` comment when it is relevant (a PR moved to Ready, or a new head after a review round), since CodeRabbit does not review this repository automatically; `.harness/config.json` › `coderabbit.agent_requests_review` is `true`. | Operator, chat 2026-11-28 | in force |
+
+## Proposed
+
+Not decided: nothing here binds until the operator answers and it is a row of the table above.
+
+- `drift.policy`, what "no tolerance" means: it is about values, not about two spellings of one value. The bare e-mail
+  of a service account and `projects/-/serviceAccounts/<email>` are one value; a resource name that names a project is
+  not normalised. Applied in PR #141 (#126).
+- `drift.policy`, the same clarification for lists: `environments` and `proxies` of an API product are sets: the same names in another order are one value.
+  Applied in PR #142 (#127).

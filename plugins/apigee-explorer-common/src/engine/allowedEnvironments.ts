@@ -1,5 +1,6 @@
 import type { SpacesDocument } from '../contracts';
 import type { ObservedSnapshot, SnapshotCoverage } from '../model';
+import { environmentsNotChecked } from './environments';
 import type { SpacesResolution } from './spaces';
 
 // The environments a Space may deploy in (`allowedEnvironments` of `spaces.json`, ADR 0004 section 8). An additional
@@ -45,7 +46,15 @@ export interface EnvironmentRestrictionReport {
   findings: EnvironmentRestrictionFinding[];
   /** Sorted by Space, then position in the document. */
   warnings: EnvironmentRestrictionWarning[];
-  /** The coverage of the snapshot: with `partial`, the absence of a finding proves nothing. */
+  /**
+   * Environments that exist and that the snapshot did not read (not configured, or gone): a deployment there gives no
+   * finding, so they are "not checked", never "all clear". Sorted.
+   */
+  notCheckedEnvironments: string[];
+  /**
+   * `partial` when the snapshot is partial or `notCheckedEnvironments` is not empty: the absence of a finding then
+   * proves nothing.
+   */
   coverage: SnapshotCoverage;
 }
 
@@ -116,6 +125,7 @@ export function checkAllowedEnvironments(
     }
   }
 
+  const notCheckedEnvironments = environmentsNotChecked(observed, known);
   return {
     findings: findings.sort(
       (a, b) =>
@@ -129,6 +139,7 @@ export function checkAllowedEnvironments(
           a.at[1] - b.at[1],
       )
       .map(({ at, ...warning }) => warning),
-    coverage: observed.coverage,
+    notCheckedEnvironments,
+    coverage: notCheckedEnvironments.length ? 'partial' : observed.coverage,
   };
 }
