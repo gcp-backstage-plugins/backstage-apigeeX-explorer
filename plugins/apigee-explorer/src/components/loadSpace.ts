@@ -3,7 +3,10 @@
  * be read on the same data (`revision`), else the read starts again. With it, the proxies of the organisation that are
  * in no Space, when the API knows them.
  */
-import type { SpaceMatrixResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import type {
+  SpaceMatrixResponse,
+  SpacesResponse,
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { ApigeeApiError, ApigeeExplorerApi } from '../api';
 
 const PAGE = 1000;
@@ -13,6 +16,8 @@ export interface LoadedSpace {
   answer: SpaceMatrixResponse;
   /** Absent: not known. */
   unassigned?: { names: string[]; count: number };
+  /** Ignored lifecycle exceptions of the proxies in no Space or in a conflict. */
+  ignored: SpacesResponse['ignoredExceptions'];
 }
 
 const version = (a: SpaceMatrixResponse) =>
@@ -65,12 +70,13 @@ export async function loadSpace(
   organization: string | undefined,
 ): Promise<LoadedSpace> {
   const answer = await allRows(api, spaceId, organization);
-  if (!answer.matrix) return { answer };
+  if (!answer.matrix) return { answer, ignored: [] };
   const spaces = await api
     .listSpaces({ organization: answer.organization, limit: 1 })
     .catch(() => undefined);
   return {
     answer,
+    ignored: spaces?.ignoredExceptions ?? [],
     unassigned:
       spaces?.unassigned && spaces.unassignedCount !== undefined
         ? { names: spaces.unassigned, count: spaces.unassignedCount }

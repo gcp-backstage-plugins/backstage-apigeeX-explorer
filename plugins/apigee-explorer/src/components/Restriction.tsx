@@ -1,6 +1,7 @@
 /** The environments the Space may deploy in (#125). "Not checked" and "partial" are never shown as fine. */
 import { Alert, Box } from '@backstage/ui';
 import type { SpaceMatrixResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import { caveatsOf } from './DataWarnings';
 
 const SHOWN = 10;
 
@@ -31,7 +32,7 @@ export function Restriction(props: { answer: SpaceMatrixResponse }) {
       `"${name}" is not an environment the collection knows: check its spelling.`,
     );
   }
-  if (answer.status !== 'ok' || answer.freshness?.warnings.length) {
+  if (caveatsOf(answer).length) {
     reasons.push('The data is not complete or not current (see above).');
   }
   if (coverage === 'partial' && !reasons.length) {

@@ -11,7 +11,11 @@ function sentence(error: unknown, notFound: string): string {
   if (error.status === 403) {
     return 'You do not have access to the Apigee explorer (permission apigee-explorer.read).';
   }
-  if (error.status === 404) return notFound;
+  if (error.status === 404) {
+    return error.message === 'Unknown organisation'
+      ? 'This organisation is not configured: check apigee.googleapis.com/organization of the entity, or the address.'
+      : notFound;
+  }
   if (error.code === 'NETWORK') return 'The backend could not be reached.';
   return `The data could not be loaded (${error.code}): ${error.message}`;
 }

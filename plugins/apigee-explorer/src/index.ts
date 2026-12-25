@@ -11,7 +11,11 @@ export {
   EntityApigeeExplorerCard,
   EntityApigeeExplorerContent,
 } from './plugin';
-export { isApigeeExplorerAvailable } from './entity';
+export {
+  isApigeeExplorerAvailable,
+  isApigeeProxyAvailable,
+  isApigeeSpaceAvailable,
+} from './entity';
 export {
   ApigeeApiError,
   apigeeExplorerApiRef,

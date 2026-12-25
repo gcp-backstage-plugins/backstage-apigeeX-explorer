@@ -500,3 +500,266 @@ it('has no accessibility violation that jsdom can see', async () => {
   });
   expect(result.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
 }, 30_000);
+
+const IGNORED = {
+  proxy: 'legacy-api',
+  entity: 'component:default/legacy',
+  reason: 'not-accepted' as const,
+};
+
+it('shows the ignored exceptions of the proxies in no Space', async () => {
+  await render(
+    matrixAnswer(),
+    fakeApi({
+      listSpaces: async () => ({
+        ...(await fakeApi().listSpaces({})),
+        ignoredExceptions: [IGNORED],
+        ignoredExceptionCount: 1,
+      }),
+    }),
+  );
+  await table();
+  expect(
+    await screen.findByText(/legacy-api.*component:default\/legacy/),
+  ).toBeInTheDocument();
+});
+
+it('never reads a cell of a partial inventory as absent', async () => {
+  const answer = matrixAnswer();
+  const row = answer.matrix!.rows.find(r => r.name === 'refunds-api')!;
+  row.cells[1] = {
+    environment: 'test',
+    status: 'unknown',
+    reason: 'inventory-incomplete',
+  };
+  await render(answer);
+  await table();
+  expect(cells('refunds-api')[1]).toBe('Unknown: partial inventory');
+});
+
+it('names an environment that was not read in its column header', async () => {
+  const answer = matrixAnswer();
+  answer.matrix!.environments[2] = { name: 'prod', collected: false };
+  await render(answer);
+  await table();
+  expect(screen.getAllByRole('columnheader')[3]).toHaveTextContent(
+    'prod (not read)',
+  );
+});
+
+it('keeps the first column in view', async () => {
+  await render();
+  await table();
+  for (const cell of [
+    screen.getAllByRole('columnheader')[0],
+    ...screen.getAllByRole('rowheader'),
+  ]) {
+    expect(cell).toHaveStyle({ position: 'sticky', left: '0px' });
+  }
+});
+
+it.each([
+  [/^API proxies/, ['billing-api', 'refunds-api', 'invoices-api']],
+  [/^Shared flows/, ['common-security']],
+])('keeps one kind of row: %s', async (kind, expected) => {
+  await render();
+  await table();
+  fireEvent.click(
+    screen.getByRole('button', { name: /Proxies and shared flows/ }),
+  );
+  fireEvent.click(await screen.findByRole('option', { name: kind }));
+  expect(rowNames()).toEqual(
+    expected.map(name => expect.stringContaining(name)),
+  );
+});
+
+it('asks for the second page from where the first one ended', async () => {
+  const full = matrixAnswer({ proxies: 3 });
+  const api = fakeApi({
+    getSpaceMatrix: async (_id, query) => ({
+      ...full,
+      matrix: {
+        ...full.matrix!,
+        rows: full.matrix!.rows.slice(query.offset, query.offset! + 3),
+      },
+      page: { limit: 3, offset: query.offset!, total: 4 },
+    }),
+  });
+  await render(full, api);
+  await table();
+  expect(api.getSpaceMatrix.mock.calls.map(c => c[1].offset)).toEqual([0, 3]);
+  expect(screen.getAllByRole('rowheader')).toHaveLength(4);
+});
+
+it('tells an unknown organisation from an unknown Space', async () => {
+  await render(
+    matrixAnswer(),
+    fakeApi({
+      getSpaceMatrix: async () => {
+        throw new ApigeeApiError('NOT_FOUND', 'Unknown organisation', 404);
+      },
+    }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    /organisation is not configured/,
+  );
+  expect(screen.queryByText(/No Space/)).not.toBeInTheDocument();
+});
+
+const choose = async (current: RegExp, option: RegExp) => {
+  fireEvent.click(screen.getByRole('button', { name: current }));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+};
+
+it('keeps the rows with something not read', async () => {
+  const answer = matrixAnswer();
+  const row =
+    answer.matrix!.rows.find(r => r.name === 'ledger-api') ??
+    answer.matrix!.rows[2];
+  row.cells[0] = {
+    environment: 'dev',
+    status: 'unknown',
+    reason: 'inventory-incomplete',
+  };
+  await render(answer);
+  await table();
+  await choose(/All rows/, /Not read or unknown/);
+  expect(rowNames()).toEqual([expect.stringContaining(row.name)]);
+});
+
+it('offers the filter on allowed environments only with a restriction', async () => {
+  await render();
+  await table();
+  fireEvent.click(screen.getByRole('button', { name: /All rows/ }));
+  expect(
+    await screen.findByRole('option', { name: /Revisions differ/ }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('option', { name: /Outside allowed/ }),
+  ).not.toBeInTheDocument();
+});
+
+it('goes back and forth between the pages of rows, and stops at both ends', async () => {
+  await render(matrixAnswer({ proxies: 60 }));
+  await table();
+  const previous = screen.getByRole('button', { name: 'Previous rows' });
+  const next = screen.getByRole('button', { name: 'Next rows' });
+  expect(previous).toBeDisabled();
+  expect(next).toBeEnabled();
+  fireEvent.click(next);
+  expect(screen.getByText('Rows 51–61 of 61')).toBeVisible();
+  expect(next).toBeDisabled();
+  expect(previous).toBeEnabled();
+  fireEvent.click(previous);
+  expect(screen.getByText('Rows 1–50 of 61')).toBeVisible();
+});
+
+it('names the owner', async () => {
+  await render();
+  await table();
+  expect(screen.getByText(/Owner group:default\/team-a/)).toBeVisible();
+});
+
+it('keeps the old data of every page', async () => {
+  const full = matrixAnswer({ proxies: 3 });
+  const old = (name: string) => ({
+    environment: 'prod',
+    collectedAt: '2025-12-31T00:00:00.000Z',
+    kind: 'proxy' as const,
+    name,
+    revision: '1',
+  });
+  const api = fakeApi({
+    getSpaceMatrix: async (_id, query) => {
+      const rows = full.matrix!.rows.slice(query.offset, query.offset! + 2);
+      return {
+        ...full,
+        matrix: { ...full.matrix!, rows },
+        page: { limit: 2, offset: query.offset!, total: 4 },
+        staleDeployments: rows
+          .filter(r => r.kind === 'proxy')
+          .map(r => old(r.name)),
+      };
+    },
+  });
+  await render(full, api);
+  await table();
+  expect(cells('billing-api')[2]).toContain('Old data of 2025-12-31');
+  expect(cells('invoices-api')[2]).toContain('Old data of 2025-12-31');
+});
+
+it('lists ten findings and counts the rest', async () => {
+  await render(matrixAnswer({ proxies: 20, allowed: ['dev'] }));
+  await table();
+  const region = screen.getByRole('region', { name: 'Allowed environments' });
+  expect(within(region).getAllByRole('listitem')).toHaveLength(11);
+  expect(region).toHaveTextContent('and 28 more');
+});
+
+it('lists what the annotations say against spaces.json', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => `taken-${i}`);
+  await render(
+    matrixAnswer(
+      {},
+      {
+        conflicts: many.map(proxy => ({
+          proxy,
+          spaces: ['orders', 'payments'],
+          layer: 'name' as const,
+        })),
+        overrides: {
+          overridden: [
+            {
+              proxy: 'billing-api',
+              space: 'payments',
+              claimedSpaces: ['billing'],
+              entities: ['component:default/a'],
+            },
+          ],
+          joined: [
+            {
+              proxy: 'refunds-api',
+              space: 'payments',
+              entities: ['component:default/b'],
+            },
+          ],
+          ignoredExceptions: [],
+        },
+      },
+    ),
+  );
+  await table();
+  expect(
+    screen.getByText(/billing-api is in payments; component:default\/a/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText('refunds-api in payments: component:default/b'),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/Claimed by several.*and 2 more/)).toBeVisible();
+});
+
+it('lists the key value maps, and says an environment not read', async () => {
+  const answer = matrixAnswer();
+  answer.matrix!.environments[2] = { name: 'prod', collected: false };
+  await render(answer);
+  await table();
+  fireEvent.click(
+    screen.getByRole('button', { name: /environment resources/ }),
+  );
+  expect(screen.getAllByText(/Key value maps: settings/)).toHaveLength(2);
+  expect(screen.getByText('Not read.')).toBeVisible();
+});
+
+it('asks no organisation for a list that is not one', async () => {
+  await render(
+    matrixAnswer(),
+    fakeApi({
+      getSpaceMatrix: async () => {
+        throw new ApigeeApiError('INVALID_REQUEST', 'bad', 400, {
+          organizations: [1, 2],
+        });
+      },
+    }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent(/bad/);
+});

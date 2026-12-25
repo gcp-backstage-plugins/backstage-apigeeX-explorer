@@ -408,9 +408,15 @@ The frontend plugin gives, built with `@backstage/ui`:
 - **a card** on an `API`, `Component` or `Resource` annotated `apigee.googleapis.com/proxy-name`. It only names the
   proxies for now (issue #24).
 
+**The navigation entry and the tab are visible to everybody** who opens the application, whatever their permissions:
+somebody without `apigee-explorer.read` reads "You do not have access to the Apigee explorer (permission
+apigee-explorer.read)." and no data. To hide the entry from them, use your application's own means.
+
+An application on the **legacy frontend system** wires the same screens from
+[`templates/frontend-wiring-legacy.tsx`](templates/frontend-wiring-legacy.tsx).
+
 The application imports the style sheet of `@backstage/ui` once (`import '@backstage/ui/css/styles.css';` in
-`packages/app/src/index.tsx`; a new application has it). Who sees the screens' data is decided by
-`apigee-explorer.read`: without it they say "no access". Read the banner above a table before the table: it says what
+`packages/app/src/index.tsx`; a new application has it). Read the banner above a table before the table: it says what
 is missing, not read or old.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the npm install commands.
@@ -432,8 +438,8 @@ the [screens](#the-screens); the catalog module is empty and adds no entity;
 `organizations` it needs no cloud access, no IAM grant and no database of its own.
 
 **Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes), on the **new backend system** and the
-**new frontend system** (a legacy application uses the named exports of the frontend package,
-[its README](plugins/apigee-explorer/README.md#install)), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
+**new frontend system** (a legacy application wires
+[`templates/frontend-wiring-legacy.tsx`](templates/frontend-wiring-legacy.tsx)), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
 to `github.com` from the machines that install; `<sha>`, the full commit of this repository you install (a commit of
 `master`, or the one of the pull request you were asked to try).
 

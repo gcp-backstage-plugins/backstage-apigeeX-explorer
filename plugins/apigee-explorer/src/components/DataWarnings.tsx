@@ -1,12 +1,13 @@
 /** Why the data is not to be read as complete and current, in one place. */
 import { Alert, Box } from '@backstage/ui';
 import type {
+  DataStatus,
   Freshness,
   Sources,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { day, minute } from './format';
 
-export function warningsOf(
+function warningsOf(
   freshness: Freshness | undefined,
   sources: Sources,
 ): string[] {
@@ -75,11 +76,24 @@ export function warningsOf(
   return lines;
 }
 
-export function DataWarnings(props: {
+/**
+ * Why an answer is not to be taken as the whole, current truth; empty when it is. **The one place that decides it**:
+ * every part of the screens that would say or suggest that all is well asks here.
+ */
+export function caveatsOf(answer: {
+  status: DataStatus;
   freshness?: Freshness;
   sources: Sources;
+}): string[] {
+  const lines = warningsOf(answer.freshness, answer.sources);
+  if (answer.status !== 'ok') lines.push('The answer is not complete.');
+  return lines;
+}
+
+export function DataWarnings(props: {
+  answer: Parameters<typeof caveatsOf>[0];
 }) {
-  const lines = warningsOf(props.freshness, props.sources);
+  const lines = caveatsOf(props.answer);
   if (!lines.length) return null;
   return (
     <section aria-label="About this data">

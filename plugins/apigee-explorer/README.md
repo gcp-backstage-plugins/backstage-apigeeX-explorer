@@ -14,20 +14,9 @@ default export to the `features` of `createApp`. It gives a tab on a `System` an
 `apigee.googleapis.com/space` and a card on an `API`, `Component` or `Resource` annotated
 `apigee.googleapis.com/proxy-name`.
 
-**Legacy frontend system**:
-
-```tsx
-import {
-  ApigeeExplorerPage,
-  EntityApigeeExplorerCard,
-  EntityApigeeExplorerContent,
-  isApigeeExplorerAvailable,
-} from '@gcp-backstage/backstage-plugin-apigee-explorer';
-
-// <Route path="/apigee-explorer" element={<ApigeeExplorerPage />} />   (and your own sidebar item)
-// <EntityLayout.Route path="/apigee" title="Apigee" if={isApigeeExplorerAvailable}><EntityApigeeExplorerContent /></EntityLayout.Route>
-// <EntitySwitch><EntitySwitch.Case if={isApigeeExplorerAvailable}><EntityApigeeExplorerCard /></EntitySwitch.Case></EntitySwitch>
-```
+**Legacy frontend system**: copy [`templates/frontend-wiring-legacy.tsx`](../../templates/frontend-wiring-legacy.tsx).
+The tab goes on the `System` with `isApigeeSpaceAvailable`, the card on the `Component`, `API` and `Resource` pages with
+`isApigeeProxyAvailable`: one condition each.
 
 The screens are built with `@backstage/ui`: the application imports its style sheet once
 (`import '@backstage/ui/css/styles.css';`), as a new application already does.

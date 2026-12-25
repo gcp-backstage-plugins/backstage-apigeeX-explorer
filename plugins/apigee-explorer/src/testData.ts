@@ -175,11 +175,13 @@ export function matrixAnswer(
 
 export function spacesAnswer(
   overrides: Partial<SpacesResponse> = {},
+  proxies = 3,
 ): SpacesResponse {
   return {
     status: 'ok',
     organization: 'example-org',
     sources: { spaces: { status: 'ok' }, annotations: { status: 'ok' } },
+    revision: 'r1',
     spaces: [
       {
         id: 'orders',
@@ -192,7 +194,7 @@ export function spacesAnswer(
         id: 'payments',
         declared: true,
         title: 'Payments',
-        proxyCount: 3,
+        proxyCount: proxies,
         conflictCount: 1,
       },
     ],

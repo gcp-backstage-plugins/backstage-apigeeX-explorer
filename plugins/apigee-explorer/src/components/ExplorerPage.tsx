@@ -12,10 +12,12 @@ import {
   VisuallyHidden,
 } from '@backstage/ui';
 import type { SpacesResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ApigeeExplorerApi, apigeeExplorerApiRef } from '../api';
+import { DataWarnings } from './DataWarnings';
 import { LoadError } from './LoadError';
+import { OutsideSpaces } from './Notices';
 import { OrganizationChoice, organizationsOf } from './OrganizationChoice';
 import { SpaceView } from './SpaceView';
 import { StatusNotice } from './StatusNotice';
@@ -53,7 +55,26 @@ export function ExplorerPage() {
       }),
     [api, organization],
   );
-  const { loading, data, error, reload } = useLoad(read);
+  const { loading, data: listed, error, reload } = useLoad(read);
+
+  // A matrix read on other data than the list: the list, its counts with it, is read again, once for that data. The
+  // list stays on screen meanwhile, so that the focus is not lost.
+  const [matrix, setMatrix] = useState<string>();
+  const [fresher, setFresher] = useState<{
+    of: SpacesResponse;
+    value: SpacesResponse;
+  }>();
+  const asked = useRef<string>();
+  useEffect(() => {
+    if (!listed || !matrix || listed.revision === matrix) return;
+    if (asked.current === `${organization}/${matrix}`) return;
+    asked.current = `${organization}/${matrix}`;
+    allSpaces(api, organization).then(
+      value => setFresher({ of: listed, value }),
+      () => {},
+    );
+  }, [api, organization, listed, matrix]);
+  const data = listed && fresher?.of === listed ? fresher.value : listed;
   return (
     <Box p="4">
       <Flex direction="column" gap="3">
@@ -81,6 +102,19 @@ export function ExplorerPage() {
             status={data.status}
             withData={data.spaces.length > 0}
           />
+        ) : null}
+        {data && !space ? (
+          <>
+            <DataWarnings answer={data} />
+            <OutsideSpaces
+              unassigned={
+                data.unassigned && data.unassignedCount !== undefined
+                  ? { names: data.unassigned, count: data.unassignedCount }
+                  : undefined
+              }
+              ignored={data.ignoredExceptions}
+            />
+          </>
         ) : null}
         {data?.spaces.length ? (
           <nav aria-label="Spaces">
@@ -112,6 +146,7 @@ export function ExplorerPage() {
             key={`${organization}/${space}`}
             spaceId={space}
             organization={organization}
+            onRevision={setMatrix}
           />
         </Box>
       ) : null}

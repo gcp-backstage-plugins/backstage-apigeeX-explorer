@@ -30,7 +30,23 @@ export const isProxyEntity = (entity: Entity) =>
   proxyNamesOf(entity).length > 0;
 
 /**
- * Whether the plugin has something to show on this entity (legacy frontend system).
+ * Whether the entity has the tab of a Space: an annotated `System` (legacy frontend system).
+ *
+ * @public
+ */
+export const isApigeeSpaceAvailable = (entity: Entity) => isSpaceEntity(entity);
+
+/**
+ * Whether the entity has the card of its proxies: an `API`, `Component` or `Resource` naming them (legacy frontend
+ * system).
+ *
+ * @public
+ */
+export const isApigeeProxyAvailable = (entity: Entity) => isProxyEntity(entity);
+
+/**
+ * Whether the plugin has something to show on this entity (legacy frontend system). Not the condition of the tab nor
+ * of the card: each has its own.
  *
  * @public
  */

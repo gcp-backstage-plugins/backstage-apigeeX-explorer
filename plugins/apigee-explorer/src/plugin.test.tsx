@@ -8,7 +8,7 @@ import {
 import type { Entity } from '@backstage/catalog-model';
 import { screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { apigeeExplorerApiRef } from './api';
+import { ApigeeApiError, apigeeExplorerApiRef } from './api';
 import { fakeApi } from './testData';
 
 const makeContent = jest.spyOn(EntityContentBlueprint, 'make');
@@ -98,6 +98,26 @@ describe('the frontend plugin', () => {
       'payments',
       expect.objectContaining({ organization: 'example-org' }),
     );
+  });
+
+  it('the card names each proxy of the annotation, and says no access', async () => {
+    const api = fakeApi({
+      getStatus: async () => {
+        throw new ApigeeApiError('FORBIDDEN', 'x', 403);
+      },
+    });
+    await inApp(
+      await cardParams().loader(),
+      entity('API', {
+        'apigee.googleapis.com/proxy-name': ' billing-api , refunds-api,',
+      }),
+      api,
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /do not have access/,
+    );
+    expect(screen.getByText('billing-api')).toBeInTheDocument();
+    expect(screen.getByText('refunds-api')).toBeInTheDocument();
   });
 
   it('new frontend system: the card names the proxies of the entity', async () => {

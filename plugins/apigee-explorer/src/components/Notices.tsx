@@ -34,21 +34,17 @@ function List(props: { title: string; lines: string[] }) {
   );
 }
 
-export function Notices(props: {
-  answer: SpaceMatrixResponse;
+const exception = (e: LoadedSpace['ignored'][number]): string =>
+  `${e.proxy}: ${e.entity}, ${IGNORED[e.reason]}`;
+
+/** The proxies in no Space, and the exceptions that do not count for them or for a proxy in a conflict. */
+export function OutsideSpaces(props: {
   unassigned: LoadedSpace['unassigned'];
+  ignored: LoadedSpace['ignored'];
 }) {
-  const { answer, unassigned } = props;
-  const conflicts = answer.conflicts.map(
-    c => `${c.proxy} (${c.spaces.join(', ')})`,
-  );
+  const { unassigned, ignored } = props;
   return (
-    <Flex direction="column" gap="2" style={{ overflowWrap: 'anywhere' }}>
-      {conflicts.length ? (
-        <Text as="p">
-          Claimed by several Spaces, so in none: {some(conflicts)}.
-        </Text>
-      ) : null}
+    <>
       {unassigned?.count ? (
         <Text as="p">
           {unassigned.count} {unassigned.count > 1 ? 'proxies' : 'proxy'} of the
@@ -62,6 +58,31 @@ export function Notices(props: {
           source of the Spaces was not.
         </Text>
       ) : null}
+      <List
+        title="Ignored lifecycle exceptions of proxies in no Space or in a conflict"
+        lines={ignored.map(exception)}
+      />
+    </>
+  );
+}
+
+export function Notices(props: {
+  answer: SpaceMatrixResponse;
+  unassigned: LoadedSpace['unassigned'];
+  ignored: LoadedSpace['ignored'];
+}) {
+  const { answer, unassigned, ignored } = props;
+  const conflicts = answer.conflicts.map(
+    c => `${c.proxy} (${c.spaces.join(', ')})`,
+  );
+  return (
+    <Flex direction="column" gap="2" style={{ overflowWrap: 'anywhere' }}>
+      {conflicts.length ? (
+        <Text as="p">
+          Claimed by several Spaces, so in none: {some(conflicts)}.
+        </Text>
+      ) : null}
+      <OutsideSpaces unassigned={unassigned} ignored={ignored} />
       <List
         title="Catalog annotations that spaces.json overrides"
         lines={(answer.overrides?.overridden ?? []).map(
@@ -79,9 +100,7 @@ export function Notices(props: {
       />
       <List
         title="Ignored lifecycle exceptions"
-        lines={(answer.overrides?.ignoredExceptions ?? []).map(
-          e => `${e.proxy}: ${e.entity}, ${IGNORED[e.reason]}`,
-        )}
+        lines={(answer.overrides?.ignoredExceptions ?? []).map(exception)}
       />
     </Flex>
   );

@@ -1,7 +1,7 @@
 /** The matrix of a Space: what to know before reading it, search and filters over every row, a page of rows. */
 import { Button, Flex, SearchField, Select, Text } from '@backstage/ui';
 import { useMemo, useState } from 'react';
-import { DataWarnings } from './DataWarnings';
+import { caveatsOf, DataWarnings } from './DataWarnings';
 import { minute } from './format';
 import type { LoadedSpace } from './loadSpace';
 import {
@@ -31,7 +31,7 @@ const KINDS: Array<{ id: KindFilter; label: string }> = [
 const field = { flex: '1 1 14rem', minWidth: 0 } as const;
 
 export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
-  const { answer, unassigned } = loaded;
+  const { answer, unassigned, ignored } = loaded;
   const matrix = answer.matrix!;
   const space = answer.space!;
   const title = space.title ?? space.id;
@@ -66,15 +66,18 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
             : ''}
         </Text>
       </Flex>
-      <DataWarnings freshness={answer.freshness} sources={answer.sources} />
+      <DataWarnings answer={answer} />
       <Restriction answer={answer} />
-      <Notices answer={answer} unassigned={unassigned} />
+      <Notices answer={answer} unassigned={unassigned} ignored={ignored} />
       {matrix.rows.length === 0 ? (
         <Text as="p">
           No proxy is in this Space. A proxy is placed here by spaces.json (its
           name or a pattern), or by the annotation
           apigee.googleapis.com/proxy-name of the System or of one of its
           members.
+          {caveatsOf(answer).length
+            ? ' With the data as it is (see above), this may not be the whole list.'
+            : ''}
         </Text>
       ) : (
         <>

@@ -1,7 +1,7 @@
 /** One Space: the Space tab of a `System`, and the Space chosen on the page of the plugin. */
 import { useApi } from '@backstage/core-plugin-api';
 import { Box, Flex, Skeleton, VisuallyHidden } from '@backstage/ui';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apigeeExplorerApiRef } from '../api';
 import { LoadError } from './LoadError';
 import { loadSpace } from './loadSpace';
@@ -10,8 +10,13 @@ import { SpaceMatrix } from './SpaceMatrix';
 import { StatusNotice } from './StatusNotice';
 import { useLoad } from './useLoad';
 
-export function SpaceView(props: { spaceId: string; organization?: string }) {
-  const { spaceId } = props;
+export function SpaceView(props: {
+  spaceId: string;
+  organization?: string;
+  /** Told the data the Space was read on. */
+  onRevision?: (revision: string | undefined) => void;
+}) {
+  const { spaceId, onRevision } = props;
   const api = useApi(apigeeExplorerApiRef);
   const [chosen, setChosen] = useState<string>();
   const [organizations, setOrganizations] = useState<string[]>();
@@ -26,6 +31,8 @@ export function SpaceView(props: { spaceId: string; organization?: string }) {
   );
   const { loading, data, error, reload } = useLoad(read);
   const answer = data?.answer;
+  const revision = answer?.revision;
+  useEffect(() => onRevision?.(revision), [onRevision, revision]);
   const shown = Boolean(answer?.matrix && answer.space);
   return (
     <Box p="4">
