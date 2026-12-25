@@ -1,0 +1,3275 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Apigee explorer API",
+    "version": "1",
+    "description": "Read-only API over the stored snapshot, served under /api/apigee-explorer. Every route but /v1/health needs the permission apigee-explorer.read. No request calls Google."
+  },
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "summary": "The plugin is up. Public.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "summary": "State of the configuration, the storage, the collector and the sources.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "collecting",
+                        "not-configured",
+                        "no-spaces",
+                        "unavailable"
+                      ]
+                    },
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "demo": {
+                      "type": "boolean"
+                    },
+                    "invalidSections": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "invalidKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "storage": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "unavailable",
+                            "not-used"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "setup-failed",
+                            "unsupported-database",
+                            "schema-behind"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "collector": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "no-organization",
+                            "demo-mode",
+                            "invalid-apigee-section",
+                            "storage-unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "enabled"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "organizations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "environments": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              {
+                                "type": "string",
+                                "const": "all"
+                              }
+                            ]
+                          },
+                          "freshness": {
+                            "type": "object",
+                            "properties": {
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "coverage": {
+                                "type": "string",
+                                "enum": [
+                                  "complete",
+                                  "partial"
+                                ]
+                              },
+                              "notCheckedEnvironments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "unlistedCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "staleEnvironments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "environment": {
+                                      "type": "string"
+                                    },
+                                    "collectedAt": {
+                                      "type": "string"
+                                    },
+                                    "errorClass": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "environment",
+                                    "collectedAt"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "failedEnvironments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "environment": {
+                                      "type": "string"
+                                    },
+                                    "errorClass": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "environment",
+                                    "errorClass"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "lastRun": {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "succeeded",
+                                      "partial",
+                                      "failed",
+                                      "skipped"
+                                    ]
+                                  },
+                                  "startedAt": {
+                                    "type": "string"
+                                  },
+                                  "endedAt": {
+                                    "type": "string"
+                                  },
+                                  "errorClass": {
+                                    "type": "string"
+                                  },
+                                  "apiCalls": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "warningCounts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "code": {
+                                          "type": "string"
+                                        },
+                                        "count": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 9007199254740991
+                                        }
+                                      },
+                                      "required": [
+                                        "code",
+                                        "count"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "startedAt",
+                                  "warningCounts"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "warnings": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "collector-off",
+                                    "last-run-failed",
+                                    "outdated",
+                                    "partial",
+                                    "environments-not-checked",
+                                    "environments-stale"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "notCheckedEnvironments",
+                              "unlistedCount",
+                              "staleEnvironments",
+                              "failedEnvironments",
+                              "warnings"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "environments"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "spaces": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not-configured",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "invalid-update",
+                                "too-large",
+                                "refused",
+                                "invalid-configuration"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            },
+                            "checkedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "errorCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "errors": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "message"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "warningCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "errorCount",
+                            "errors",
+                            "warningCount"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "annotations": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "unavailable"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            },
+                            "checkedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "warningCount": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "warnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "entity": {
+                                    "type": "string"
+                                  },
+                                  "other": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "entity"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "warningCount",
+                            "warnings"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "spaces",
+                        "annotations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "help": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "configured",
+                    "demo",
+                    "invalidSections",
+                    "invalidKeys",
+                    "storage",
+                    "collector",
+                    "organizations",
+                    "sources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/spaces": {
+      "get": {
+        "summary": "The Spaces of an organisation.",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "query",
+            "required": false,
+            "description": "Apigee organisation. Required when several are configured.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; a value over 1000 is clamped to it.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Items to skip.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "collecting",
+                        "not-configured",
+                        "no-spaces",
+                        "unavailable"
+                      ]
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "freshness": {
+                      "type": "object",
+                      "properties": {
+                        "collectedAt": {
+                          "type": "string"
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unlistedCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "staleEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "collectedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "failedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "errorClass"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "lastRun": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "succeeded",
+                                "partial",
+                                "failed",
+                                "skipped"
+                              ]
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "endedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "apiCalls": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "warningCounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "count"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "startedAt",
+                            "warningCounts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "collector-off",
+                              "last-run-failed",
+                              "outdated",
+                              "partial",
+                              "environments-not-checked",
+                              "environments-stale"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "notCheckedEnvironments",
+                        "unlistedCount",
+                        "staleEnvironments",
+                        "failedEnvironments",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "spaces": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not-configured",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "invalid-update",
+                                "too-large",
+                                "refused",
+                                "invalid-configuration"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "annotations": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "unavailable"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "spaces",
+                        "annotations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "spaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "declared": {
+                            "type": "boolean"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "domain": {
+                            "type": "string"
+                          },
+                          "allowedEnvironments": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "proxyCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "conflictCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "outsideAllowedCount": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "declared",
+                          "proxyCount",
+                          "conflictCount"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "proxy": {
+                            "type": "string"
+                          },
+                          "spaces": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "layer": {
+                            "type": "string",
+                            "enum": [
+                              "name",
+                              "pattern",
+                              "annotation"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "proxy",
+                          "spaces",
+                          "layer"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "conflictCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unassigned": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "unassignedCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "ignoredExceptions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "proxy": {
+                            "type": "string"
+                          },
+                          "entity": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "not-accepted",
+                              "outside-space",
+                              "conflicting"
+                            ]
+                          },
+                          "other": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "proxy",
+                          "entity",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "ignoredExceptionCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "page": {
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "limit",
+                        "offset",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "sources",
+                    "spaces",
+                    "conflicts",
+                    "conflictCount",
+                    "ignoredExceptions",
+                    "ignoredExceptionCount",
+                    "page"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/spaces/{id}/matrix": {
+      "get": {
+        "summary": "The cross-environment matrix of a Space.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Space id, compared case-insensitively.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "query",
+            "required": false,
+            "description": "Apigee organisation. Required when several are configured.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; a value over 1000 is clamped to it.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Items to skip.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "collecting",
+                        "not-configured",
+                        "no-spaces",
+                        "unavailable"
+                      ]
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "freshness": {
+                      "type": "object",
+                      "properties": {
+                        "collectedAt": {
+                          "type": "string"
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unlistedCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "staleEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "collectedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "failedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "errorClass"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "lastRun": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "succeeded",
+                                "partial",
+                                "failed",
+                                "skipped"
+                              ]
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "endedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "apiCalls": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "warningCounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "count"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "startedAt",
+                            "warningCounts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "collector-off",
+                              "last-run-failed",
+                              "outdated",
+                              "partial",
+                              "environments-not-checked",
+                              "environments-stale"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "notCheckedEnvironments",
+                        "unlistedCount",
+                        "staleEnvironments",
+                        "failedEnvironments",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "spaces": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not-configured",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "invalid-update",
+                                "too-large",
+                                "refused",
+                                "invalid-configuration"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "annotations": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "unavailable"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "spaces",
+                        "annotations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "space": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "declared": {
+                          "type": "boolean"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "owner": {
+                          "type": "string"
+                        },
+                        "domain": {
+                          "type": "string"
+                        },
+                        "allowedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "proxyCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "conflictCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "outsideAllowedCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "declared",
+                        "proxyCount",
+                        "conflictCount"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "matrix": {
+                      "type": "object",
+                      "properties": {
+                        "organization": {
+                          "type": "string"
+                        },
+                        "collectedAt": {
+                          "type": "string"
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "unlisted": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "environments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "collected": {
+                                "type": "boolean"
+                              },
+                              "resources": {
+                                "type": "object",
+                                "properties": {
+                                  "targetServers": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "flowHooks": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "hookPoint": {
+                                          "type": "string"
+                                        },
+                                        "sharedFlow": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "hookPoint"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "keyValueMaps": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "targetServers",
+                                  "flowHooks",
+                                  "keyValueMaps"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "collected"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "organizationKeyValueMaps": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "proxy",
+                                  "sharedFlow"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "listed": {
+                                "type": "boolean"
+                              },
+                              "cells": {
+                                "type": "array",
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "environment": {
+                                          "type": "string"
+                                        },
+                                        "status": {
+                                          "type": "string",
+                                          "const": "deployed"
+                                        },
+                                        "revisions": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "revision": {
+                                                "type": "string"
+                                              },
+                                              "deployStartTime": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "revision"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "sharedFlows": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "targetServers": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "environment",
+                                        "status",
+                                        "revisions"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "environment": {
+                                          "type": "string"
+                                        },
+                                        "status": {
+                                          "type": "string",
+                                          "const": "absent"
+                                        }
+                                      },
+                                      "required": [
+                                        "environment",
+                                        "status"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "environment": {
+                                          "type": "string"
+                                        },
+                                        "status": {
+                                          "type": "string",
+                                          "const": "unknown"
+                                        },
+                                        "reason": {
+                                          "type": "string",
+                                          "enum": [
+                                            "environment-not-collected",
+                                            "inventory-incomplete"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "environment",
+                                        "status",
+                                        "reason"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                }
+                              },
+                              "revisionSkew": {
+                                "type": "string",
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ]
+                              },
+                              "proxyKeyValueMaps": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "space": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "status": {
+                                        "type": "string",
+                                        "const": "assigned"
+                                      },
+                                      "space": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "status",
+                                      "space"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "status": {
+                                        "type": "string",
+                                        "const": "unassigned"
+                                      }
+                                    },
+                                    "required": [
+                                      "status"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "status": {
+                                        "type": "string",
+                                        "const": "conflict"
+                                      },
+                                      "spaces": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "status",
+                                      "spaces"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "name",
+                              "listed",
+                              "cells",
+                              "revisionSkew"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "organization",
+                        "collectedAt",
+                        "coverage",
+                        "unlisted",
+                        "notCheckedEnvironments",
+                        "environments",
+                        "organizationKeyValueMaps",
+                        "rows"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "page": {
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "limit",
+                        "offset",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "proxy": {
+                            "type": "string"
+                          },
+                          "spaces": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "layer": {
+                            "type": "string",
+                            "enum": [
+                              "name",
+                              "pattern",
+                              "annotation"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "proxy",
+                          "spaces",
+                          "layer"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "environmentRestriction": {
+                      "type": "object",
+                      "properties": {
+                        "allowedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "notCheckedProxies": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "proxy": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "const": "conflict"
+                              }
+                            },
+                            "required": [
+                              "proxy",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "findings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "proxy": {
+                                "type": "string"
+                              },
+                              "space": {
+                                "type": "string"
+                              },
+                              "environment": {
+                                "type": "string"
+                              },
+                              "revisions": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "allowedEnvironments": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "proxy",
+                              "space",
+                              "environment",
+                              "revisions",
+                              "allowedEnvironments"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "findingCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "const": "unknown-environment"
+                              },
+                              "space": {
+                                "type": "string"
+                              },
+                              "path": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "space",
+                              "path"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "allowedEnvironments",
+                        "coverage",
+                        "notCheckedEnvironments",
+                        "notCheckedProxies",
+                        "findings",
+                        "findingCount",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "overrides": {
+                      "type": "object",
+                      "properties": {
+                        "overridden": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "proxy": {
+                                "type": "string"
+                              },
+                              "space": {
+                                "type": "string"
+                              },
+                              "claimedSpaces": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "entities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "proxy",
+                              "space",
+                              "claimedSpaces",
+                              "entities"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "joined": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "proxy": {
+                                "type": "string"
+                              },
+                              "space": {
+                                "type": "string"
+                              },
+                              "entities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "proxy",
+                              "space",
+                              "entities"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "ignoredExceptions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "proxy": {
+                                "type": "string"
+                              },
+                              "entity": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "not-accepted",
+                                  "outside-space",
+                                  "conflicting"
+                                ]
+                              },
+                              "other": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "proxy",
+                              "entity",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "overridden",
+                        "joined",
+                        "ignoredExceptions"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "staleDeployments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "environment": {
+                            "type": "string"
+                          },
+                          "collectedAt": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "proxy",
+                              "sharedFlow"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "environment",
+                          "collectedAt",
+                          "kind",
+                          "name",
+                          "revision"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "sources",
+                    "page",
+                    "conflicts",
+                    "staleDeployments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/proxies/{name}": {
+      "get": {
+        "summary": "One API proxy.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Proxy name, exact.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "query",
+            "required": false,
+            "description": "Apigee organisation. Required when several are configured.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "collecting",
+                        "not-configured",
+                        "no-spaces",
+                        "unavailable"
+                      ]
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "freshness": {
+                      "type": "object",
+                      "properties": {
+                        "collectedAt": {
+                          "type": "string"
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unlistedCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "staleEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "collectedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "failedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "errorClass"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "lastRun": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "succeeded",
+                                "partial",
+                                "failed",
+                                "skipped"
+                              ]
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "endedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "apiCalls": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "warningCounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "count"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "startedAt",
+                            "warningCounts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "collector-off",
+                              "last-run-failed",
+                              "outdated",
+                              "partial",
+                              "environments-not-checked",
+                              "environments-stale"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "notCheckedEnvironments",
+                        "unlistedCount",
+                        "staleEnvironments",
+                        "failedEnvironments",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "spaces": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not-configured",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "invalid-update",
+                                "too-large",
+                                "refused",
+                                "invalid-configuration"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "annotations": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "unavailable"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "spaces",
+                        "annotations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "proxy": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "listed": {
+                          "type": "boolean"
+                        },
+                        "revisions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "latestRevisionId": {
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "lastModifiedAt": {
+                          "type": "string"
+                        },
+                        "environments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "row": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "proxy",
+                                "sharedFlow"
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "listed": {
+                              "type": "boolean"
+                            },
+                            "cells": {
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "environment": {
+                                        "type": "string"
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "const": "deployed"
+                                      },
+                                      "revisions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "revision": {
+                                              "type": "string"
+                                            },
+                                            "deployStartTime": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "revision"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "sharedFlows": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "targetServers": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "environment",
+                                      "status",
+                                      "revisions"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "environment": {
+                                        "type": "string"
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "const": "absent"
+                                      }
+                                    },
+                                    "required": [
+                                      "environment",
+                                      "status"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "environment": {
+                                        "type": "string"
+                                      },
+                                      "status": {
+                                        "type": "string",
+                                        "const": "unknown"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "environment-not-collected",
+                                          "inventory-incomplete"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "environment",
+                                      "status",
+                                      "reason"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "revisionSkew": {
+                              "type": "string",
+                              "enum": [
+                                "yes",
+                                "no",
+                                "unknown"
+                              ]
+                            },
+                            "proxyKeyValueMaps": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "space": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "status": {
+                                      "type": "string",
+                                      "const": "assigned"
+                                    },
+                                    "space": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "status",
+                                    "space"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "status": {
+                                      "type": "string",
+                                      "const": "unassigned"
+                                    }
+                                  },
+                                  "required": [
+                                    "status"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "status": {
+                                      "type": "string",
+                                      "const": "conflict"
+                                    },
+                                    "spaces": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "status",
+                                    "spaces"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name",
+                            "listed",
+                            "cells",
+                            "revisionSkew"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "revisionInfo": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "revision": {
+                                "type": "string"
+                              },
+                              "basepaths": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "sharedFlows": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "targetServers": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "revision"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "space": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "const": "assigned"
+                                },
+                                "space": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "space"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "const": "unassigned"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "status": {
+                                  "type": "string",
+                                  "const": "conflict"
+                                },
+                                "spaces": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "status",
+                                "spaces"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "placedBy": {
+                          "type": "string",
+                          "enum": [
+                            "name",
+                            "pattern",
+                            "annotation"
+                          ]
+                        },
+                        "lifecycleException": {
+                          "type": "string"
+                        },
+                        "environmentRestriction": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "checked",
+                                "not-restricted",
+                                "not-checked-conflict"
+                              ]
+                            },
+                            "allowedEnvironments": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "coverage": {
+                              "type": "string",
+                              "enum": [
+                                "complete",
+                                "partial"
+                              ]
+                            },
+                            "notCheckedEnvironments": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "findings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "proxy": {
+                                    "type": "string"
+                                  },
+                                  "space": {
+                                    "type": "string"
+                                  },
+                                  "environment": {
+                                    "type": "string"
+                                  },
+                                  "revisions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "allowedEnvironments": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "proxy",
+                                  "space",
+                                  "environment",
+                                  "revisions",
+                                  "allowedEnvironments"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "override": {
+                          "type": "object",
+                          "properties": {
+                            "proxy": {
+                              "type": "string"
+                            },
+                            "space": {
+                              "type": "string"
+                            },
+                            "claimedSpaces": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "entities": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "proxy",
+                            "space",
+                            "claimedSpaces",
+                            "entities"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "ignoredExceptions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "proxy": {
+                                "type": "string"
+                              },
+                              "entity": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "not-accepted",
+                                  "outside-space",
+                                  "conflicting"
+                                ]
+                              },
+                              "other": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "proxy",
+                              "entity",
+                              "reason"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "staleDeployments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "proxy",
+                                  "sharedFlow"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "revision": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "collectedAt",
+                              "kind",
+                              "name",
+                              "revision"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "listed",
+                        "revisions",
+                        "environments",
+                        "row",
+                        "revisionInfo",
+                        "ignoredExceptions",
+                        "staleDeployments"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "sources"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/inventory": {
+      "get": {
+        "summary": "The proxies and their Spaces, for services only (a user receives 403).",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "query",
+            "required": false,
+            "description": "Apigee organisation. Required when several are configured.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; a value over 1000 is clamped to it.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Items to skip.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "collecting",
+                        "not-configured",
+                        "no-spaces",
+                        "unavailable"
+                      ]
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "freshness": {
+                      "type": "object",
+                      "properties": {
+                        "collectedAt": {
+                          "type": "string"
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unlistedCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "staleEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "collectedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "failedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "errorClass"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "lastRun": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "succeeded",
+                                "partial",
+                                "failed",
+                                "skipped"
+                              ]
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "endedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "apiCalls": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "warningCounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "count"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "startedAt",
+                            "warningCounts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "collector-off",
+                              "last-run-failed",
+                              "outdated",
+                              "partial",
+                              "environments-not-checked",
+                              "environments-stale"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "notCheckedEnvironments",
+                        "unlistedCount",
+                        "staleEnvironments",
+                        "failedEnvironments",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "spaces": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not-configured",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "invalid-update",
+                                "too-large",
+                                "refused",
+                                "invalid-configuration"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "annotations": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "unavailable"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "spaces",
+                        "annotations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "spaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "declared": {
+                            "type": "boolean"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "domain": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "declared"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "proxies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "listed": {
+                            "type": "boolean"
+                          },
+                          "assignment": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "const": "assigned"
+                                  },
+                                  "space": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "space"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "const": "unassigned"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "const": "conflict"
+                                  },
+                                  "spaces": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "spaces"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "deployedEnvironments": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "listed",
+                          "assignment",
+                          "deployedEnvironments"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "page": {
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "limit",
+                        "offset",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "sources",
+                    "spaces",
+                    "proxies",
+                    "page"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "Error400": {
+        "description": "A parameter is malformed or missing.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_REQUEST",
+                        "UNAUTHENTICATED",
+                        "FORBIDDEN",
+                        "NOT_FOUND",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "The permission is denied, or the caller is of the wrong kind.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_REQUEST",
+                        "UNAUTHENTICATED",
+                        "FORBIDDEN",
+                        "NOT_FOUND",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "Unknown organisation, Space or proxy.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_REQUEST",
+                        "UNAUTHENTICATED",
+                        "FORBIDDEN",
+                        "NOT_FOUND",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "Error500": {
+        "description": "Unexpected error; no detail is given.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_REQUEST",
+                        "UNAUTHENTICATED",
+                        "FORBIDDEN",
+                        "NOT_FOUND",
+                        "INTERNAL"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "error"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

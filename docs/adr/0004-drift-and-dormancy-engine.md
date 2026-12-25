@@ -323,7 +323,9 @@ unchanged, and `drift.exclusions[]` does not apply to it.
   so they are "not checked". Its `coverage` is then `partial`, as with a partial snapshot: no finding does not mean no
   deployment outside.
 
-The API and the matrix do not show it yet: issues #20 and #23.
+The API serves it since LOT-011 (issue #20), with "not checked: conflict" for a proxy claimed by several Spaces; the
+screens are issue #23. The API gives the engine, as known environments, the configured ones and every one the collection
+names.
 
 ## Amendment, PR #140 (2026-12-24): environments that are not checked
 

@@ -7,7 +7,7 @@ export interface Config {
    * Merging config files: objects merge deeply; a list (`organizations`, `rules`, ...) from a later file replaces
    * the whole list of an earlier one, so define a list in one file only (ADR 0007 §6).
    *
-   * Without this section the plugin starts and logs one warning (the API status arrives with LOT-011).
+   * Without this section the plugin starts and logs one warning (`GET /v1/status` says `not-configured`).
    */
   apigeeExplorer?: {
     /**

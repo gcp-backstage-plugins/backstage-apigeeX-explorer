@@ -173,7 +173,7 @@ def functional(dark):
     team = s.box(60, 166, 230, 100, "Platform team\nwrites app-config", fill="gray", dashed=True, ellipse=True, size=19)
     start = s.box(350, 166, 250, 100, "Backend plugin starts\nchecks every key of\napigeeExplorer", fill="green")
     log = s.box(350, 340, 250, 80, "Backend log\neach wrong key, by name", fill="yellow", size=19)
-    health = s.box(660, 166, 220, 100, "GET /health\nstatus: ok", fill="blue")
+    health = s.box(660, 166, 220, 100, "Read API /v1\nstored snapshot,\nSpaces + matrix", fill="blue", size=19)
     s.arrow([(290, 216), (350, 216)], start=team, end=start)
     s.arrow([(600, 216), (660, 216)], start=start, end=health)
     s.arrow([(475, 266), (475, 340)], start=start, end=log)
@@ -196,16 +196,14 @@ def functional(dark):
     readers = s.box(350, 735, 250, 110, "Contract reader\ntyped data, or\nlocated errors", fill="green")
     s.arrow([(290, 790), (350, 790)], start=files, end=readers)
 
-    engines = s.frame(60, 890, 820, 200, "Pure engines", stroke="ink")
-    s.box(80, 940, 240, 130, "Spaces\none Space per proxy,\nunassigned or conflict", fill="yellow", size=19)
-    s.box(340, 940, 250, 130, "Matrix\nper environment: revision,\nabsent or unknown", fill="yellow", size=19)
-    s.box(610, 940, 250, 130, "Drift\nmissing, unmanaged,\nchanged, in sync...", fill="yellow", size=19)
+    engines = s.frame(60, 890, 820, 200, "Pure engine", stroke="ink")
+    s.box(345, 940, 250, 130, "Drift\nmissing, unmanaged,\nchanged, in sync...", fill="yellow", size=19)
     s.arrow([(475, 845), (475, 890)], start=readers, end=engines)
     s.text(490, 854, "what should be", size=18)
     s.arrow([(770, 640), (770, 890)], start=snap, end=engines)
     s.text(690, 700, "what is", size=18)
 
-    s.text(60, 1112, "Not there yet: data API, screens, dormancy.", size=20, color="stop")
+    s.text(60, 1112, "Not there yet: screens, drift in the API, dormancy.", size=20, color="stop")
     return s.doc()
 
 
@@ -222,7 +220,7 @@ def architecture(dark):
     fe = s.box(60, 322, 250, 130, "apigee-explorer\nfrontend plugin:\nregisters, no screen yet", fill="blue", size=19)
     mod = "catalog-backend-\nmodule-apigee-explorer\nregisters, empty"
     cat = s.box(335, 322, 250, 130, mod, fill="blue", size=19)
-    be = s.box(610, 322, 270, 130, "apigee-explorer-backend\nconfig check, /health,\ninventory to PostgreSQL", fill="green", size=19)
+    be = s.box(610, 322, 270, 130, "apigee-explorer-backend\nconfig check, read API,\ninventory to PostgreSQL", fill="green", size=19)
     lab = "apigee-explorer-common\nconfiguration reader · contracts (Zod) · data model\nengines: Spaces, matrix, drift"
     com = s.box(60, 530, 820, 110, lab, fill="green")
     s.arrow([(185, 322), (185, 190)], start=fe, end=app)

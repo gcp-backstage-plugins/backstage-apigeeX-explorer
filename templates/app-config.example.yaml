@@ -19,7 +19,8 @@
 # (Application Default Credentials). A key named token, secret, password or similar is reported at start-up.
 #
 # A configuration change takes effect at the next backend start. Without an `apigeeExplorer` section the plugin
-# starts and logs one warning (the status shown by the plugin API arrives with the backend API lot).
+# starts and logs one warning (GET /api/apigee-explorer/v1/status says it is not configured). Reading the API needs the permission
+# apigee-explorer.read; it is not a key of this file but a rule of YOUR permission policy.
 
 apigeeExplorer:
   # 🚧 Planned (LOT-012): serve synthetic data and require no organisation (zero-configuration trial). Default false.

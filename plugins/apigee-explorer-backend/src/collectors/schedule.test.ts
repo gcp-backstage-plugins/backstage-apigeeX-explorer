@@ -85,7 +85,8 @@ describePostgres('the inventory task in the started plugin', () => {
     await new Promise(resolve => setTimeout(resolve, 200));
 
     expect(stub.requests).toHaveLength(0);
-    await expect(knex.schema.hasTable('apigee_snapshots')).resolves.toBe(false);
+    // The store is there to serve what is stored (LOT-011); no run starts.
+    await expect(knex('apigee_collector_runs')).resolves.toEqual([]);
   });
 });
 

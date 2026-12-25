@@ -21,6 +21,12 @@ const MIGRATIONS = {
   loadExtensions: ['.js'],
 };
 
+/** Why the database is not usable, as the status of the API says it: a class, never a detail of the database. */
+export type StorageProblem =
+  | 'setup-failed'
+  | 'unsupported-database'
+  | 'schema-behind';
+
 /**
  * The client with its tables in place, or `undefined`, with the reason logged: the plugin then stores nothing. With
  * `backend.database.migrations.skip` no migration runs, and the missing ones are named.
@@ -28,6 +34,7 @@ const MIGRATIONS = {
 export async function prepareDatabase(
   database: DatabaseService,
   logger: LoggerService,
+  onUnusable: (problem: StorageProblem) => void = () => {},
 ): Promise<Knex | undefined> {
   const knex = await database.getClient();
   const client = String(knex.client.config.client);
@@ -35,6 +42,7 @@ export async function prepareDatabase(
     logger.error(
       `The Apigee explorer stores its data in PostgreSQL only and backend.database uses "${client}": the inventory is not collected`,
     );
+    onUnusable('unsupported-database');
     return undefined;
   }
   if (!database.migrations?.skip) {
@@ -52,6 +60,7 @@ export async function prepareDatabase(
         ', ',
       )}. The inventory is not collected`,
     );
+    onUnusable('schema-behind');
     return undefined;
   }
   return knex;
