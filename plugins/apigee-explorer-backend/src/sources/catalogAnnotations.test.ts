@@ -14,6 +14,7 @@ import {
   APIGEE_ANNOTATIONS,
   ApigeeExplorerConfig,
   parseSpaces,
+  SpacesDocument,
   resolveSpaces,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import fs from 'fs';
@@ -29,6 +30,7 @@ import {
   MAX_WARNINGS,
   readAnnotations,
 } from './catalogAnnotations';
+import type { DocumentState } from './documentSource';
 
 const ONE = [{ name: 'demo-org', environments: ['env-a'] }];
 const TWO = [...ONE, { name: 'other-org', environments: ['env-a'] }];
@@ -526,6 +528,10 @@ describe('the annotation source in the started plugin', () => {
   });
 });
 
+const EXCEPTION = {
+  [APIGEE_ANNOTATIONS.lifecycleException]: 'seasonal',
+};
+
 function scheduled(queryEntities: CatalogService['queryEntities']) {
   const scheduler = {
     scheduleTask: jest.fn(),
@@ -604,7 +610,7 @@ describe('the annotation task', () => {
 
   it('stops with the signal of the scheduler', async () => {
     const { scheduler, created } = scheduled(() => new Promise(() => {}));
-    const source = await created;
+    const annotations = await created;
     const { fn } = scheduler.scheduleTask.mock.calls[0][0];
     const abort = new AbortController();
 
@@ -612,10 +618,51 @@ describe('the annotation task', () => {
     abort.abort();
     await run;
 
-    expect(source.getState()).toMatchObject({
+    expect(annotations.getState()).toMatchObject({
       stale: true,
       errorClass: 'AbortError',
     });
+  });
+});
+
+describe('the placement findings', () => {
+  it('wait for the configured spaces.json, and are said once', async () => {
+    let file: DocumentState<SpacesDocument> = {
+      status: 'loading',
+      errors: [],
+      warnings: [],
+    };
+    const scheduler = { scheduleTask: jest.fn(), triggerTask: jest.fn() };
+    const logger = mockServices.logger.mock();
+    const annotations = await createCatalogAnnotationsSource({
+      config: {
+        organizations: ONE,
+        schedules: { spaces: { frequencyMinutes: 30, timeoutMinutes: 1 } },
+      } as unknown as ApigeeExplorerConfig,
+      catalog: {
+        queryEntities: async () => ({
+          items: [component('outsider', 'orders', 'nowhere', EXCEPTION)],
+          pageInfo: {},
+          totalItems: 0,
+        }),
+      } as unknown as CatalogService,
+      auth: mockServices.auth(),
+      logger,
+      scheduler: scheduler as unknown as SchedulerService,
+      spaces: () => file,
+    });
+    const ignored = () =>
+      lines(logger.warn).filter(l => l.includes('is ignored')).length;
+
+    await scheduler.scheduleTask.mock.calls[0][0].fn(
+      new AbortController().signal,
+    );
+    expect(ignored()).toBe(0);
+
+    file = { status: 'ok', document: NO_SPACES, errors: [], warnings: [] };
+    annotations.reportPlacements();
+    annotations.reportPlacements();
+    expect(ignored()).toBe(1);
   });
 });
 
@@ -641,7 +688,6 @@ describe('what the started plugin logs about the claims', () => {
     });
     return logger;
   }
-  const exception = { [APIGEE_ANNOTATIONS.lifecycleException]: 'seasonal' };
 
   it('logs a conflict between Spaces and an exception that does not count, by entity', async () => {
     const logger = await start([
@@ -649,7 +695,7 @@ describe('what the started plugin logs about the claims', () => {
       component('orders-service', 'orders'),
       system('other', 'logistics'),
       component('claimant', 'orders', 'other'),
-      component('outsider', 'stock', 'nowhere', exception),
+      component('outsider', 'stock', 'nowhere', EXCEPTION),
     ]);
 
     await until(() => {
@@ -667,7 +713,7 @@ describe('what the started plugin logs about the claims', () => {
     const logger = await start(
       [
         system('shop', 'commerce'),
-        component('owner', 'orders', 'shop', exception),
+        component('owner', 'orders', 'shop', EXCEPTION),
         component('joiner', 'stock', 'shop'),
       ],
       {

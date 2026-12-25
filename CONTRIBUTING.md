@@ -21,6 +21,9 @@ file is the way in for everyone. The project is **pre-alpha**: the code is built
    The Node step needs Node `^24.15.0 || ^26.13.0` (`engines` in `package.json`, set by the Backstage release pinned in
    `backstage.json`): `yarn install --immutable && yarn tsc && yarn lint && yarn test --coverage && yarn build && yarn check:generated`,
    from the root.
+   The database tests run against a real PostgreSQL 16, never SQLite: set
+   `BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING` (`postgres://<user>:<password>@<host>:<port>/postgres`, a user
+   that may create databases). Without it they are skipped and `local-check.sh` ends INCOMPLETE.
    Yarn 4 does not enforce `engines`, so the root `preinstall` runs `scripts/check-node-version.cjs`; on an unsupported
    Node `yarn install` fails and prints its message in the terminal (`enableInlineBuilds: true` in `.yarnrc.yml`).
    The message comes after the dependency build output, just above the `YN0009` line.

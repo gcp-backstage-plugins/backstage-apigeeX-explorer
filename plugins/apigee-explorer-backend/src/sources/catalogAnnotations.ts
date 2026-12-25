@@ -439,7 +439,7 @@ export function placementFindings(
       ...claims.lifecycleExceptionClaims.map(c => c.proxy),
     ];
     const resolution = resolveSpaces(spaces, names, claims.spaces);
-    const report = checkAnnotationClaims(
+    const checked = checkAnnotationClaims(
       resolution,
       claims.spaces,
       claims.lifecycleExceptionClaims,
@@ -456,14 +456,14 @@ export function placementFindings(
         }: it is in neither, and its allowed environments are not checked`,
       );
     }
-    for (const ignored of report.ignoredExceptions) {
+    for (const ignored of checked.ignoredExceptions) {
       lines.add(
         ignored.reason === 'conflicting'
           ? `lifecycle exceptions of ${ignored.other} and ${ignored.entity} differ for one proxy: none applies`
           : `lifecycle exception of ${ignored.entity} is ignored: it counts only for a proxy placed in the entity's own Space`,
       );
     }
-    for (const join of report.joined) {
+    for (const join of checked.joined) {
       lines.add(
         `${join.entities.join(', ')} puts a proxy in Space "${
           join.space

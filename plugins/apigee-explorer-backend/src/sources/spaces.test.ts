@@ -54,7 +54,10 @@ describe('the spaces source in the started plugin', () => {
         expect.stringMatching(/Spaces source: loaded [1-9][0-9]* Space/),
       ),
     );
-    expect(logger.error).not.toHaveBeenCalled();
+    // The test database is not PostgreSQL: only the inventory collector says so.
+    expect(lines(logger.error as jest.Mock).join('\n')).not.toContain(
+      'Spaces source',
+    );
   });
 
   it('reads a URL through the URL reader service and never logs the URL', async () => {

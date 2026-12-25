@@ -469,3 +469,20 @@ request when the answer omits them.
   the key value map names of such a proxy are still read when a configured environment deploys it; a name that only
   an unconfigured environment, or only the caller, names counts toward `unlisted` and the partial coverage and gets no
   detail read.
+
+## Amendment, LOT-008 (proposed, awaiting the operator): PostgreSQL only, and how a partial run is stored
+
+- **PostgreSQL only** (suite contract, SUITE.md §3: "SQLite is never a target"). Issue #15 asked for SQLite and
+  PostgreSQL in the test matrix; the migrations and the store are tested on PostgreSQL 16 only, and with another
+  client the plugin logs why and collects nothing. Consequence for demo mode (LOT-012): it needs PostgreSQL or a store
+  of its own.
+- **One row per organisation**, the snapshot as JSON with the previous content of the environments the last run could
+  not read (`staleEnvironments`, each with its date). A stale environment is **not** merged back into the snapshot: the
+  engines keep saying "not checked" or "unknown" for it, and the API (LOT-011) shows the old content as old.
+- **One lock** besides the global scheduler scope: a PostgreSQL session-level advisory lock, as `withAdvisoryLock` of
+  gcp-core does, so a task that outlives its scheduler timeout cannot write at the same time as the next one.
+- **One environment that fails** (403, a request that keeps failing or times out, on a read of that environment) does
+  not end the run: it is left out with its deployments, listed in `notCheckedEnvironments`, the snapshot is `partial`,
+  and the reason class is stored. A failure of an organisation-level or per-proxy read, a response of an unexpected
+  shape, or no readable environment still fails the run.
+

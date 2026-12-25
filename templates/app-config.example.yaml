@@ -38,6 +38,8 @@ apigeeExplorer:
 
   # YOUR Apigee organisations and their environments. No default: nothing is discovered.
   # The environments are the matrix columns, in this order. At least one organisation, and one environment each.
+  # Once set, the backend reads them on `schedules.inventory` and stores the result: it needs PostgreSQL in
+  # backend.database, and Application Default Credentials with read access (HOW_TO_INTEGRATE.md, phases 4 and 5).
   # `environments: all` (a string instead of a list) is an explicit opt-in to every environment of the organisation.
   organizations:
     - name: <apigee-org>
