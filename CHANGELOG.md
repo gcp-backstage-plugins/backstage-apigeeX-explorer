@@ -24,4 +24,5 @@ upgrade ([playbook](HOW_TO_INTEGRATE.md#upgrading-to-the-inventory-collector)):
 With `apigeeExplorer.organizations` set, the upgrade makes it query,
 with its own service credentials and on `schedules.spaces`, the entities that carry an `apigee.googleapis.com/`
 annotation ([playbook](HOW_TO_INTEGRATE.md#spaces-from-catalog-annotations)). Read only; nothing to grant in Google
-Cloud.
+Cloud. Lifecycle exceptions set by annotation are ignored unless `apigeeExplorer.annotations.lifecycleExceptions` is
+`true`.

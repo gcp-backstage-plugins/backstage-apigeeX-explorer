@@ -49,8 +49,9 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
 - `annotations.organization` (2026-12-25, #19, PR #147): with several organisations configured, the
   `apigee.googleapis.com/organization` annotation is required on an entity that names proxies; a `System` with neither
   still declares its Space.
-- `annotations.lifecycle-exception` (2026-12-25, #19, PR #147): an exception from an annotation counts only for a proxy
-  placed in the entity's own Space; two different classes there give none.
+- `annotations.lifecycle-exception` (2026-12-25, #19, PR #147): exceptions set by annotation are ignored unless
+  `apigeeExplorer.annotations.lifecycleExceptions` is `true` (off by default); when on, one counts only for a proxy
+  placed in the entity's own Space, and two different classes there give none.
 - `annotations.refresh` (2026-12-25, #19, PR #147): the catalog is read at the period of `schedules.spaces`; no key of
   its own.
 

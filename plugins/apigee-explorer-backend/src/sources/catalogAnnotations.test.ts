@@ -27,6 +27,8 @@ import {
   createCatalogAnnotationsSource,
   MAX_ENTITIES,
   MAX_NAMES_PER_ENTITY,
+  MAX_PROXY_CLAIMS,
+  placementFindings,
   MAX_WARNINGS,
   readAnnotations,
 } from './catalogAnnotations';
@@ -305,6 +307,27 @@ describe('readAnnotations', () => {
     ]);
   });
 
+  it('takes no exception from a System', () => {
+    const entities = [
+      system('shop', 'commerce', {
+        [APIGEE_ANNOTATIONS.proxyName]: 'orders',
+        [APIGEE_ANNOTATIONS.lifecycleException]: 'seasonal',
+      }),
+    ];
+    expect(claimsOf(entities).lifecycleExceptionClaims).toEqual([]);
+  });
+
+  it('refuses the whole read over the bound of proxy names', () => {
+    const names = Array.from({ length: 100 }, (_, i) => `p${i}`).join(',');
+    const entities = Array.from(
+      { length: MAX_PROXY_CLAIMS / 100 + 1 },
+      (_, i) => component(`c${i}`, names),
+    );
+    expect(() => readAnnotations(entities, ONE)).toThrow(
+      expect.objectContaining({ name: 'TooManyClaimsError' }),
+    );
+  });
+
   it('warns about a member from another namespace than its System', () => {
     const entities = [
       system('shop', 'commerce', {}, 'team-a'),
@@ -539,6 +562,7 @@ function scheduled(queryEntities: CatalogService['queryEntities']) {
   };
   const config = {
     organizations: ONE,
+    annotations: { lifecycleExceptions: false },
     schedules: { spaces: { frequencyMinutes: 30, timeoutMinutes: 1 } },
   } as unknown as ApigeeExplorerConfig;
   const created = createCatalogAnnotationsSource({
@@ -637,6 +661,7 @@ describe('the placement findings', () => {
     const annotations = await createCatalogAnnotationsSource({
       config: {
         organizations: ONE,
+        annotations: { lifecycleExceptions: true },
         schedules: { spaces: { frequencyMinutes: 30, timeoutMinutes: 1 } },
       } as unknown as ApigeeExplorerConfig,
       catalog: {
@@ -666,8 +691,84 @@ describe('the placement findings', () => {
   });
 });
 
+describe('the lines of the placement findings', () => {
+  const read = (entities: Entity[]) => readAnnotations(entities, ONE);
+  const many = (space: string, count: number) => [
+    system(space, space),
+    ...Array.from({ length: count }, (_, i) =>
+      component(`${space}-${String(i).padStart(5, '0')}`, 'orders', space),
+    ),
+  ];
+
+  it('name a few entities, then count the others', () => {
+    const [line] = placementFindings(
+      read([...many('one', 300), ...many('two', 300)]),
+      NO_SPACES,
+      false,
+    );
+    expect(line).toContain(
+      '(component:default/one-00000, component:default/one-00001, component:default/one-00002, component:default/one-00003, component:default/one-00004 and 595 more)',
+    );
+    expect(line.length).toBeLessThan(600);
+  });
+
+  it('name a few Spaces, then count the others', () => {
+    const entities = Array.from({ length: 30 }, (_, i) =>
+      many(`s${String(i).padStart(2, '0')}`, 1),
+    ).flat();
+    const [line] = placementFindings(read(entities), NO_SPACES, false);
+    expect(line).toContain('"s04" and 25 more');
+  });
+
+  it('share the first lines between the kinds', () => {
+    const entities = [
+      // forty conflicts, one exception outside a Space
+      system('one', 'one'),
+      system('two', 'two'),
+      ...Array.from({ length: 40 }, (_, i) => [
+        component(`a${i}`, `p${i}`, 'one'),
+        component(`b${i}`, `p${i}`, 'two'),
+      ]).flat(),
+      component('outsider', 'stock', 'nowhere', EXCEPTION),
+    ];
+    const found = placementFindings(read(entities), NO_SPACES, true);
+
+    expect(found.slice(0, 2).join('\n')).toContain('is ignored');
+  });
+
+  it('walk the claims a number of times that does not grow with them', () => {
+    const count = 4_000;
+    const annotations = read([
+      system('shop', 'commerce'),
+      ...Array.from({ length: count }, (_, i) =>
+        component(`c${i}`, 'orders', 'shop', EXCEPTION),
+      ),
+    ]);
+    const original = Array.prototype[Symbol.iterator];
+    let elements = 0;
+    // Counting what is walked means wrapping the iterator, for the length of one call.
+    // eslint-disable-next-line no-extend-native
+    Array.prototype[Symbol.iterator] = function counted(this: unknown[]) {
+      elements += this.length;
+      return original.call(this) as ReturnType<typeof original>;
+    };
+    try {
+      placementFindings(annotations, NO_SPACES, true);
+    } finally {
+      // Counting what is walked means wrapping the iterator, for the length of one call.
+      // eslint-disable-next-line no-extend-native
+      Array.prototype[Symbol.iterator] = original;
+    }
+    expect(elements).toBeLessThan(40 * count);
+  });
+});
+
 describe('what the started plugin logs about the claims', () => {
-  async function start(entities: Entity[], file?: object) {
+  async function start(
+    entities: Entity[],
+    file?: object,
+    settings: object = { annotations: { lifecycleExceptions: true } },
+  ) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apigee-annotations-'));
     const sources = file
       ? { baseDir: dir, spaces: { path: 'spaces.json' } }
@@ -682,7 +783,9 @@ describe('what the started plugin logs about the claims', () => {
         logger.factory,
         catalogServiceMock.factory({ entities }),
         mockServices.rootConfig.factory({
-          data: { apigeeExplorer: { organizations: ONE, sources } },
+          data: {
+            apigeeExplorer: { organizations: ONE, sources, ...settings },
+          },
         }),
       ],
     });
@@ -707,6 +810,27 @@ describe('what the started plugin logs about the claims', () => {
         /lifecycle exception of component:default\/outsider is ignored/,
       );
     });
+  });
+
+  it('ignores the exceptions of annotations by default, in one line', async () => {
+    const logger = await start(
+      [
+        system('shop', 'commerce'),
+        component('one', 'orders', 'shop', EXCEPTION),
+        component('two', 'stock', 'shop', EXCEPTION),
+      ],
+      undefined,
+      {},
+    );
+
+    await until(() =>
+      expect(lines(logger.warn)).toContain(
+        'Annotation source: lifecycle exceptions set by annotation are ignored (2 claim(s)): apigeeExplorer.annotations.lifecycleExceptions is off',
+      ),
+    );
+    expect(
+      lines(logger.warn).filter(l => l.includes('lifecycle')),
+    ).toHaveLength(1);
   });
 
   it('knows the placements of spaces.json: the exception of its Space counts, a joiner is told', async () => {

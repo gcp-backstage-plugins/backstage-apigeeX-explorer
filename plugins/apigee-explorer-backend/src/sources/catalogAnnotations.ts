@@ -38,6 +38,10 @@ export const CATALOG_PAGE_SIZE = 500;
 /** Over this many annotated entities, a refresh fails rather than serve a part of them. */
 export const MAX_ENTITIES = 50_000;
 export const MAX_NAMES_PER_ENTITY = 100;
+/** Over this many proxy names over all entities, a refresh fails: they are handled synchronously. */
+export const MAX_PROXY_CLAIMS = 100_000;
+/** Entities or Spaces named in one log line. */
+const NAMED_IN_A_LINE = 5;
 export const MAX_WARNINGS = 100;
 const MAX_VALUE_LENGTH = 10_000;
 /** Visible characters only; the length is a bound of this plugin, not a documented Apigee rule. */
@@ -112,6 +116,13 @@ function isOwn(entity: Entity): boolean {
   ].some(key => entity.metadata.annotations?.[key]?.startsWith(OWN_LOCATION));
 }
 
+export class TooManyClaimsError extends Error {
+  constructor() {
+    super(`More than ${MAX_PROXY_CLAIMS} proxy names in the annotations`);
+    this.name = 'TooManyClaimsError';
+  }
+}
+
 /** Pure: the annotated entities, whatever their order, as the claims of each configured organisation. */
 export function readAnnotations(
   entities: readonly Entity[],
@@ -160,6 +171,7 @@ export function readAnnotations(
     systems.set(ref, space);
   }
 
+  let claimed = 0;
   for (const { entity, ref } of sorted) {
     const annotations = entity.metadata.annotations ?? {};
     const isSystem = entity.kind.toLowerCase() === 'system';
@@ -181,6 +193,8 @@ export function readAnnotations(
         warn('too-many-proxy-names', ref);
       }
       names.push(...valid.slice(0, MAX_NAMES_PER_ENTITY).sort(byCodeUnit));
+      claimed += names.length;
+      if (claimed > MAX_PROXY_CLAIMS) throw new TooManyClaimsError();
     }
 
     if (
@@ -424,54 +438,97 @@ function report(logger: LoggerService, state: CatalogAnnotationsState) {
   if (more) logger.warn(`Annotation source: ${more} more warning(s)`);
 }
 
+/** The first few, then how many more: a line stays short whatever the number of entities. */
+function few(items: readonly string[], separator: string): string {
+  const more = items.length - NAMED_IN_A_LINE;
+  const named = items.slice(0, NAMED_IN_A_LINE).join(separator);
+  return more > 0 ? `${named} and ${more} more` : named;
+}
+
+/** One of each list in turn. */
+function interleave<T>(lists: readonly T[][]): T[] {
+  const out: T[] = [];
+  const longest = lists.reduce((n, list) => Math.max(n, list.length), 0);
+  for (let i = 0; i < longest; i++) {
+    for (const list of lists) if (i < list.length) out.push(list[i]);
+  }
+  return out;
+}
+
 /**
  * What the claims change once each proxy they name is placed: `spaces.json` first, then the annotations. Lines name
- * entities and Spaces, never a value of an annotation. The inventory is not needed: placing depends on the name only.
+ * entities and Spaces, never a value of an annotation, and one kind does not push the others out of the first ones.
+ * The inventory is not needed: placing depends on the name only. Without `spaces` (not read yet), only what does not
+ * depend on the placements is said.
  */
 export function placementFindings(
   annotations: CatalogAnnotations,
-  spaces: SpacesDocument,
+  spaces: SpacesDocument | undefined,
+  lifecycleExceptions: boolean,
 ): string[] {
-  const lines = new Set<string>();
+  const off = new Set<string>();
+  const conflicts = new Set<string>();
+  const outside = new Set<string>();
+  const differing = new Set<string>();
+  const joined = new Set<string>();
+
+  let exceptionClaims = 0;
   for (const claims of annotations.byOrganization.values()) {
+    exceptionClaims += claims.lifecycleExceptionClaims.length;
+  }
+  if (!lifecycleExceptions && exceptionClaims) {
+    off.add(
+      `lifecycle exceptions set by annotation are ignored (${exceptionClaims} claim(s)): apigeeExplorer.annotations.lifecycleExceptions is off`,
+    );
+  }
+
+  for (const claims of spaces ? annotations.byOrganization.values() : []) {
     const names = [
       ...claims.spaces.flatMap(c => c.proxies),
       ...claims.lifecycleExceptionClaims.map(c => c.proxy),
     ];
-    const resolution = resolveSpaces(spaces, names, claims.spaces);
+    const resolution = resolveSpaces(spaces!, names, claims.spaces);
     const checked = checkAnnotationClaims(
       resolution,
       claims.spaces,
       claims.lifecycleExceptionClaims,
+      { lifecycleExceptions },
     );
     for (const conflict of resolution.conflicts) {
       const entities = [
         ...new Set(conflict.claims.flatMap(c => c.detail ?? [])),
       ].sort(byCodeUnit);
-      lines.add(
-        `Spaces ${conflict.spaces
-          .map(id => `"${id}"`)
-          .join(' and ')} claim one proxy${
-          entities.length ? ` (${entities.join(', ')})` : ''
+      conflicts.add(
+        `Spaces ${few(
+          conflict.spaces.map(id => `"${id}"`),
+          ' and ',
+        )} claim one proxy${
+          entities.length ? ` (${few(entities, ', ')})` : ''
         }: it is in neither, and its allowed environments are not checked`,
       );
     }
     for (const ignored of checked.ignoredExceptions) {
-      lines.add(
-        ignored.reason === 'conflicting'
-          ? `lifecycle exceptions of ${ignored.other} and ${ignored.entity} differ for one proxy: none applies`
-          : `lifecycle exception of ${ignored.entity} is ignored: it counts only for a proxy placed in the entity's own Space`,
-      );
+      if (ignored.reason === 'conflicting') {
+        differing.add(
+          `lifecycle exceptions of ${ignored.other} and ${ignored.entity} differ for one proxy: none applies`,
+        );
+      } else if (ignored.reason === 'outside-space') {
+        outside.add(
+          `lifecycle exception of ${ignored.entity} is ignored: it counts only for a proxy placed in the entity's own Space`,
+        );
+      }
     }
     for (const join of checked.joined) {
-      lines.add(
-        `${join.entities.join(', ')} puts a proxy in Space "${
+      joined.add(
+        `${few(join.entities, ', ')} puts a proxy in Space "${
           join.space
         }", which spaces.json declares`,
       );
     }
   }
-  return [...lines];
+  return interleave(
+    [off, conflicts, outside, differing, joined].map(kind => [...kind]),
+  );
 }
 
 /**
@@ -501,13 +558,14 @@ export async function createCatalogAnnotationsSource(options: {
   const reportPlacements = () => {
     const { annotations } = source.getState();
     const file = options.spaces?.();
-    // Until the configured spaces.json is read, its placements are unknown: nothing is concluded.
-    if (
-      !annotations ||
-      (file && file.status !== 'not-configured' && !file.document)
-    )
-      return;
-    const lines = placementFindings(annotations, file?.document ?? NO_SPACES);
+    if (!annotations) return;
+    // Until the configured spaces.json is read, its placements are unknown: nothing is concluded from them.
+    const unread = file && file.status !== 'not-configured' && !file.document;
+    const lines = placementFindings(
+      annotations,
+      unread ? undefined : file?.document ?? NO_SPACES,
+      config.annotations.lifecycleExceptions,
+    );
     const all = lines.join('\n');
     if (all === logged) return;
     logged = all;

@@ -21,8 +21,11 @@ export interface LifecycleExceptionClaim {
 export interface IgnoredException {
   proxy: string;
   entity: string;
-  /** `outside-space`: the proxy is not placed in the Space of the entity. `conflicting`: two classes in that Space. */
-  reason: 'outside-space' | 'conflicting';
+  /**
+   * `not-accepted`: exceptions set by annotation are off (`apigeeExplorer.annotations.lifecycleExceptions`).
+   * `outside-space`: the proxy is not placed in the Space of the entity. `conflicting`: two classes in that Space.
+   */
+  reason: 'not-accepted' | 'outside-space' | 'conflicting';
   /** The entity whose class differs. */
   other?: string;
 }
@@ -61,10 +64,23 @@ const byText = (a: string, b: string): number => {
 };
 const unique = (values: string[]) => [...new Set(values)].sort(byText);
 
+/** Options of {@link checkAnnotationClaims}. @public */
+export interface AnnotationClaimsOptions {
+  /** `apigeeExplorer.annotations.lifecycleExceptions`. Off unless `true`. */
+  lifecycleExceptions?: boolean;
+}
+
+/** Adds to the list of `key`, in place: many claims may share one key. */
+function addTo<T>(map: Map<string, T[]>, key: string, value: T) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
 /**
- * `resolution` is what `resolveSpaces` gave for `annotations`. A lifecycle exception counts only for a proxy placed
- * in the Space of the entity that asks; two different ones there give none. A proxy in a conflict between Spaces, or
- * in none, gets no exception.
+ * `resolution` is what `resolveSpaces` gave for `annotations`. No lifecycle exception applies unless the option says
+ * so. Then one counts only for a proxy placed in the Space of the entity that asks; two different ones there give
+ * none. A proxy in a conflict between Spaces, or in none, gets no exception. The work grows with the number of claims.
  *
  * @public
  */
@@ -72,6 +88,7 @@ export function checkAnnotationClaims(
   resolution: Pick<SpacesResolution, 'bySpace'>,
   annotations: readonly AnnotationSpaceClaim[],
   exceptionClaims: readonly LifecycleExceptionClaim[],
+  options: AnnotationClaimsOptions = {},
 ): AnnotationClaimsReport {
   const placed = new Map(
     resolution.bySpace.flatMap(space =>
@@ -84,6 +101,14 @@ export function checkAnnotationClaims(
   for (const claim of [...exceptionClaims].sort(
     (a, b) => byText(a.origin, b.origin) || byText(a.proxy, b.proxy),
   )) {
+    if (options.lifecycleExceptions !== true) {
+      ignoredExceptions.push({
+        proxy: claim.proxy,
+        entity: claim.origin,
+        reason: 'not-accepted',
+      });
+      continue;
+    }
     const at = placed.get(claim.proxy)?.space.id;
     if (claim.space?.toLowerCase() !== at?.toLowerCase() || at === undefined) {
       ignoredExceptions.push({
@@ -93,7 +118,7 @@ export function checkAnnotationClaims(
       });
       continue;
     }
-    kept.set(claim.proxy, [...(kept.get(claim.proxy) ?? []), claim]);
+    addTo(kept, claim.proxy, claim);
   }
   const lifecycleExceptions: AnnotationClaimsReport['lifecycleExceptions'] = [];
   for (const proxy of [...kept.keys()].sort(byText)) {
@@ -119,7 +144,7 @@ export function checkAnnotationClaims(
   const claims = new Map<string, AnnotationSpaceClaim[]>();
   for (const claim of annotations) {
     for (const proxy of claim.proxies) {
-      claims.set(proxy, [...(claims.get(proxy) ?? []), claim]);
+      addTo(claims, proxy, claim);
     }
   }
   const overridden: OverriddenClaim[] = [];

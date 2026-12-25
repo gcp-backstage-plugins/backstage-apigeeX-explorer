@@ -307,7 +307,7 @@ With or without a `spaces.json`, a Space can come from entities you already have
 | `apigee.googleapis.com/space` | `System` | The Space id: 1 to 63 letters, digits, `-`, `_` or `.`, starting and ending with a letter or digit |
 | `apigee.googleapis.com/proxy-name` | `API`, `Component`, `Resource`, `System` | One proxy name, or several separated by commas. The entity is a member of the Space when it is the annotated `System` or its `spec.system` is |
 | `apigee.googleapis.com/organization` | any of these | The Apigee organisation; needed on an entity that names proxies when several are configured |
-| `apigee.googleapis.com/lifecycle-exception` | `API`, `Component`, `Resource` | Exception class of the proxies the entity names |
+| `apigee.googleapis.com/lifecycle-exception` | `API`, `Component`, `Resource` | Exception class of the proxies the entity names; ignored unless [accepted](#lifecycle-exceptions-set-by-annotation) |
 
 **What an annotation can and cannot change.** Anyone who may write an entity may write these annotations, so treat them
 as claims:
@@ -316,10 +316,15 @@ as claims:
   `spaces.json` places**: a proxy placed by annotation leaves its Space when a second Space claims it, and is then not
   checked. The log says so, and the Space resolution lists the conflict (the API of issue #20 will show "not checked:
   conflict").
-- A lifecycle exception counts only for the entity's own Space: the proxy must be placed in the Space of the entity
-  (its annotated `System`). Otherwise it is ignored, and two different classes inside that Space apply neither.
-- An entity can name any `System`. The log tells when a member comes from another namespace than its `System`, and when
-  an annotation puts a proxy in a Space that `spaces.json` declares; the placement keeps the entity references.
+- The log reports annotations that add proxies to a Space declared in `spaces.json`; the placement keeps the entity
+  references.
+
+##### Lifecycle exceptions set by annotation
+
+They are **ignored unless `apigeeExplorer.annotations.lifecycleExceptions` is `true`** (default `false`), and the log
+then says how many there are. **Turn it on only if you trust everyone who can write a catalog entity.** When it is on,
+an exception applies only to a proxy placed in the Space of the entity (its annotated `System`), and two different
+classes there apply neither. This setting does not concern the `lifecycleException` of a proxy in `spaces.json`.
 
 Nothing is written to the catalog. The backend reads it with its own service credentials, at start-up and every
 `schedules.spaces.frequencyMinutes`, asking only for entities that carry one of these annotations, 500 at a time (more

@@ -45,7 +45,9 @@ function check(
   const resolution = resolveSpaces(file, ['pay', 'stock', 'free'], annotations);
   return {
     resolution,
-    report: checkAnnotationClaims(resolution, annotations, exceptions),
+    report: checkAnnotationClaims(resolution, annotations, exceptions, {
+      lifecycleExceptions: true,
+    }),
   };
 }
 
@@ -149,5 +151,75 @@ describe('checkAnnotationClaims', () => {
       source: 'annotation',
       entities: ['component:team-b/x'],
     });
+  });
+});
+
+/** The array elements walked by `run`: spreads and loops over arrays, whatever the time they take. */
+function walked(run: () => void): number {
+  const original = Array.prototype[Symbol.iterator];
+  let elements = 0;
+  // Counting what is walked means wrapping the iterator, for the length of one call.
+  // eslint-disable-next-line no-extend-native
+  Array.prototype[Symbol.iterator] = function counted(this: unknown[]) {
+    elements += this.length;
+    return original.call(this) as ReturnType<typeof original>;
+  };
+  try {
+    run();
+  } finally {
+    // Counting what is walked means wrapping the iterator, for the length of one call.
+    // eslint-disable-next-line no-extend-native
+    Array.prototype[Symbol.iterator] = original;
+  }
+  return elements;
+}
+
+describe('the setting that accepts exceptions of annotations', () => {
+  const claims = [
+    exception('pay', 'seasonal', 'component:default/own', 'payments'),
+    exception('pay', 'forever', 'component:default/other', 'logistics'),
+  ];
+  const resolution = resolveSpaces(file, ['pay'], []);
+
+  it.each([[undefined], [{}], [{ lifecycleExceptions: false }]])(
+    'is off unless asked for (%p): every claim is reported, none applies',
+    options => {
+      const report = checkAnnotationClaims(resolution, [], claims, options);
+
+      expect(report.lifecycleExceptions).toEqual([]);
+      expect(report.ignoredExceptions).toEqual([
+        {
+          proxy: 'pay',
+          entity: 'component:default/other',
+          reason: 'not-accepted',
+        },
+        {
+          proxy: 'pay',
+          entity: 'component:default/own',
+          reason: 'not-accepted',
+        },
+      ]);
+    },
+  );
+});
+
+describe('the work done on many claims', () => {
+  const COUNT = 8_000;
+  const annotations = Array.from({ length: COUNT }, (_, i) =>
+    claim(i % 2 ? 'payments' : 'logistics', 'pay', `component:default/c${i}`),
+  );
+  const exceptions = Array.from({ length: COUNT }, (_, i) =>
+    exception('pay', 'seasonal', `component:default/c${i}`, 'payments'),
+  );
+
+  it('grows with their number, not with its square', () => {
+    const elements = walked(() => {
+      const resolution = resolveSpaces(file, ['pay'], annotations);
+      checkAnnotationClaims(resolution, annotations, exceptions, {
+        lifecycleExceptions: true,
+      });
+    });
+
+    expect(elements).toBeLessThan(40 * COUNT);
   });
 });

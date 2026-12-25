@@ -135,3 +135,10 @@ apigeeExplorer:
   # in the path and query only. None is built in: without a template no link is rendered.
   # links:
   #   <link-name>: https://<console-host>/<path>/{organization}/{environment}?proxy={proxy}
+
+  # The catalog annotations (apigee.googleapis.com/...) the backend reads.
+  annotations:
+    # Take the lifecycle exceptions set by annotation (`.../lifecycle-exception`). Off: they are ignored, and the log
+    # says how many. Turn it on only if you trust everyone who can write a catalog entity.
+    lifecycleExceptions: false
+

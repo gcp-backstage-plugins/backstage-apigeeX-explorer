@@ -273,6 +273,7 @@ otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" fo
 - **Proposed, awaiting the operator:**
   - the organisation annotation is required, with several organisations, on an entity **that names proxies**; a `System`
     without it and without proxy names still declares its Space;
-  - a lifecycle exception counts only for a proxy placed in the entity's own Space, and two different classes there
-    give none (`checkAnnotationClaims` of `-common`);
+  - lifecycle exceptions of annotations are taken only with `apigeeExplorer.annotations.lifecycleExceptions: true`,
+    off by default (ADR 0004, amendment LOT-034). When on, one counts only for a proxy placed in the entity's own
+    Space, and two different classes there give none (`checkAnnotationClaims` of `-common`);
   - the refresh period is `schedules.spaces`, shared with `spaces.json`.
