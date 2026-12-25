@@ -57,7 +57,8 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
 - `api.health` (2026-12-25, #20, #138): `GET /v1/health` is public, as SUITE.md §5 says (issue #20 opts no route out);
   `GET /health` stays behind the default policy.
 - `api.states` (2026-12-25, #20): a data route answers `200` with a `status` (`unavailable` included, for a database or
-  a source that cannot be read), never a `500`; `inventory` is older than two periods and one timeout: `outdated`.
+  a source that cannot be read), never a `500`; with a Spaces source not read the status is never `ok`, the Space
+  routes keep what `spaces.json` says and the inventory is empty; `inventory` is older than two periods and one timeout: `outdated`.
 - `api.scope` (2026-12-25, #20): `apigee-explorer.read` opens the whole inventory of every configured organisation, the
   annotated entity references included; no filtering by Space or by catalog permission.
 - `api.space-matrix` (2026-12-25, #20): the matrix of a Space holds its proxy rows and the shared flows their deployed

@@ -358,7 +358,31 @@ paged with `limit` (default 200, at most 1000, a larger value is clamped) and `o
 
 **Read `status` before the data.** `ok`; `collecting` (nothing yet); `not-configured` (no organisation, or nothing
 stored and the collector is off); `no-spaces`; `unavailable` (database, `spaces.json` or the catalog cannot be read).
-All are `200`. With `ok`, `freshness` still says what is old or incomplete: `collectedAt`, `lastRun`, `coverage`,
+All are `200`. A consumer of `/v1/inventory` keeps what it holds unless the answer is `ok`, reads every page with the
+same `revision`, and knows that with `coverage: partial` a proxy may be missing.
+
+#### Sources and answers
+
+Two sources declare Spaces: `spaces.json` (`sources.spaces`) and the catalog annotations. **While one of them was not
+read, no answer about the Spaces is `ok`**, and `sources` says which. A proxy is said `unassigned` only when every
+configured source was read; what `spaces.json` alone places stands without the catalog, and nothing stands without the
+file, which wins over the annotations.
+
+| Sources | `status` route | `/v1/spaces` | Space matrix | Proxy placed by the file | Other proxy | `/v1/inventory` |
+|---|---|---|---|---|---|---|
+| Every configured source read | `ok` | `ok`, Spaces and `unassigned` | `ok`, rows | `ok`, its Space | `ok`, its Space or `unassigned` | `ok`, proxies |
+| Read before, last refresh failed | `ok`, source `stale` or `invalid-update` | as above | as above | as above | as above | as above |
+| `spaces.json` not read yet | `collecting` | `collecting`, empty | `collecting`, no rows | `collecting`, no Space | `collecting`, no Space | `collecting`, empty |
+| `spaces.json` never readable | `unavailable` | `unavailable`, empty | `unavailable`, no rows | `unavailable`, no Space | `unavailable`, no Space | `unavailable`, empty |
+| `sources` section invalid | `unavailable`, `invalid-configuration`, `invalidKeys` | as above | as above | as above | as above | as above |
+| Catalog not read yet, file read | `collecting` | `collecting`, the file's Spaces, no `unassigned` | `collecting`, rows placed by the file, coverage `partial` | `collecting`, its Space | `collecting`, no Space | `collecting`, empty |
+| Catalog never readable, file read | `unavailable` | `unavailable`, as above | `unavailable`, as above | `unavailable`, its Space | `unavailable`, no Space | `unavailable`, empty |
+| Catalog not read or not readable, no file | `collecting` or `unavailable` | the same, empty | the same, no rows | — | the same, no Space | the same, empty |
+
+With several organisations, an organisation without an inventory answers `collecting` on its own routes and makes
+`/v1/status` say `collecting`; the others answer `ok`.
+
+With `ok`, `freshness` still says what is old or incomplete: `collectedAt`, `lastRun`, `coverage`,
 `staleEnvironments` and `warnings` (`collector-off`, `last-run-failed`, `outdated`, `partial`,
 `environments-not-checked`, `environments-stale`). `outdated` means older than two collection periods and one timeout.
 With `demo: true` or an invalid `apigee` section the collector is off and what was stored is still served.

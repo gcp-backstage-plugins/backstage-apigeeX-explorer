@@ -45,6 +45,7 @@ export interface RouterOptions {
   /** Absent: the plugin is not configured. */
   config?: ApigeeExplorerConfig;
   invalidSections: ConfigSection[];
+  invalidKeys: string[];
   logger: LoggerService;
   httpAuth: HttpAuthService;
   permissions: PermissionsService;
@@ -126,12 +127,15 @@ export function createRouter(options: RouterOptions): Router {
   const now = options.now ?? (() => new Date());
   const views = new ViewCache(config?.annotations.lifecycleExceptions ?? false);
 
+  const sourcesInvalid = options.invalidSections.includes('sources');
+
   function sources(): Sources {
     const file = options.spaces?.();
     const catalog = options.annotations?.();
+    const status = file?.status ?? 'not-configured';
     return {
       spaces: {
-        status: file?.status ?? 'not-configured',
+        status: sourcesInvalid ? 'invalid-configuration' : status,
         fetchedAt: file?.fetchedAt,
       },
       annotations: {
@@ -141,8 +145,12 @@ export function createRouter(options: RouterOptions): Router {
     };
   }
 
-  /** `spaces.json`, when one is configured and none was read yet: nothing is concluded about the placements. */
+  /**
+   * `spaces.json`, when one is configured and none was read yet, or when its configuration is invalid: nothing is
+   * concluded about the placements.
+   */
   function fileMissing(): DataStatus | undefined {
+    if (sourcesInvalid) return 'unavailable';
     const file = options.spaces?.();
     if (!file || file.status === 'not-configured' || file.document) {
       return undefined;
@@ -156,6 +164,9 @@ export function createRouter(options: RouterOptions): Router {
     if (status === 'loading') return 'collecting';
     return status === 'unavailable' ? 'unavailable' : undefined;
   }
+
+  /** Why the Spaces sources are not all read. */
+  const sourcesMissing = () => fileMissing() ?? claimsMissing();
 
   const documentNow = () => options.spaces?.().document ?? NO_SPACES;
   const claimsOf = (organization: string) =>
@@ -193,13 +204,13 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   /**
-   * The data of one organisation, or why there is none. `placements`: the answer needs `spaces.json` to have been
-   * read. `spaces`: it lists Spaces, so none declared is a state of its own. `claims`: without a Space of the file,
-   * the proxies cannot be placed before the catalog is read.
+   * The data of one organisation, or why there is none. With a Spaces source not read the status is never `ok`: the
+   * Space routes keep what `spaces.json` alone says, and nothing when the file is the one missing; a proxy keeps what
+   * Apigee says of it; the inventory, which a consumer may mirror, holds nothing.
    */
   async function load(
     organization: OrganizationConfig | undefined,
-    needs: { placements?: boolean; spaces?: boolean; claims?: boolean },
+    route: 'status' | 'spaces' | 'matrix' | 'proxy' | 'inventory',
   ): Promise<Loaded> {
     if (!organization) return { status: 'not-configured' };
     const { store } = storage;
@@ -224,20 +235,23 @@ export function createRouter(options: RouterOptions): Router {
         now: now(),
       });
       const loaded = { organization, freshness };
-      const early =
-        (needs.placements ? fileMissing() : undefined) ??
-        (needs.spaces ? declaredStatus([organization]) : undefined) ??
-        (needs.claims && !documentNow().spaces.length
-          ? claimsMissing()
-          : undefined);
+      const missing = route === 'status' ? undefined : sourcesMissing();
+      let early: DataStatus | undefined;
+      if (route === 'spaces') {
+        early = fileMissing() ?? declaredStatus([organization]);
+      } else if (route === 'matrix') {
+        early = fileMissing();
+      } else if (route === 'inventory') {
+        early = missing;
+      }
       if (early) return { status: early, ...loaded };
       if (!view) {
         return {
-          status: collectorOff ? 'not-configured' : 'collecting',
+          status: missing ?? (collectorOff ? 'not-configured' : 'collecting'),
           ...loaded,
         };
       }
-      return { status: 'ok', ...loaded, view };
+      return { status: missing ?? 'ok', ...loaded, view };
     } catch (error) {
       logger.warn(
         `The stored inventory cannot be read (${(error as Error)?.name})`,
@@ -251,6 +265,7 @@ export function createRouter(options: RouterOptions): Router {
     organization: loaded.organization?.name,
     freshness: loaded.freshness,
     sources: sources(),
+    revision: loaded.view?.revision,
   });
 
   async function authorize(req: Request, allow: Array<'user' | 'service'>) {
@@ -285,18 +300,32 @@ export function createRouter(options: RouterOptions): Router {
     res.json({ status: 'ok' });
   });
 
+  /** What to do about a status, never asking for a key that is there and invalid. */
+  function helpOf(status: DataStatus): string | undefined {
+    const help = [];
+    if (status !== 'ok' && options.invalidKeys.length) {
+      help.push(
+        `Invalid configuration, fix: ${options.invalidKeys
+          .slice(0, SHOWN_ISSUES)
+          .join(', ')} (the backend log says what is allowed there).`,
+      );
+    }
+    if (status === 'no-spaces') help.push(SPACES_HELP);
+    return help.join(' ') || undefined;
+  }
+
   get('/v1/status', statusResponseSchema, async req => {
     input(z.strictObject({}), req.query);
     const file = options.spaces?.();
     const catalog = options.annotations?.();
     const warnings = catalog?.annotations?.warnings ?? [];
     const short = sources();
-    const states = await Promise.all(organizations.map(o => load(o, {})));
+    const states = await Promise.all(organizations.map(o => load(o, 'status')));
     const worst = (wanted: DataStatus) =>
       states.some(s => s.status === wanted) ? wanted : undefined;
     const status: DataStatus = organizations.length
       ? worst('unavailable') ??
-        fileMissing() ??
+        sourcesMissing() ??
         declaredStatus(organizations) ??
         worst('collecting') ??
         worst('not-configured') ??
@@ -311,6 +340,7 @@ export function createRouter(options: RouterOptions): Router {
       configured: Boolean(config),
       demo: config?.demo ?? false,
       invalidSections: options.invalidSections,
+      invalidKeys: bounded(options.invalidKeys),
       storage: { status: storageStatus, reason: storage.problem },
       collector: { enabled: !collectorOff, reason: collectorOff },
       organizations: organizations.map((o, i) => ({
@@ -338,16 +368,13 @@ export function createRouter(options: RouterOptions): Router {
           warnings: warnings.slice(0, SHOWN_ISSUES),
         },
       },
-      help: status === 'no-spaces' ? SPACES_HELP : undefined,
+      help: helpOf(status),
     };
   });
 
   get('/v1/spaces', spacesResponseSchema, async req => {
     const query = input(listQuery, req.query);
-    const loaded = await load(selectOrganization(query.organization), {
-      placements: true,
-      spaces: true,
-    });
+    const loaded = await load(selectOrganization(query.organization), 'spaces');
     // `no-spaces` and the other states come with no view: nothing is listed with them.
     const { view } = loaded;
     const { items, page } = pageOf(
@@ -355,14 +382,24 @@ export function createRouter(options: RouterOptions): Router {
       query,
     );
     const conflicts = view?.resolution.conflicts ?? [];
-    const unassigned = view?.resolution.unassigned ?? [];
+    // A proxy is in no Space only once every configured source was read.
+    const unassigned =
+      loaded.status === 'ok' ? view?.resolution.unassigned : undefined;
+    const ignored = view
+      ? view.claims.ignoredExceptions.filter(e => {
+          const at = view.proxyRows.get(e.proxy)?.space?.status;
+          return at === 'unassigned' || at === 'conflict';
+        })
+      : [];
     return {
       ...head(loaded),
       spaces: items,
       conflicts: bounded(conflicts),
       conflictCount: conflicts.length,
-      unassigned: bounded(unassigned),
-      unassignedCount: unassigned.length,
+      unassigned: unassigned && bounded(unassigned),
+      unassignedCount: unassigned?.length,
+      ignoredExceptions: bounded(ignored),
+      ignoredExceptionCount: ignored.length,
       page,
     };
   });
@@ -377,9 +414,11 @@ export function createRouter(options: RouterOptions): Router {
       .map(c => ({ proxy: c.proxy, reason: 'conflict' as const }));
     return {
       allowedEnvironments: allowed,
-      coverage: notCheckedProxies.length
-        ? ('partial' as const)
-        : restriction.coverage,
+      // A source not read may hold proxies of this Space.
+      coverage:
+        notCheckedProxies.length || sourcesMissing()
+          ? ('partial' as const)
+          : restriction.coverage,
       notCheckedEnvironments: restriction.notCheckedEnvironments,
       notCheckedProxies: bounded(notCheckedProxies),
       findings: bounded(findings),
@@ -389,7 +428,12 @@ export function createRouter(options: RouterOptions): Router {
   }
 
   function overridesOf(view: OrganizationView, id: string) {
-    const inSpace = new Set(view.spaces.get(id)!.rows.map(r => r.name));
+    const inSpace = new Set([
+      ...view.spaces.get(id)!.rows.map(r => r.name),
+      ...view.resolution.conflicts
+        .filter(c => c.spaces.some(s => key(s) === id))
+        .map(c => c.proxy),
+    ]);
     const { overridden, joined, ignoredExceptions } = view.claims;
     return {
       overridden: bounded(
@@ -426,9 +470,7 @@ export function createRouter(options: RouterOptions): Router {
   get('/v1/spaces/:id/matrix', spaceMatrixResponseSchema, async req => {
     const query = input(listQuery, req.query);
     const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
-    const loaded = await load(selectOrganization(query.organization), {
-      placements: true,
-    });
+    const loaded = await load(selectOrganization(query.organization), 'matrix');
     const { view } = loaded;
     const none = {
       ...head(loaded),
@@ -440,7 +482,7 @@ export function createRouter(options: RouterOptions): Router {
     const space = view.spaces.get(id);
     if (!space) {
       // It may be declared by an annotation that was not read yet.
-      const missing = claimsMissing();
+      const missing = sourcesMissing();
       if (missing) return { ...none, status: missing };
       throw new NotFoundError('Unknown Space');
     }
@@ -484,12 +526,15 @@ export function createRouter(options: RouterOptions): Router {
     if (!row) throw new NotFoundError('Unknown API proxy');
     const { snapshot } = view.stored;
     const info = snapshot.proxies.find(p => p.name === name);
-    // `spaces.json` not read yet, or nothing but annotations that were not: the placement is unknown, the rest of the
-    // proxy is not.
-    const unknown =
-      fileMissing() ??
-      (documentNow().spaces.length ? undefined : claimsMissing());
-    const placed = unknown ? undefined : row.space;
+    // With a source not read the placement is unknown, the rest of the proxy is not. What `spaces.json` alone places
+    // stands without the catalog; nothing stands without the file, which would win.
+    const source = view.resolution.bySpace
+      .flatMap(s => s.proxies)
+      .find(p => p.name === name)?.source;
+    const conflict = view.resolution.conflicts.find(c => c.proxy === name);
+    const byFile = (conflict?.layer ?? source ?? 'annotation') !== 'annotation';
+    const known = !fileMissing() && (byFile || !claimsMissing());
+    const placed = known ? row.space : undefined;
     const spaceId = placed?.status === 'assigned' ? placed.space : undefined;
     const space =
       spaceId === undefined ? undefined : view.spaces.get(key(spaceId));
@@ -500,7 +545,9 @@ export function createRouter(options: RouterOptions): Router {
       restriction = {
         status: 'checked' as const,
         allowedEnvironments: space.summary.allowedEnvironments,
-        coverage: view.restriction.coverage,
+        coverage: sourcesMissing()
+          ? ('partial' as const)
+          : view.restriction.coverage,
         notCheckedEnvironments: view.restriction.notCheckedEnvironments,
         findings: view.restriction.findings.filter(f => f.proxy === name),
       };
@@ -521,12 +568,13 @@ export function createRouter(options: RouterOptions): Router {
         snapshot.revisionInfo.filter(r => r.proxy === name),
       ),
       space: placed,
-      placedBy: view.resolution.bySpace
-        .find(s => s.id === spaceId)
-        ?.proxies.find(p => p.name === name)?.source,
+      placedBy: spaceId === undefined ? undefined : source,
       lifecycleException: placed ? exceptionOf(view, name, spaceId) : undefined,
       environmentRestriction: restriction,
       override: view.claims.overridden.find(o => o.proxy === name),
+      ignoredExceptions: fileMissing()
+        ? []
+        : bounded(view.claims.ignoredExceptions.filter(e => e.proxy === name)),
       staleDeployments: staleOf(
         view,
         (kind, proxy) => kind === 'proxy' && proxy === name,
@@ -537,7 +585,7 @@ export function createRouter(options: RouterOptions): Router {
   get('/v1/proxies/:name', proxyResponseSchema, async req => {
     const query = input(proxyQuery, req.query);
     const name = input(z.string().regex(PROXY_NAME), req.params.name, 'name');
-    const loaded = await load(selectOrganization(query.organization), {});
+    const loaded = await load(selectOrganization(query.organization), 'proxy');
     return {
       ...head(loaded),
       proxy: loaded.view && proxyOf(loaded.view, name),
@@ -549,10 +597,10 @@ export function createRouter(options: RouterOptions): Router {
     inventoryResponseSchema,
     async req => {
       const query = input(listQuery, req.query);
-      const loaded = await load(selectOrganization(query.organization), {
-        placements: true,
-        claims: true,
-      });
+      const loaded = await load(
+        selectOrganization(query.organization),
+        'inventory',
+      );
       const { view } = loaded;
       const rows = [...(view?.proxyRows.values() ?? [])].sort((a, b) =>
         a.name < b.name ? -1 : 1,
