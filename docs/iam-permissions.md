@@ -43,7 +43,8 @@ One row per method the client can call. A test fails when a method is added with
 | `organizations.apis.keyvaluemaps.list` | `apigee.keyvaluemaps.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apis.keyvaluemaps/list) |
 | `organizations.apiproducts.list` | `apigee.apiproducts.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list) |
 
-`apigee.apiproducts.list` is needed **only** with `apigeeExplorer.drift.compareApiProducts: true`. Apigee Analytics is
+`apigee.environments.list` serves only `environments: all` in the configuration: with the environments named, the
+client does not list them. `apigee.apiproducts.list` is needed **only** with `apigeeExplorer.drift.compareApiProducts: true`. Apigee Analytics is
 not read today, so no permission for it is needed.
 
 **No `keyvaluemapentries` permission is needed**: the plugin shows the names of key value maps, never a value.
@@ -89,22 +90,33 @@ kubectl annotate serviceaccount <kubernetes-service-account> --namespace <namesp
 ## Check the grant
 
 Start the backend and wait for one collection, then ask `GET /api/apigee-explorer/v1/status`
-([the read API](../HOW_TO_INTEGRATE.md#the-read-api)). Expected for each organization: `freshness.coverage` is
-`complete` and `freshness.warnings` is empty.
+([the read API](../HOW_TO_INTEGRATE.md#the-read-api)):
 
 ```sh
 curl -sS -H "Authorization: Bearer <backstage-token>" \
   "https://<backstage-host>/api/apigee-explorer/v1/status"
-# expected, per organization: "freshness": { ..., "coverage": "complete", "warnings": [] }
 ```
 
-| What is seen | Likely cause |
-|---|---|
-| Run log: `Apigee refused <method> (HTTP 403): the runtime identity needs the permission <permission>` | That permission is missing: the row of the method above |
-| `freshness.warnings` holds `environments-not-checked` or `environments-stale` | The reads of an environment were refused or failed: the run log names it |
-| `coverage: partial` with `unlisted` proxies | The role is granted on Spaces, not on the project |
-| Run log: `No Application Default Credentials are available` | No identity is attached to the runtime |
-| Run log: `api-products-partial` | `apigee.apiproducts.list` is missing, or the listing failed |
+For each organization, expect `freshness.coverage: "complete"`, `freshness.failedEnvironments: []` and
+`freshness.lastRun.status: "succeeded"`. **`freshness.warnings` need not be empty**: what each one means, and whether
+it points to the grant:
+
+| `freshness.warnings` | Meaning | A missing permission? |
+|---|---|---|
+| `environments-not-checked` | Environments are known that were not read. **Expected** when only some environments are configured: `notCheckedEnvironments` names them | Only if a configured environment is also in `failedEnvironments` |
+| `environments-stale` | A configured environment could not be read this time: what was stored of it is kept | Yes, when its `errorClass` in `failedEnvironments` is `ApigeeAuthError` |
+| `last-run-failed` | The last collection failed as a whole | Yes, when `lastRun.errorClass` is `ApigeeAuthError` |
+| `partial` | Proxies may be missing from the inventory | Possibly: a role granted on Spaces and not on the project |
+| `outdated` | No collection for more than two periods | No: look at why the task does not run |
+| `collector-off` | Demo mode, no usable `apigee` section or database | No: configuration |
+
+`api-products-partial` is not one of these: it is a warning of the collection run (`lastRun.warningCounts` and the run
+log), given only with `compareApiProducts` on, when the listing was refused (`apigee.apiproducts.list` missing),
+failed or was not finished. With the switch off, products are not asked for.
+
+In the run log, `Apigee refused <method> (HTTP 403): the runtime identity needs the permission <permission>` names the
+row of the table above that is missing, and `No Application Default Credentials are available` means that no identity
+is attached to the runtime.
 
 ## The CI identity
 
@@ -114,7 +126,9 @@ bucket only, for example `roles/storage.objectUser`, which lets it replace a fil
 
 For GitHub Actions, use Workload Identity Federation instead of a key
 ([deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)),
-with an attribute condition that restricts the repository and the branch:
+with an attribute condition on the **numeric** ids of the owner and of the repository, and on the branch. The guide
+says why: a name can be taken again by someone else after a deletion, an id cannot. GitHub's REST API gives both ids
+(`GET /repos/<owner>/<repository>`: `id` and `owner.id`).
 
 ```sh
 gcloud iam workload-identity-pools create <pool-id> --location="global"
@@ -122,12 +136,15 @@ gcloud iam workload-identity-pools create <pool-id> --location="global"
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://token.actions.githubusercontent.com/" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository" \
-  --attribute-condition="assertion.repository=='<owner>/<repository>' && assertion.ref=='refs/heads/main'"
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id" \
+  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main'"
 ```
 
 Then grant the bucket role to
-`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.repository/<owner>/<repository>`.
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.repository_id/<repository-id>`.
+
+For GitLab, the same guide maps `attribute.project_id=assertion.project_id` and
+`attribute.namespace_id=assertion.namespace_id`: restrict on those ids, not on the project path.
 
 The CI templates of this repository are **not written yet** ([docs/LOTS.md](LOTS.md), LOT-021), and so is the
 "refresh now" call a CI would make to Backstage: there is no token to configure for it today.

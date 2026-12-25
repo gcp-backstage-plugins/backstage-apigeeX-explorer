@@ -230,7 +230,7 @@ from [`templates/terraform`](templates/terraform) or
 
 **Stop and ask the operator if**: always, before anything is granted: IAM is a consequential action.
 
-Two rules already hold, whatever the final document says:
+Two rules of that page, repeated here because they are the ones most often missed:
 
 - Grant the plugin's role at **organization or project level, never on individual Apigee Spaces**: a list made
   without a Space filter returns the resources that sit in no Space and those in the Spaces the identity can access,

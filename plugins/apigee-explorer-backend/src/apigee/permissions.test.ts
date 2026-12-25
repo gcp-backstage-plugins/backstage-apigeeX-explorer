@@ -64,6 +64,64 @@ describe('the custom role', () => {
   });
 });
 
+/** What must never be granted: a wildcard, or a permission of another service than Apigee. */
+function refusedGrants(text: string): string[] {
+  return [...text.matchAll(/(?:^- |")([a-z]+\.[\w*]+(?:\.[\w*]+)+)"?/gm)]
+    .map(m => m[1])
+    .filter(p => !/^apigee\.\w+\.\w+$/.test(p));
+}
+
+/** Resources that replace what others granted, or that no read-only example needs. */
+function refusedResources(terraform: string): string[] {
+  const allowed = [
+    'google_project_iam_custom_role',
+    'google_project_iam_member',
+    'google_service_account_iam_member',
+  ];
+  return [...terraform.matchAll(/^resource "(\w+)"/gm)]
+    .map(m => m[1])
+    .filter(type => !allowed.includes(type));
+}
+
+/** Whether the product permissions join the role only behind their variable. */
+const productsBehindSwitch = (terraform: string) =>
+  [...terraform.matchAll(/local\.api_product_permissions/g)].length === 1 &&
+  /var\.compare_api_products \? local\.api_product_permissions : \[\]/.test(
+    terraform,
+  );
+
+describe('what the templates must never do', () => {
+  it.each([
+    ['a wildcard', '- apigee.proxies.*'],
+    ['a wildcard in a list', '    "apigee.*.list",'],
+    ['another service', '- storage.objects.get'],
+    ['another service in a list', '    "iam.serviceAccounts.actAs",'],
+  ])('is caught: %s', (_case, line) => {
+    expect(refusedGrants(line)).toHaveLength(1);
+  });
+
+  it('is caught: an authoritative binding, products always on', () => {
+    expect(
+      refusedResources('resource "google_project_iam_binding" "x" {'),
+    ).toEqual(['google_project_iam_binding']);
+    expect(
+      productsBehindSwitch(
+        'concat(local.read_permissions, local.api_product_permissions)',
+      ),
+    ).toBe(false);
+  });
+
+  it('is in neither template', () => {
+    const main = read('templates/terraform/main.tf');
+    expect(refusedGrants(main)).toEqual([]);
+    expect(
+      refusedGrants(read('templates/iam/apigee-explorer-role.yaml')),
+    ).toEqual([]);
+    expect(refusedResources(main)).toEqual([]);
+    expect(productsBehindSwitch(main)).toBe(true);
+  });
+});
+
 describe('the Terraform example', () => {
   const main = read('templates/terraform/main.tf');
   const list = (name: string) =>
