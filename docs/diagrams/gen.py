@@ -178,6 +178,8 @@ def functional(dark):
     s.arrow([(600, 216), (660, 216)], start=start, end=health)
     s.arrow([(475, 266), (475, 340)], start=start, end=log)
     s.text(490, 290, "wrong or missing section", size=18)
+    spaces = s.box(60, 340, 230, 80, "Spaces source\nreads spaces.json", fill="green", size=19)
+    s.arrow([(350, 250), (270, 340)], start=start, end=spaces)
     s.note(660, 352, "the plugin starts\nin every case")
 
     s.frame(40, 480, 860, 680, "Built and tested, not called by the plugin yet", stroke="stop")
@@ -187,8 +189,8 @@ def functional(dark):
     s.arrow([(290, 595), (350, 595)], start=apigee, end=client)
     s.arrow([(600, 595), (660, 595)], start=client, end=snap)
 
-    files = s.box(60, 710, 230, 110, "Adopter's files\nspaces.json\ndesired-state.json", fill="gray", dashed=True)
-    readers = s.box(350, 710, 250, 110, "Contract readers\ntyped data, or\nlocated errors", fill="green")
+    files = s.box(60, 710, 230, 110, "Adopter's file\ndesired-state.json", fill="gray", dashed=True)
+    readers = s.box(350, 710, 250, 110, "Contract reader\ntyped data, or\nlocated errors", fill="green")
     s.arrow([(290, 765), (350, 765)], start=files, end=readers)
 
     engines = s.frame(60, 890, 820, 200, "Pure engines", stroke="ink")

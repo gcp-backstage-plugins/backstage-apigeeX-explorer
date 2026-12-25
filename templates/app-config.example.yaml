@@ -45,11 +45,18 @@ apigeeExplorer:
         - <env-name-1>
         - <env-name-2>
 
-  # Where the two contract documents are read from: exactly one of `url` or `path` per document.
-  # A URL is read through Backstage's URL reader, so its host must also be allowed below.
+  # Where the two contract documents are read from: exactly one of `url` or `path` per document. Only `spaces` is read
+  # today; `desiredState` comes with drift. A document is refused over 10 MB; the last valid one is kept.
+  # - A `url` must be https, on a host listed in `allowedFetchHosts` below, and readable by Backstage's URL reader:
+  #   an entry of `integrations` (its credential is used), or `backend.reading.allow` for a plain web server.
+  # - A `path` must stay in `baseDir` (default: the working directory of the backend).
   # sources:
   #   spaces:
   #     url: https://example.com/<path>/spaces.json
+  #   # or a file:
+  #   # spaces:
+  #   #   path: spaces.json
+  #   # baseDir: <directory-of-the-documents>
   #   desiredState:
   #     path: <path-to>/desired-state.json
 

@@ -55,8 +55,17 @@ export interface Config {
       environments: string[] | 'all';
     }>;
 
-    /** Where the two contract documents are read from: exactly one of `url` or `path` each. */
+    /**
+     * Where the two contract documents are read from: exactly one of `url` or `path` each. A `url` must be https, on
+     * a host of `allowedFetchHosts`, and readable by Backstage's URL reader (an integration, or
+     * `backend.reading.allow`).
+     */
     sources?: {
+      /**
+       * Directory a `path` source must stay in, symbolic links resolved. A relative `path` starts from it. Default:
+       * the working directory of the backend.
+       */
+      baseDir?: string;
       spaces?: { url?: string; path?: string };
       desiredState?: { url?: string; path?: string };
     };
