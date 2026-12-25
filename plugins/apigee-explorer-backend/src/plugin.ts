@@ -8,6 +8,7 @@ import {
   readApigeeExplorerConfig,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { Router } from 'express';
+import { createSpacesSource } from './sources/spaces';
 
 /**
  * Backend plugin of the Apigee explorer (New Backend System).
@@ -22,10 +23,12 @@ export const apigeeExplorerPlugin = createBackendPlugin({
         httpRouter: coreServices.httpRouter,
         config: coreServices.rootConfig,
         logger: coreServices.logger,
+        scheduler: coreServices.scheduler,
+        urlReader: coreServices.urlReader,
       },
-      async init({ httpRouter, config, logger }) {
+      async init({ httpRouter, config, logger, scheduler, urlReader }) {
         // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
-        // itself always starts. The collectors that consume the result arrive in later lots.
+        // itself always starts.
         const result = readApigeeExplorerConfig(
           config.getOptional('apigeeExplorer'),
         );
@@ -37,6 +40,13 @@ export const apigeeExplorerPlugin = createBackendPlugin({
           for (const issue of result.issues) {
             logger.error(`Invalid configuration, ${formatConfigIssue(issue)}`);
           }
+          // Served by the REST API of LOT-011.
+          await createSpacesSource({
+            config: result.config,
+            reader: urlReader,
+            logger,
+            scheduler,
+          });
         }
 
         const router = Router();

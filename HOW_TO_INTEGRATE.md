@@ -238,6 +238,28 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
+#### Where `spaces.json` is read from
+
+`apigeeExplorer.sources.spaces` takes exactly one of:
+
+- `url`: an `https` URL with no user or password in it, whose host (with its port, if not 443) is listed in
+  `apigeeExplorer.allowedFetchHosts`. It is read by Backstage's
+  [URL reader service](https://backstage.io/docs/backend-system/core-services/url-reader), so it must also be readable by
+  it: a host of an entry of [`integrations`](https://backstage.io/docs/integrations/) (the backend's credential for that
+  integration is sent), or a host of
+  [`backend.reading.allow`](https://backstage.io/docs/backend-system/core-services/url-reader) (no credential). Anything
+  else is refused before any request.
+  **Redirects are the URL reader's**: the plugin cannot turn them off. The reader of a plain web server follows them
+  only to hosts of `backend.reading.allow`; the reader of an integration uses its own HTTP client. So list in
+  `backend.reading.allow` only hosts you trust to redirect each other.
+- `path`: a file inside `sources.baseDir` (default: the working directory of the backend), symbolic links resolved. A
+  relative path starts from that directory.
+
+The source is read at start-up and every `schedules.spaces.frequencyMinutes`, by each backend instance. A document over
+10 MB or that the contract refuses never replaces the last valid one; the log says why (`stale`, `invalid-update`,
+`too-large`, `refused`), without the URL. The last valid document is kept in memory only: after a restart there is none
+until a read succeeds. The API that serves it, and shows these states, comes with issue #20.
+
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the frontend route and the npm install commands; neither exists yet.
@@ -248,8 +270,9 @@ The packages are not on npm yet: your application takes them from this repositor
 [how gcp-core does it](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/master/docs/adr/0004-distribution-as-git-dependency.md)).
 Yarn clones the repository, installs it and builds each package, once per commit.
 
-**What you get today**: a backend plugin that checks the `apigeeExplorer` configuration and answers
-`GET /api/apigee-explorer/health`. **It does nothing else yet**: it does not call Apigee, so it needs no cloud access,
+**What you get today**: a backend plugin that checks the `apigeeExplorer` configuration, answers
+`GET /api/apigee-explorer/health` and, when `sources.spaces` is set, reads `spaces.json` on a schedule and logs what it
+read ([below](#where-spacesjson-is-read-from)). **It does nothing else yet**: it does not call Apigee, so it needs no cloud access,
 no IAM grant and no database of its own; there is **no page**, no menu entry and no card (the frontend plugin only
 registers its id); the catalog module is empty and adds no entity; `demo: true` serves no synthetic data. It has no
 shadow mode because it writes nothing. Phases 2 to 4 are not needed to install it.
