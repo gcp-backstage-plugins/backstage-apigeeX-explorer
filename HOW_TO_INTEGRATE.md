@@ -92,7 +92,11 @@ planned (issues #28 and #20).
 API products can be compared too. It is off by default: set `apigeeExplorer.drift.compareApiProducts: true` and
 declare them in `apiProducts` (schema 1.1) only if your IaC manages them, because every observed product you do not
 declare is then `unmanaged`. `environments` and `proxies` are compared as sets (their order means nothing), and operation groups are not compared: the finding of a product that has one says so.
-Reading the products and showing the result are planned (issues #15 and #28).
+With the switch on, the inventory collector reads the products
+([organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list),
+`expand=true`, 1,000 a page, at most 20 pages). A refused or failed read, or a listing past that bound, makes the
+products `partial` and the run log says why; the rest of the inventory is unaffected. A product of a Space that the
+identity cannot list is not returned: grant the role at organisation level. Showing the result is planned (issue #28).
 
 **Where the plugin reads it.** `apigeeExplorer.sources.desiredState` (`url` or `path`, the rules of
 [`spaces.json`](#where-spacesjson-is-read-from)); with several organisations,

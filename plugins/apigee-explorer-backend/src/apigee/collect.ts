@@ -155,6 +155,24 @@ export async function collectInventory(
         : [...environmentsArg];
     const configured = new Set(environments);
 
+    // Only when asked. A refusal or a failure leaves the rest of the inventory whole, and the products partial.
+    const productsRead = options.apiProducts
+      ? pool.run(async () => {
+          try {
+            return await reads.apiProducts(organization, ctx);
+          } catch (error) {
+            if (!local(error)) throw error;
+            warnings.push({
+              code: 'api-products-partial',
+              message: `The API products were not read (${error.name}): ${error.message}`,
+            });
+            return { items: [], complete: false };
+          }
+        })
+      : undefined;
+    // A failure of the run elsewhere must not leave this one unheard.
+    productsRead?.catch(() => undefined);
+
     // Phase 1: the listings, and the deployments of the whole organisation.
     const [
       apisList,
@@ -434,8 +452,24 @@ export async function collectInventory(
       if (result.outcome === 'read') proxyKeyValueMaps[proxy] = result.value;
     });
 
+    const products = await productsRead;
+    if (products && !products.complete && products.items.length) {
+      warnings.push({
+        code: 'api-products-partial',
+        message: `The API products are partial: ${products.items.length} were read and the listing was not finished`,
+      });
+    }
+
     const raw: RawOrganization = {
       organization,
+      ...(products
+        ? {
+            apiProducts: {
+              response: { apiProduct: products.items },
+              complete: products.complete,
+            },
+          }
+        : {}),
       apisList,
       sharedFlowsList,
       deploymentsList: { deployments: proxyDeployments },
@@ -472,9 +506,7 @@ export async function collectInventory(
       ...deployedAnywhere.filter(n => !listedSet.has(n)),
       ...(options.alsoNamedProxies ?? []).filter(n => !listedSet.has(n)),
     ]).sort();
-    const readEnvironments = new Set(
-      base.environments.map(e => e.environment),
-    );
+    const readEnvironments = new Set(base.environments.map(e => e.environment));
     const notChecked = unique([
       ...(base.notCheckedEnvironments ?? []),
       ...namedEnvironments.filter(n => n && !readEnvironments.has(n)),

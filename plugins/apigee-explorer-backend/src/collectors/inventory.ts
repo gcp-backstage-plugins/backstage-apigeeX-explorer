@@ -29,6 +29,8 @@ export interface InventoryRun {
    * `partial` (ADR 0003 section 9).
    */
   alsoNamedProxies?: (signal: AbortSignal) => Promise<string[]>;
+  /** `apigeeExplorer.drift.compareApiProducts`: the collection reads the API products too. */
+  apiProducts?: boolean;
 }
 
 /**
@@ -72,6 +74,7 @@ async function collectOne(
       {
         signal,
         alsoNamedProxies,
+        apiProducts: run.apiProducts,
         onRequest: () => {
           apiCalls++;
         },

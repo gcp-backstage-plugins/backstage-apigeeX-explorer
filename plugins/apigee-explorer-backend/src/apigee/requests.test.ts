@@ -112,6 +112,7 @@ describe('apigeeRequest builders', () => {
       'organizations.environments.keyvaluemaps.list':
         'apigee.keyvaluemaps.list',
       'organizations.apis.keyvaluemaps.list': 'apigee.keyvaluemaps.list',
+      'organizations.apiproducts.list': 'apigee.apiproducts.list',
     };
     for (const [method, permission] of Object.entries(expected)) {
       expect(permissionOf(method as ApigeeMethodName)).toBe(permission);

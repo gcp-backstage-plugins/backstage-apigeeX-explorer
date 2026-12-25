@@ -1,5 +1,6 @@
 import {
   RawApiProxyRevision,
+  RawApiProductsList,
   RawApisList,
   RawFlowHook,
   RawSharedFlowsList,
@@ -9,8 +10,16 @@ import {
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { ApigeeResponseError } from './errors';
 import type { ApigeeHttp, RequestContext } from './http';
-import { apigeeRequest, ApigeeRequest, responseKindOf } from './requests';
+import {
+  API_PRODUCTS_PAGE,
+  apigeeRequest,
+  ApigeeRequest,
+  responseKindOf,
+} from './requests';
 import type { DeploymentsListing, KeyValueMapScope } from './types';
+
+/** The bound of the product listing: twenty full pages. */
+export const MAX_API_PRODUCT_PAGES = 20;
 
 /**
  * Unknown fields, and string values of an enum the reference lists, are tolerated: a later API release may add either
@@ -78,7 +87,34 @@ export function createReads(http: ApigeeHttp) {
     return { response, unfollowedPageToken: hasPageToken(response) };
   };
 
+  /** Every API product, page by page; `complete` is false when the bound stopped the read. */
+  const apiProducts = async (organization: string, context: RequestContext) => {
+    const items: NonNullable<RawApiProductsList['apiProduct']> = [];
+    const seen = new Set<string>();
+    let startKey: string | undefined;
+    for (let page = 0; page < MAX_API_PRODUCT_PAGES; page++) {
+      const response = await read<RawApiProductsList>(
+        apigeeRequest.apiProductsList(organization, startKey),
+        context,
+      );
+      const answered = response.apiProduct ?? [];
+      // The page that starts at `startKey` repeats it.
+      const added = answered.filter(p => !seen.has(p.name));
+      for (const product of added) {
+        seen.add(product.name);
+        items.push(product);
+      }
+      if (answered.length < API_PRODUCTS_PAGE) {
+        return { items, complete: true };
+      }
+      if (!added.length) break;
+      startKey = answered[answered.length - 1].name;
+    }
+    return { items, complete: false };
+  };
+
   return {
+    apiProducts,
     environments: (org: string, ctx: RequestContext) =>
       read<string[]>(apigeeRequest.environmentsList(org), ctx),
 

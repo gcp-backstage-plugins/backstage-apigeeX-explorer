@@ -4,6 +4,12 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### The API products are read when their comparison is on (#154)
+
+- With `apigeeExplorer.drift.compareApiProducts: true` the inventory collector also reads the API products: grant
+  `apigee.apiproducts.list` on the organisation. A refused read is said and does not fail the inventory. Nothing shows
+  the comparison yet.
+
 ### The backend reads the desired state (#26)
 
 - With `apigeeExplorer.sources.desiredState` (or `organizations[].desiredState`, a new key, needed with several
