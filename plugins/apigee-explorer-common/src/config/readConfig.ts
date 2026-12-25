@@ -641,7 +641,10 @@ export function readApigeeExplorerConfig(
     const p = `${ROOT}.sources`;
     const o = r.object(root.sources, p);
     if (!o) return out;
-    r.keys(o, ['spaces', 'desiredState'], p);
+    r.keys(o, ['spaces', 'desiredState', 'baseDir'], p);
+    if (o.baseDir !== undefined) {
+      out.baseDir = r.string(o.baseDir, `${p}.baseDir`);
+    }
     if (o.spaces !== undefined)
       out.spaces = readSource(r, o.spaces, `${p}.spaces`);
     if (o.desiredState !== undefined) {

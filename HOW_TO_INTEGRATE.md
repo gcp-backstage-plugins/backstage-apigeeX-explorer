@@ -244,6 +244,28 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
+#### Where `spaces.json` is read from
+
+`apigeeExplorer.sources.spaces` takes exactly one of:
+
+- `url`: an `https` URL with no user or password in it, whose host (with its port, if not 443) is listed in
+  `apigeeExplorer.allowedFetchHosts`. It is read by Backstage's
+  [URL reader service](https://backstage.io/docs/backend-system/core-services/url-reader), so it must also be readable by
+  it: a host of an entry of [`integrations`](https://backstage.io/docs/integrations/) (the backend's credential for that
+  integration is sent), or a host of
+  [`backend.reading.allow`](https://backstage.io/docs/backend-system/core-services/url-reader) (no credential). Anything
+  else is refused before any request.
+  **Redirects are the URL reader's**: the plugin cannot turn them off. The reader of a plain web server follows them
+  only to hosts of `backend.reading.allow`; the reader of an integration uses its own HTTP client. So list in
+  `backend.reading.allow` only hosts you trust to redirect each other.
+- `path`: a file inside `sources.baseDir` (default: the working directory of the backend), symbolic links resolved. A
+  relative path starts from that directory.
+
+The source is read at start-up and every `schedules.spaces.frequencyMinutes`, by each backend instance. A document over
+10 MB or that the contract refuses never replaces the last valid one; the log says why (`stale`, `invalid-update`,
+`too-large`, `refused`), without the URL. The last valid document is kept in memory only: after a restart there is none
+until a read succeeds. The API that serves it, and shows these states, comes with issue #20.
+
 #### Upgrading to the inventory collector
 
 An application that already has `apigeeExplorer.organizations` starts collecting as soon as it takes this version
@@ -265,7 +287,7 @@ After the upgrade, the backend log says for each organisation what was stored, o
   `the inventory is not collected until a restart` and serves its health route. Fix the database, then restart the
   backend. Backstage also has its own per-plugin setting for a start that fails,
   `backend.startup.plugins.apigee-explorer.onPluginBootFailure`
-  ([source](https://github.com/backstage/backstage/blob/v1.57.4/packages/backend-app-api/src/wiring/createAllowBootFailurePredicate.ts)); it is not needed for this.
+  (read by `createAllowBootFailurePredicate` of `@backstage/backend-app-api`, Backstage 1.57.4); it is not needed for this.
 - **Application Default Credentials** for the backend, holding the read permissions of phase 4.
 - Settings: `schedules.inventory` (default every 30 minutes, 10 minutes per organisation) and
   `apigee.rateLimits.managementPerMinute`.
@@ -286,8 +308,9 @@ The packages are not on npm yet: your application takes them from this repositor
 Yarn clones the repository, installs it and builds each package, once per commit.
 
 **What you get today**: a backend plugin that checks the `apigeeExplorer` configuration, answers
-`GET /api/apigee-explorer/health` and, once `organizations` is configured, **reads those Apigee organisations on a
-schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
+`GET /api/apigee-explorer/health`, reads `spaces.json` on a schedule when `sources.spaces` is set
+([below](#where-spacesjson-is-read-from)) and, once `organizations` is configured, **reads those Apigee organisations
+on a schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
 ([inventory](#what-the-inventory-collector-needs)). Nothing serves that data yet: there is **no page**, no menu entry
 and no card (the frontend plugin only registers its id); the catalog module is empty and adds no entity;
 `demo: true` serves no synthetic data and collects nothing. It writes nothing to Google Cloud. Without

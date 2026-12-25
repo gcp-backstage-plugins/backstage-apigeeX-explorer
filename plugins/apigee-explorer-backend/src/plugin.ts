@@ -10,6 +10,7 @@ import {
 import { Router } from 'express';
 import { createApigeeInventoryClient } from './apigee';
 import { scheduleInventory } from './collectors/inventory';
+import { createSpacesSource } from './sources/spaces';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
 
@@ -30,8 +31,16 @@ export function createApigeeExplorerPlugin(
           logger: coreServices.logger,
           database: coreServices.database,
           scheduler: coreServices.scheduler,
+          urlReader: coreServices.urlReader,
         },
-        async init({ httpRouter, config, logger, database, scheduler }) {
+        async init({
+          httpRouter,
+          config,
+          logger,
+          database,
+          scheduler,
+          urlReader,
+        }) {
           // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
           // itself always starts.
           const result = readApigeeExplorerConfig(
@@ -48,6 +57,13 @@ export function createApigeeExplorerPlugin(
               );
             }
             const { config: settings, invalidSections } = result;
+            // Served by the REST API of LOT-011.
+            await createSpacesSource({
+              config: settings,
+              reader: urlReader,
+              logger,
+              scheduler,
+            });
             // The collector needs the organisations and the API it was told to call. Demo mode calls no API.
             if (
               !settings.demo &&

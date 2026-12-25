@@ -133,7 +133,12 @@ export interface ApigeeExplorerConfig {
     rateLimits: { managementPerMinute: number; analyticsPerMinute: number };
   };
   organizations: OrganizationConfig[];
-  sources: { spaces?: SourceConfig; desiredState?: SourceConfig };
+  sources: {
+    spaces?: SourceConfig;
+    desiredState?: SourceConfig;
+    /** Directory a `path` source must stay in; absent: the working directory of the backend. */
+    baseDir?: string;
+  };
   allowedFetchHosts: string[];
   schedules: {
     inventory: ScheduleConfig;
