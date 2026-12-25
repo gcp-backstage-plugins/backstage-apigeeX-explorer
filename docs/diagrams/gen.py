@@ -191,12 +191,12 @@ def functional(dark):
     s.arrow([(290, 585), (350, 585)], start=apigee, end=client)
     s.arrow([(600, 585), (660, 585)], start=client, end=snap)
 
-    s.frame(40, 680, 860, 480, "Built and tested, not called by the plugin yet", stroke="stop")
+    s.frame(40, 680, 860, 480, "Desired state: read today, not compared yet", stroke="stop")
     files = s.box(60, 735, 230, 110, "Adopter's file\ndesired-state.json", fill="gray", dashed=True)
-    readers = s.box(350, 735, 250, 110, "Contract reader\ntyped data, or\nlocated errors", fill="green")
+    readers = s.box(350, 735, 250, 110, "Desired-state source\nreads and checks it\non a schedule", fill="green")
     s.arrow([(290, 790), (350, 790)], start=files, end=readers)
 
-    engines = s.frame(60, 890, 820, 200, "Pure engine", stroke="ink")
+    engines = s.frame(60, 890, 820, 200, "Pure engine, not called by the plugin yet", stroke="ink")
     s.box(345, 940, 250, 130, "Drift\nmissing, unmanaged,\nchanged, in sync...", fill="yellow", size=19)
     s.arrow([(475, 845), (475, 890)], start=readers, end=engines)
     s.text(490, 854, "what should be", size=18)

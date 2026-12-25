@@ -9,6 +9,7 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 - With `apigeeExplorer.sources.desiredState` (or `organizations[].desiredState`, a new key, needed with several
   organisations) set, the backend reads the document on `schedules.desiredState` and logs when it is stale, invalid or
   unreadable. Nothing shows drift yet.
+- An export dated ahead, or one with no environment after one that had some, does not replace the good one.
 
 ### The first screens (#22, #23)
 

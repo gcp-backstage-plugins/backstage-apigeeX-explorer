@@ -201,37 +201,6 @@ export interface DriftReport {
   };
 }
 
-/**
- * How old a desired state is at `nowMs`, and whether that is usable: the one rule the engine and the loader share
- * (ADR 0004, amendment LOT-018).
- *
- * @public
- */
-export function desiredStateAge(
-  generatedAt: string,
-  nowMs: number,
-  maxAgeHours: number,
-):
-  | { status: 'loaded' | 'stale'; ageHours: number }
-  | {
-      status: 'invalid';
-      reason: 'unreadable-generated-at' | 'generated-at-in-future';
-    } {
-  const generated = Date.parse(generatedAt);
-  if (Number.isNaN(generated)) {
-    return { status: 'invalid', reason: 'unreadable-generated-at' };
-  }
-  if (generated - nowMs > GENERATED_AT_FUTURE_SKEW_MS) {
-    return { status: 'invalid', reason: 'generated-at-in-future' };
-  }
-  // Within the allowance a date ahead of `now` counts as generated now.
-  const ageMs = Math.max(0, nowMs - generated);
-  return {
-    status: ageMs > maxAgeHours * HOUR_MS ? 'stale' : 'loaded',
-    ageHours: ageMs / HOUR_MS,
-  };
-}
-
 type Json = unknown;
 type Scope = NonNullable<DriftFinding['scope']>;
 
@@ -264,6 +233,37 @@ const UNKNOWN_WHEN_NOT_OBSERVED: ReadonlySet<string> = new Set([
  * @public
  */
 export const GENERATED_AT_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * How old a desired state is at `nowMs`, and whether that is usable: the one rule the engine and the loader share
+ * (ADR 0004, amendment LOT-018).
+ *
+ * @public
+ */
+export function desiredStateAge(
+  generatedAt: string,
+  nowMs: number,
+  maxAgeHours: number,
+):
+  | { status: 'loaded' | 'stale'; ageHours: number }
+  | {
+      status: 'invalid';
+      reason: 'unreadable-generated-at' | 'generated-at-in-future';
+    } {
+  const generated = Date.parse(generatedAt);
+  if (Number.isNaN(generated)) {
+    return { status: 'invalid', reason: 'unreadable-generated-at' };
+  }
+  if (generated - nowMs > GENERATED_AT_FUTURE_SKEW_MS) {
+    return { status: 'invalid', reason: 'generated-at-in-future' };
+  }
+  // Within the allowance a date ahead of `now` counts as generated now.
+  const ageMs = Math.max(0, nowMs - generated);
+  return {
+    status: ageMs > maxAgeHours * HOUR_MS ? 'stale' : 'loaded',
+    ageHours: ageMs / HOUR_MS,
+  };
+}
 const TYPES = Object.keys(
   DESIRED_STATE_COMPARED_RESOURCES,
 ) as DesiredStateResourceType[];

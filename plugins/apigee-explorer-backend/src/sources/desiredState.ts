@@ -20,6 +20,7 @@ import {
 import { DocumentSource, DocumentState } from './documentSource';
 
 export const DESIRED_STATE_TASK_ID = 'desired-state-refresh';
+const IN_FUTURE = 'generated-at-in-future';
 const NAMED_LENGTH = 100;
 
 export interface DesiredStateOfOrganization {
@@ -37,7 +38,7 @@ export interface DesiredStateOfOrganization {
   /** What `computeDrift` takes; absent when drift is not configured or nothing was read yet. */
   input?: DriftDesiredState;
   generatedAt?: string;
-  reason?: 'unreadable-generated-at' | 'generated-at-in-future';
+  reason?: 'unreadable-generated-at' | typeof IN_FUTURE;
   /** How the last read ended: a document read before stays in use after a failed one, which this says. */
   lastRead: DocumentState<DesiredStateDocument>['status'];
   fetchedAt?: string;
@@ -60,6 +61,31 @@ function parseFor(organization: string) {
         },
       ],
     };
+  };
+}
+
+/**
+ * The exports that never replace a good document (proposed, `docs/DECISIONS.md` › `drift.unusable-export`): one dated
+ * ahead of the tolerance, and one that lists no environment while the document in use lists some.
+ */
+function unusable(maxAgeHours: number, clock: () => Date) {
+  return (next: DesiredStateDocument, current?: DesiredStateDocument) => {
+    const age = desiredStateAge(
+      next.generatedAt,
+      clock().getTime(),
+      maxAgeHours,
+    );
+    if (age.status === 'invalid') {
+      return { path: '/generatedAt', message: age.reason };
+    }
+    if (!next.environments.length && current?.environments.length) {
+      return {
+        path: '/environments',
+        message:
+          'the export lists no environment while the document in use does',
+      };
+    }
+    return undefined;
   };
 }
 
@@ -107,6 +133,7 @@ export async function createDesiredStateSource(options: {
         allowedFetchHosts: config.allowedFetchHosts,
         baseDir: config.sources.baseDir ?? process.cwd(),
         timeoutMs: timeoutMinutes * 60_000,
+        refuse: unusable(maxDesiredAgeHours, clock),
       }),
     );
   }
@@ -134,7 +161,12 @@ export async function createDesiredStateSource(options: {
         state.status === 'invalid-update' || state.status === 'too-large'
           ? 'invalid'
           : 'absent';
-      return { status, input: { status }, ...read };
+      return {
+        status,
+        input: { status },
+        reason: state.errors[0]?.message === IN_FUTURE ? IN_FUTURE : undefined,
+        ...read,
+      };
     }
     const age = desiredStateAge(
       document.generatedAt,
@@ -172,6 +204,12 @@ export async function createDesiredStateSource(options: {
     } else if (state.status === 'loaded' && state.lastRead === 'ok') {
       logger.info(`${about}: loaded, generated ${state.generatedAt}`);
     }
+    const input = state.input;
+    if (input?.status === 'loaded' && !input.document.environments.length) {
+      logger.warn(
+        `${about}: it lists no environment, every deployment will count as unmanaged`,
+      );
+    }
   }
 
   if (sources.size) {
@@ -180,12 +218,15 @@ export async function createDesiredStateSource(options: {
       // The documents live in memory: every instance reads its own.
       scope: 'local',
       frequency: { minutes: frequencyMinutes },
-      timeout: { minutes: timeoutMinutes },
+      // The reads run side by side, each under `timeoutMinutes`: one minute more holds them all, however many.
+      timeout: { minutes: timeoutMinutes + 1 },
       fn: async signal => {
-        for (const [organization, source] of sources) {
-          await source.refresh(signal);
-          report(organization);
-        }
+        await Promise.all(
+          [...sources].map(async ([organization, source]) => {
+            await source.refresh(signal);
+            report(organization);
+          }),
+        );
         onRefresh?.();
       },
     });
