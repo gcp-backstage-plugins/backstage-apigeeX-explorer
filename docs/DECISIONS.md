@@ -13,6 +13,8 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-25 | `drift.same-value` | The same value written differently (one service account in two spellings, a list in another order) is not a drift. Clarifies `drift.policy`, which stays in force; #126, PR #141. | Operator, decision sheet of 2026-12-25, question 14 (orchestrator relay) | in force |
+| 2026-12-25 | `drift.not-checked` | An environment that is not read shows "not checked"; #125. | Operator, decision sheet of 2026-12-25, question 14 (orchestrator relay) | in force |
 | 2026-12-25 | `ui.explorer-page` | The frontend has its own page, `/apigee-explorer`, with an entry in the menu; #23, PR #152. | Operator, decision sheet of 2026-12-25, question 18 (orchestrator relay) | in force |
 | 2026-12-25 | `deps.backstage-ui-packages` | The frontend depends on the four Backstage packages `@backstage/ui`, `@backstage/plugin-catalog-react`, `@backstage/catalog-model` and `@backstage/core-plugin-api`; #22, PR #152. | Operator, decision sheet of 2026-12-25, question 18 (orchestrator relay) | in force |
 | 2026-12-25 | `annotations.lifecycle-exception` | Lifecycle exceptions set by annotation are ignored by default: they count only with `apigeeExplorer.annotations.lifecycleExceptions: true`; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |

@@ -21,11 +21,15 @@ export const FLOW_HOOK_POINTS = [
  * @public
  */
 export const DESIRED_STATE_COMPARED_RESOURCES = {
-  proxy: { collection: 'proxies', identity: 'name', attributes: ['revision'] },
+  proxy: {
+    collection: 'proxies',
+    identity: 'name',
+    attributes: ['revision', 'serviceAccount'],
+  },
   sharedFlow: {
     collection: 'sharedFlows',
     identity: 'name',
-    attributes: ['revision'],
+    attributes: ['revision', 'serviceAccount'],
   },
   targetServer: {
     collection: 'targetServers',

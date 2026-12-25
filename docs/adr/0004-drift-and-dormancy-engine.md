@@ -67,8 +67,8 @@ into the engine" (`.harness/docs/ESSENTIALS.md`).
 
      | Resource (per environment unless said) | Identity | Compared attributes |
      |---|---|---|
-     | API proxy deployment | proxy name | presence; `revision` |
-     | Shared-flow deployment | shared flow name | presence; `revision` |
+     | API proxy deployment | proxy name | presence; `revision`, `serviceAccount` |
+     | Shared-flow deployment | shared flow name | presence; `revision`, `serviceAccount` |
      | Target server | name | presence; `host`, `port`, `enabled`, `protocol`, `tls.enabled`, `tls.clientAuthEnabled`, `tls.ignoreValidationErrors`, `tls.enforce`, `tls.protocols`, `tls.ciphers`, `tls.keyStore`, `tls.keyAlias`, `tls.trustStore`, `tls.commonName.value`, `tls.commonName.wildcardMatch` |
      | Flow hook | hook point (`PreProxyFlowHook`, `PostProxyFlowHook`, `PreTargetFlowHook`, `PostTargetFlowHook`) | attached shared flow (or none) |
      | Key value map (names only; environment, organisation and proxy scope) | scope + name | presence |
@@ -326,6 +326,19 @@ unchanged, and `drift.exclusions[]` does not apply to it.
 The API serves it since LOT-011 (issue #20), with "not checked: conflict" for a proxy claimed by several Spaces; the
 screens are issue #23. The API gives the engine, as known environments, the configured ones and every one the collection
 names.
+
+## Amendment, issue #126 (2026-12-24): the service account of a deployment
+
+`serviceAccount` is a compared attribute of a proxy and of a shared-flow deployment (table of §5). The REST API
+definition writes one account two ways: `Deployment.serviceAccount` is `projects/-/serviceAccounts/{email}`, the
+`serviceAccount` parameter of `deploy` is the bare `{ACCOUNT_ID}@{PROJECT}.iam.gserviceaccount.com`. That exact prefix
+is removed on both sides and the e-mails are compared exactly; the report shows the values as written. A prefix that
+names a project (`projects/{PROJECT_ID}/serviceAccounts/…`, a form of the IAM API that the Apigee reference does not
+show) is not removed: it is `changed`, with a hint. **Accepted** (`docs/DECISIONS.md` › `drift.same-value`), a
+clarification of `drift.policy`. One difference from the other attributes: when the document declares it and the response has none, it is
+not `changed`, it is listed under `unobserved` on the finding, which is then `unknown` (`attribute-not-observed`)
+unless another attribute already makes it `changed`. Never `in-sync`. The reason: no reference says that the listings
+fill the field, so its absence proves neither a gap nor a match. It does not count as a deviation.
 
 ## Amendment, PR #140 (2026-12-24): environments that are not checked
 

@@ -486,3 +486,16 @@ request when the answer omits them.
   and the reason class is stored. A failure of an organisation-level or per-proxy read, a response of an unexpected
   shape, or no readable environment still fails the run.
 
+## Amendment, issue #126 (2026-12-24): `Deployment.serviceAccount`
+
+Source: the REST API definition (`https://apigee.googleapis.com/$discovery/rest?version=v1`, revision 20261212).
+
+- `Deployment.serviceAccount`: "The full resource name of Cloud IAM Service Account that this deployment is using, eg,
+  `projects/-/serviceAccounts/{email}`."
+- `organizations.deployments.list` and `organizations.environments.deployments.list`, for proxies and, with
+  `sharedFlows=true`, for shared flows, answer with a list of `Deployment`. Unlike `state`, `errors`, `instances`,
+  `pods` and `routeConflicts`, the field is not marked "displayed only when viewing deployment status". No new call
+  and no new permission.
+- **Unverified:** whether those listings actually fill it. The items observed for M7 did not carry it, and it is not
+  known whether those deployments had a service account. To check with one recorded response of a deployment made with
+  a service account; until then an absent value is `unknown` in drift (ADR 0004).

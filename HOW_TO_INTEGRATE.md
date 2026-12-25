@@ -84,6 +84,11 @@ kind can be left out (for example flow hooks, if they are not codified): none of
 But an item that exists in Apigee and is absent from the document is still reported as `unmanaged`, a deviation,
 unless you exclude it explicitly in the plugin configuration (`apigeeExplorer.drift.exclusions[]`, with a reason).
 
+If your IaC sets the service account a proxy or a shared flow is deployed with, declare it as `serviceAccount`
+(schema 1.1), as the bare e-mail your IaC holds or as `projects/-/serviceAccounts/<service-account-email>`: both are
+the same account. A resource name with a project id in place of the `-` is reported as a difference. Where you deploy without one, leave the property out. The drift report that shows it is
+planned (issues #28 and #20).
+
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,
 with the Apigee API field each attribute is compared with, in [`schemas/README.md`](schemas/README.md). Only the
 identity fields are required (the header, the organization, the environment names, the `name` of each resource, the

@@ -202,3 +202,8 @@ The first additive minor (§6). `spaces[].allowedEnvironments`: optional, at lea
 for both documents; a 1.0 document is read as before. A document that uses a 1.1 property says `"1.1"`: an earlier
 reader then ignores the property with a warning, and refuses the document if it says `"1.0"`. A validator holding a
 copy of the 1.0 JSON Schema rejects the new property (`additionalProperties: false`): update the copy first.
+
+## Amendment, issue #126 (2026-12-24): `serviceAccount` in schema 1.1
+
+`environments[].proxies[].serviceAccount` and `environments[].sharedFlows[].serviceAccount`, optional non-empty
+strings, join the content of §8 (compared attributes of ADR 0004 §5). Part of the same minor 1.1.

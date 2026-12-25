@@ -479,6 +479,7 @@
       "proxies": [
         {
           "name": "orders-api",
+          "serviceAccount": "projects/-/serviceAccounts/<service-account-email>",
           "revision": "6",
           "sourceUrl": "https://git.example/my-org/iac/proxies/orders-api",
           "keyValueMaps": [
@@ -495,6 +496,7 @@
         },
         {
           "name": "legacy-orders-api",
+          "serviceAccount": "projects/-/serviceAccounts/<service-account-email>",
           "revision": "12",
           "sourceUrl": "https://git.example/my-org/iac/proxies/legacy-orders-api"
         },
@@ -515,6 +517,7 @@
         },
         {
           "name": "flaky-api",
+          "serviceAccount": "projects/-/serviceAccounts/<service-account-email>",
           "revision": "9",
           "sourceUrl": "https://git.example/my-org/iac/proxies/flaky-api"
         },
@@ -652,6 +655,7 @@
       "sharedFlows": [
         {
           "name": "common-auth",
+          "serviceAccount": "projects/-/serviceAccounts/<service-account-email>",
           "revision": "3"
         },
         {

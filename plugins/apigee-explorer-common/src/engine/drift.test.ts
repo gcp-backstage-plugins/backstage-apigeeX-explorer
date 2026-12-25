@@ -368,7 +368,7 @@ describe('computeDrift: compared attributes', () => {
       );
       const f = one(report, resourceType, 'x');
       expect(f.kind).toBe('in-sync');
-      expect(f.notDeclared).toEqual(['revision']);
+      expect(f.notDeclared).toEqual(['revision', 'serviceAccount']);
       expect(report.counts.deviations).toBe(0);
     },
   );

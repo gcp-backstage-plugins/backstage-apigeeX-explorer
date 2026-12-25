@@ -98,8 +98,8 @@ included.
 | `coverage.environments[]`, `coverage.resourceTypes[]` | no | what your export says it covers; informational only |
 | `keyValueMaps[].name` | no | organization-scope key value map names (presence) |
 | `environments[].name` | yes | environment name, listed once |
-| `environments[].proxies[]`: `name` (yes), `revision`, `sourceUrl`, `keyValueMaps[].name` | no | proxy deployments; `sourceUrl` (http or https) feeds the "IaC source" link and is not compared |
-| `environments[].sharedFlows[]`: `name` (yes), `revision` | no | shared-flow deployments |
+| `environments[].proxies[]`: `name` (yes), `revision`, `serviceAccount`, `sourceUrl`, `keyValueMaps[].name` | no | proxy deployments; `sourceUrl` (http or https) feeds the "IaC source" link and is not compared |
+| `environments[].sharedFlows[]`: `name` (yes), `revision`, `serviceAccount` | no | shared-flow deployments |
 | `environments[].targetServers[]`: `name` (yes) and the attributes in the table below | no | target servers |
 | `environments[].flowHooks[]`: `point` (yes), `sharedFlow` | no | flow hooks; `point` is one of `PreProxyFlowHook`, `PostProxyFlowHook`, `PreTargetFlowHook`, `PostTargetFlowHook`; a hook declared without `sharedFlow` has its attachment not managed (nothing is compared); a hook point with nothing attached in Apigee is never reported |
 | `environments[].keyValueMaps[].name` | no | environment-scope key value map names (presence) |
@@ -132,6 +132,7 @@ never compared; `keyStore`, `keyAlias` and `trustStore` are resource identifiers
 | `flowHooks[].point` | `FlowHook.flowHookPoint` | [flowhooks](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.flowhooks) |
 | `flowHooks[].sharedFlow` | `FlowHook.sharedFlow` | same |
 | `proxies[].revision`, `sharedFlows[].revision` | `revision` of a deployment | [deployments.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.deployments/list) |
+| `proxies[].serviceAccount`, `sharedFlows[].serviceAccount` (since 1.1) | `serviceAccount` of a deployment: the bare e-mail or `projects/-/serviceAccounts/<email>`, one account either way (that exact prefix is removed on both sides); a project id in place of `-` is a difference. Declared and not reported by Apigee: `unknown`, never in sync | [Deployment and `deploy`, REST API definition](https://apigee.googleapis.com/$discovery/rest?version=v1) |
 | `keyValueMaps[].name` (organization, environment, proxy scope) | names from `keyvaluemaps.list` (never the entries) | [apis.keyvaluemaps.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apis.keyvaluemaps/list) |
 
 Presence (an item's `name`, or a hook's `point`) is compared for every resource. The list of compared attributes is
