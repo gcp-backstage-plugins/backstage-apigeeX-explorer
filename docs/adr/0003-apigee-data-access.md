@@ -514,3 +514,13 @@ Source:
 paged with `startKey` and `count`; the response carries no page token, so a full page means there may be more. "If the
 resource has the `space` attribute set, the response may not return all resources": grant at organisation level (§9).
 A refused or truncated read is `partial`, never `complete`.
+
+## Amendment, issue #154 (2026-12-25): the API products are listed when asked
+
+With `apigeeExplorer.drift.compareApiProducts` on, and only then, the client calls a fourteenth method,
+[`organizations.apiproducts.list`](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list)
+(`apigee.apiproducts.list` on the organisation), with `expand=true`, `count=1000` ("The limit is 1000") and, past a
+full page, `startKey`, the name of the product the next page starts with (the parameter "gets a list of API products
+starting with a specific API product"; the repeated product is counted once). At most 20 pages. A refused or failed
+read, or the bound reached, leaves the products `partial` (warning `api-products-partial`) and the rest of the
+inventory whole. The page warns that a resource with the `space` attribute may be left out.

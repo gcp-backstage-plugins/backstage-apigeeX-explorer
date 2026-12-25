@@ -111,6 +111,7 @@ export interface Config {
       maxDesiredAgeHours?: number;
       /**
        * Compare API products with the `apiProducts` of the desired state. Off: they are neither read nor reported.
+       * On: the inventory collector reads them (`apigee.apiproducts.list` on the organisation).
        * @default false
        */
       compareApiProducts?: boolean;

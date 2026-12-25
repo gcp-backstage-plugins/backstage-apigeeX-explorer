@@ -4,6 +4,12 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### The API products are read when their comparison is on (#154)
+
+- With `apigeeExplorer.drift.compareApiProducts: true` the inventory collector also reads the API products: grant
+  `apigee.apiproducts.list` on the organisation. A refused read is said and does not fail the inventory. Nothing shows
+  the comparison yet.
+
 ### The first screens (#22, #23)
 
 - The frontend plugin adds the page `/apigee-explorer` with a navigation entry, a tab on the `System` of a Space and a
