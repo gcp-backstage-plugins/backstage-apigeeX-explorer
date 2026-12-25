@@ -339,10 +339,12 @@ The plugin reads the configured environments only (ADR 0003). Nothing about the 
   servers, flow hooks or key value maps) is not listed unless it is named otherwise; with a truncated listing
   (`coverage: partial`) a name may be missing too.
 
-## Amendment, LOT-034 (2026-12-25), PROPOSED, awaiting the operator: exceptions set by annotation are a setting
+## Amendment, LOT-034 (2026-12-25): exceptions set by annotation are a setting
 
-Section 6 takes a lifecycle exception from `spaces.json` or from the annotation of an entity. Proposed: the annotation
-is taken only when `apigeeExplorer.annotations.lifecycleExceptions` is `true`, **off by default**, because it is for
-whoever can write a catalog entity to set. When on, it applies only to a proxy placed in the entity's own Space, and two
-different classes there apply neither. `spaces.json` is unchanged.
+Section 6 takes a lifecycle exception from `spaces.json` or from the annotation of an entity. **Accepted**
+(`docs/DECISIONS.md` › `annotations.lifecycle-exception`): the annotation is taken only when
+`apigeeExplorer.annotations.lifecycleExceptions` is `true`, **off by default**, because it is for whoever can write a
+catalog entity to set. `spaces.json` is unchanged.
 
+**Proposed, awaiting the operator:** when on, it applies only to a proxy placed in the entity's own Space, and two
+different classes there apply neither.

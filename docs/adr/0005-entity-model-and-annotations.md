@@ -270,10 +270,12 @@ otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" fo
   (`plugins/catalog-node/src/catalogService.ts` of `backstage/backstage` at v1.57.4;
   [auth service](https://backstage.io/docs/backend-system/core-services/auth)). The filter asks for the annotation keys
   of §2 (`CATALOG_FILTER_EXISTS` of `@backstage/catalog-client`), 500 entities a page, at most 50 000.
+- **Accepted** (`docs/DECISIONS.md` › `annotations.lifecycle-exception`, `deps.catalog-node`): lifecycle exceptions
+  of annotations are taken only with `apigeeExplorer.annotations.lifecycleExceptions: true`, off by default (ADR 0004,
+  amendment LOT-034); the catalog is read with `@backstage/plugin-catalog-node`.
 - **Proposed, awaiting the operator:**
   - the organisation annotation is required, with several organisations, on an entity **that names proxies**; a `System`
     without it and without proxy names still declares its Space;
-  - lifecycle exceptions of annotations are taken only with `apigeeExplorer.annotations.lifecycleExceptions: true`,
-    off by default (ADR 0004, amendment LOT-034). When on, one counts only for a proxy placed in the entity's own
-    Space, and two different classes there give none (`checkAnnotationClaims` of `-common`);
+  - with the setting on, an exception counts only for a proxy placed in the entity's own Space, and two different
+    classes there give none (`checkAnnotationClaims` of `-common`);
   - the refresh period is `schedules.spaces`, shared with `spaces.json`.
