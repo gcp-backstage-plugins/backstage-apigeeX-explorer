@@ -366,6 +366,16 @@ describe('CatalogAnnotationsSource', () => {
     expect(state.fetchedAt).toBe(before.fetchedAt);
   });
 
+  it('says so when a read that had annotations now finds none', async () => {
+    let items = CATALOG;
+    const s = source(async () => ({ items, pageInfo: {}, totalItems: 0 }));
+    expect((await s.refresh()).emptied).toBe(false);
+    items = [];
+
+    expect((await s.refresh()).emptied).toBe(true);
+    expect((await s.refresh()).emptied).toBe(false);
+  });
+
   it('gives up on a catalog that does not answer', async () => {
     const state = await source(() => new Promise(() => {}), {
       timeoutMs: 20,

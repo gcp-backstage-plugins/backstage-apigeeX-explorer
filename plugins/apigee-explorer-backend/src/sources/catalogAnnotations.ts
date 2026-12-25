@@ -245,10 +245,17 @@ export interface CatalogAnnotationsState {
   stale: boolean;
   /** Absent until a first read succeeded. */
   annotations?: CatalogAnnotations;
+  /** The last read found no claim at all where the one before had some. */
+  emptied?: boolean;
   fetchedAt?: string;
   checkedAt?: string;
   errorClass?: string;
 }
+
+const hasClaims = (annotations: CatalogAnnotations | undefined) =>
+  [...(annotations?.byOrganization.values() ?? [])].some(
+    o => o.spaces.length || o.lifecycleExceptions.length,
+  );
 
 export class TooManyEntitiesError extends Error {
   constructor() {
@@ -311,6 +318,7 @@ export class CatalogAnnotationsSource {
       this.state = {
         stale: false,
         annotations,
+        emptied: hasClaims(this.state.annotations) && !hasClaims(annotations),
         fetchedAt: now,
         checkedAt: now,
       };
@@ -327,26 +335,26 @@ export class CatalogAnnotationsSource {
     return this.state;
   }
 
-  private async readEntities(signal: AbortSignal): Promise<Entity[]> {
+  private async queryPage(cursor: string | undefined) {
     const { catalog, auth } = this.options;
+    return catalog.queryEntities(
+      cursor
+        ? { cursor, limit: CATALOG_PAGE_SIZE, fields: FIELDS }
+        : {
+            filter: FILTER,
+            fields: FIELDS,
+            limit: CATALOG_PAGE_SIZE,
+            totalItems: 'exclude',
+          },
+      { credentials: await auth.getOwnServiceCredentials() },
+    );
+  }
+
+  private async readEntities(signal: AbortSignal): Promise<Entity[]> {
     const entities: Entity[] = [];
     let cursor: string | undefined;
     do {
-      const page = await raceAbort(
-        (async () =>
-          catalog.queryEntities(
-            cursor
-              ? { cursor, limit: CATALOG_PAGE_SIZE, fields: FIELDS }
-              : {
-                  filter: FILTER,
-                  fields: FIELDS,
-                  limit: CATALOG_PAGE_SIZE,
-                  totalItems: 'exclude',
-                },
-            { credentials: await auth.getOwnServiceCredentials() },
-          ))(),
-        signal,
-      );
+      const page = await raceAbort(this.queryPage(cursor), signal);
       entities.push(...page.items);
       if (entities.length > MAX_ENTITIES) throw new TooManyEntitiesError();
       cursor = page.pageInfo.nextCursor;
@@ -377,6 +385,11 @@ function report(logger: LoggerService, state: CatalogAnnotationsState) {
   logger.info(
     `Annotation source: ${spaces.size} Space(s) and ${proxies} proxy name(s) read from the catalog`,
   );
+  if (state.emptied) {
+    logger.warn(
+      'Annotation source: the catalog has no annotated entity left and it had some: check that it is complete',
+    );
+  }
   for (const w of annotations.warnings.slice(0, LOGGED_WARNINGS)) {
     logger.warn(
       `Annotation source: ${w.code} on ${w.entity}${

@@ -266,7 +266,7 @@ otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" fo
 
 - **API:** `catalogServiceRef` of `@backstage/plugin-catalog-node`, method `queryEntities`, with
   `auth.getOwnServiceCredentials()`
-  ([source at v1.57.4](https://github.com/backstage/backstage/blob/v1.57.4/plugins/catalog-node/src/catalogService.ts),
+  (`plugins/catalog-node/src/catalogService.ts` of `backstage/backstage` at v1.57.4;
   [auth service](https://backstage.io/docs/backend-system/core-services/auth)). The filter asks for the annotation keys
   of §2 (`CATALOG_FILTER_EXISTS` of `@backstage/catalog-client`), 500 entities a page, at most 50 000.
 - **Proposed, awaiting the operator:**
