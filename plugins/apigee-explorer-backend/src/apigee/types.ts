@@ -7,7 +7,7 @@ import type {
   RawSharedFlowsList,
   RawTargetServer,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import type { ApigeeNotFoundError } from './errors';
+import type { ApigeeClientError } from './errors';
 
 /** Optional second argument of every read: a signal that cancels the call (and its retries). */
 export interface ReadOptions {
@@ -49,16 +49,26 @@ export interface CollectOptions {
    * return makes the snapshot `partial` (ADR 0003 section 9).
    */
   alsoNamedProxies?: string[];
+  /** Called at each HTTP attempt: the count of a run that fails. */
+  onRequest?: () => void;
+  /** Revision metadata already known (ADR 0003 decision 5): a hit is not read; what is read is handed over. */
+  revisionCache?: {
+    get(proxy: string, revision: string): RawApiProxyRevision | undefined;
+    add(revision: RawApiProxyRevision): void;
+  };
 }
 
 /** The result of a collection run. */
 export interface InventoryCollection {
   snapshot: ObservedSnapshot;
   warnings: InventoryWarning[];
-  /** Environments named by the configuration that the organisation does not have: left out of the snapshot. */
+  /**
+   * Configured environments left out of the snapshot: the organisation does not have them (404), or a read of them
+   * was refused or failed.
+   */
   environmentErrors: Array<{
     environment: string;
-    error: ApigeeNotFoundError;
+    error: ApigeeClientError;
   }>;
   /** HTTP attempts made by the run, retries included. */
   requests: number;
