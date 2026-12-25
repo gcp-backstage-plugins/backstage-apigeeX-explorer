@@ -4,6 +4,13 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### The first screens (#22, #23)
+
+- The frontend plugin adds the page `/apigee-explorer` with a navigation entry, a tab on the `System` of a Space and a
+  card (names only) on entities that name a proxy ([playbook](HOW_TO_INTEGRATE.md#the-screens)).
+- The entry and the tab are visible to everybody; without `apigee-explorer.read` they say "no access".
+- New peer dependency of the frontend package: `@backstage/ui`; the application imports its style sheet.
+
 ### The backend serves a read API (#20)
 
 - New routes under `/api/apigee-explorer/v1` ([playbook](HOW_TO_INTEGRATE.md#the-read-api)). **With Backstage

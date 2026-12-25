@@ -49,8 +49,8 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)). Today the backend plugin checks its
 configuration, reads `spaces.json` when a source is configured, reads the annotated entities of the catalog, stores
 an inventory of the configured organisations on a schedule, and serves it, with the Spaces and the matrix, through a
-read API. The `desired-state.json` reader and the drift engine are written and tested, but the plugin does not call
-them yet.
+read API. The frontend shows it: a page of the Spaces and the matrix of a Space, also as a tab of its `System`. The
+`desired-state.json` reader and the drift engine are written and tested, but the plugin does not call them yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
@@ -70,16 +70,16 @@ them yet.
 | Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Yes |
 | Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Not yet |
 
-Not there yet: the screens, drift in the API and the dormancy engine.
+Not there yet: the content of the entity card, drift in the API and on the screens, and the dormancy engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
-  <img src="docs/diagrams/architecture.svg" width="100%" alt="What Apigee X explorer is made of. The plugins folder holds four packages: the frontend plugin (no screen yet), the catalog module (empty) and the backend plugin plug into the adopter's Backstage app; frontend and backend import the common package. The backend holds a GET client for the Apigee X Management API, called by the inventory task. The common package generates schemas; fixtures and templates are used by the tests. The workflows run scripts and the vendored harness checks, and call the workflows of the Belayline repository.">
+  <img src="docs/diagrams/architecture.svg" width="100%" alt="What Apigee X explorer is made of. The plugins folder holds four packages: the frontend plugin (a page, a Space tab and a card), the catalog module (empty) and the backend plugin plug into the adopter's Backstage app; frontend and backend import the common package. The backend holds a GET client for the Apigee X Management API, called by the inventory task. The common package generates schemas; fixtures and templates are used by the tests. The workflows run scripts and the vendored harness checks, and call the workflows of the Belayline repository.">
 </picture>
 
 | Part | Role | Linked to |
 |---|---|---|
-| `plugins/apigee-explorer` | Frontend plugin: registers, no screen yet | Plugs into the adopter's Backstage app; imports the common package |
+| `plugins/apigee-explorer` | Frontend plugin: a page of the Spaces, the matrix of a Space (also a tab of its `System`), a card that names proxies | Plugs into the adopter's Backstage app; imports the common package |
 | `plugins/catalog-backend-module-apigee-explorer` | Optional catalog module: registers, empty | Plugs into the adopter's Backstage app |
 | `plugins/apigee-explorer-backend` | Backend plugin: configuration check, read API, `spaces.json` and catalog annotation sources, read-only Apigee client, inventory collector and snapshot store | Plugs into the adopter's Backstage app; imports the common package; reads the Apigee X Management API and writes to PostgreSQL |
 | `plugins/apigee-explorer-common` | Configuration reader, contracts (Zod), data model, engines | Generates `schemas/` |

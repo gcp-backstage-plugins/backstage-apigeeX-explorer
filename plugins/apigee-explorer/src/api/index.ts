@@ -1,0 +1,114 @@
+/**
+ * Client of the read API of the backend (`/api/apigee-explorer/v1`), through the discovery and the authenticated fetch
+ * of the host application. The answers are typed with the contracts of `-common`. An error carries the code and details
+ * of the envelope `{ error: { code, message, details? } }`, `HTTP_<status>` without one, `NETWORK` without an answer,
+ * or `INVALID_ANSWER` for a success that cannot be read.
+ */
+import {
+  createApiRef,
+  DiscoveryApi,
+  FetchApi,
+} from '@backstage/core-plugin-api';
+import {
+  APIGEE_EXPLORER_PLUGIN_ID,
+  SpaceMatrixResponse,
+  SpacesResponse,
+  StatusResponse,
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+
+/** @public */
+export interface ApigeeListQuery {
+  organization?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/** @public */
+export interface ApigeeExplorerApi {
+  getStatus(): Promise<StatusResponse>;
+  listSpaces(query: ApigeeListQuery): Promise<SpacesResponse>;
+  getSpaceMatrix(
+    spaceId: string,
+    query: ApigeeListQuery,
+  ): Promise<SpaceMatrixResponse>;
+}
+
+/** @public */
+export const apigeeExplorerApiRef = createApiRef<ApigeeExplorerApi>({
+  id: 'plugin.apigee-explorer.api',
+});
+
+/** An error of the API. @public */
+export class ApigeeApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status?: number,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = 'ApigeeApiError';
+  }
+}
+
+function search(query: ApigeeListQuery): string {
+  const params = new URLSearchParams();
+  for (const key of ['organization', 'limit', 'offset'] as const) {
+    const value = query[key];
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+/** @public */
+export class ApigeeExplorerClient implements ApigeeExplorerApi {
+  constructor(
+    private readonly deps: { discoveryApi: DiscoveryApi; fetchApi: FetchApi },
+  ) {}
+
+  getStatus() {
+    return this.get<StatusResponse>('/v1/status');
+  }
+
+  listSpaces(query: ApigeeListQuery) {
+    return this.get<SpacesResponse>(`/v1/spaces${search(query)}`);
+  }
+
+  getSpaceMatrix(spaceId: string, query: ApigeeListQuery) {
+    return this.get<SpaceMatrixResponse>(
+      `/v1/spaces/${encodeURIComponent(spaceId)}/matrix${search(query)}`,
+    );
+  }
+
+  private async get<T>(path: string): Promise<T> {
+    let response: Response;
+    try {
+      const base = await this.deps.discoveryApi.getBaseUrl(
+        APIGEE_EXPLORER_PLUGIN_ID,
+      );
+      response = await this.deps.fetchApi.fetch(`${base}${path}`);
+    } catch {
+      throw new ApigeeApiError('NETWORK', 'The backend could not be reached');
+    }
+    const body = await response.json().catch(() => undefined);
+    if (!response.ok) {
+      const error = body?.error;
+      throw new ApigeeApiError(
+        typeof error?.code === 'string'
+          ? error.code
+          : `HTTP_${response.status}`,
+        typeof error?.message === 'string' ? error.message : 'Request failed',
+        response.status,
+        error?.details,
+      );
+    }
+    if (typeof body?.status !== 'string') {
+      throw new ApigeeApiError(
+        'INVALID_ANSWER',
+        'The answer of the backend cannot be read',
+      );
+    }
+    return body as T;
+  }
+}

@@ -203,7 +203,7 @@ def functional(dark):
     s.arrow([(770, 640), (770, 890)], start=snap, end=engines)
     s.text(690, 700, "what is", size=18)
 
-    s.text(60, 1112, "Not there yet: screens, drift in the API, dormancy.", size=20, color="stop")
+    s.text(60, 1112, "Not there yet: card content, drift in the API, dormancy.", size=20, color="stop")
     return s.doc()
 
 
@@ -217,7 +217,7 @@ def architecture(dark):
     apigee = s.box(720, 110, 180, 80, "Apigee X\nManagement API", fill="violet", dashed=True)
 
     s.frame(40, 270, 860, 390, "plugins/")
-    fe = s.box(60, 322, 250, 130, "apigee-explorer\nfrontend plugin:\nregisters, no screen yet", fill="blue", size=19)
+    fe = s.box(60, 322, 250, 130, "apigee-explorer\nfrontend plugin:\nSpaces page and\nmatrix", fill="blue", size=19)
     mod = "catalog-backend-\nmodule-apigee-explorer\nregisters, empty"
     cat = s.box(335, 322, 250, 130, mod, fill="blue", size=19)
     be = s.box(610, 322, 270, 130, "apigee-explorer-backend\nconfig check, read API,\ninventory to PostgreSQL", fill="green", size=19)

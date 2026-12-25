@@ -13,6 +13,8 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-25 | `ui.explorer-page` | The frontend has its own page, `/apigee-explorer`, with an entry in the menu; #23, PR #152. | Operator, decision sheet of 2026-12-25, question 18 (orchestrator relay) | in force |
+| 2026-12-25 | `deps.backstage-ui-packages` | The frontend depends on the four Backstage packages `@backstage/ui`, `@backstage/plugin-catalog-react`, `@backstage/catalog-model` and `@backstage/core-plugin-api`; #22, PR #152. | Operator, decision sheet of 2026-12-25, question 18 (orchestrator relay) | in force |
 | 2026-12-25 | `annotations.lifecycle-exception` | Lifecycle exceptions set by annotation are ignored by default: they count only with `apigeeExplorer.annotations.lifecycleExceptions: true`; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
 | 2026-12-25 | `deps.catalog-node` | The backend depends on `@backstage/plugin-catalog-node` to read the catalog; #19, PR #147. | Operator, decision sheet of 2026-12-25, question 15 (orchestrator relay) | in force |
 | 2026-12-23 | `packages.publication` | The npm organisation `gcp-backstage` exists (created by the operator; the registry answers 200 for its scope), so the condition of this key and of `packages.npm-scope` is met; publishing still needs the operator's approval, the packages stay `private: true`; #123, #41, #2. | Operator, 2026-12-23 (orchestrator relay; gcp-backstage-plugins/backstage-apigeeX-explorer#2 comment) | in force |
@@ -67,3 +69,5 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   revisions name; `/inventory` accepts any service principal the permission allows, not only the catalog's.
 - `collector.spaces-names` (2026-12-25, #20): the proxy names of `spaces.json` are given to the collector only with one
   organisation configured, since the file names none.
+- `ui.matrix-loading` (2026-12-25, #23): the screen reads every page of a Space and searches and filters itself, fifty
+  rows drawn at a time; the API gets no search parameter.

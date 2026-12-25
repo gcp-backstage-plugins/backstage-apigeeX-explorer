@@ -1,0 +1,174 @@
+/** One row per proxy or shared flow, one column per environment; the first column stays in view. */
+import {
+  Cell as TableCell,
+  Column,
+  Flex,
+  Row as TableRow,
+  TableBody,
+  TableHeader,
+  TableRoot,
+  Text,
+} from '@backstage/ui';
+import type { CSSProperties } from 'react';
+import { day } from './format';
+import { Cell, isOutside, MatrixData, Row, rowKey } from './matrixModel';
+
+const NAME_WIDTH = 'min(16rem, 40vw)';
+const ENVIRONMENT_REM = 11;
+
+const sticky: CSSProperties = {
+  position: 'sticky',
+  left: 0,
+  zIndex: 1,
+  background: 'var(--bui-bg-app)',
+  borderRight: '1px solid var(--bui-border-2)',
+};
+const wrap: CSSProperties = { overflowWrap: 'anywhere', whiteSpace: 'normal' };
+
+const Warning = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill="currentColor"
+    aria-hidden="true"
+    style={{ flex: 'none' }}
+  >
+    <path d="M12 2 23 21H1L12 2Zm-1 7v6h2V9h-2Zm0 8v2h2v-2h-2Z" />
+  </svg>
+);
+
+type Old = { collectedAt: string; revisions: string[] };
+
+function CellText(props: { cell: Cell; outside: boolean; old?: Old }) {
+  const { cell, outside, old } = props;
+  if (cell.status === 'absent') return <Text color="secondary">Absent</Text>;
+  return (
+    <Flex direction="column" gap="1">
+      {cell.status === 'deployed' ? (
+        cell.revisions.map(r => (
+          <div key={r.revision}>
+            <Text weight="bold">Revision {r.revision}</Text>{' '}
+            {r.deployStartTime ? (
+              <span style={{ display: 'block', whiteSpace: 'nowrap' }}>
+                <Text color="secondary">{day(r.deployStartTime)}</Text>
+              </span>
+            ) : null}
+          </div>
+        ))
+      ) : (
+        <Text weight="bold">
+          {cell.reason === 'environment-not-collected'
+            ? 'Not read'
+            : 'Unknown: partial inventory'}
+        </Text>
+      )}
+      {old ? (
+        <Text color="secondary">
+          Old data of {day(old.collectedAt)}: revision{' '}
+          {old.revisions.join(', ')}
+        </Text>
+      ) : null}
+      {outside ? (
+        // Words and an icon, in the colour of the text: the warning colour of the theme is too light to be read.
+        <Flex
+          gap="1"
+          align="start"
+          style={{
+            borderLeft: '3px solid currentColor',
+            paddingLeft: 4,
+          }}
+        >
+          <Warning />
+          <Text>Outside allowed environments</Text>
+        </Flex>
+      ) : null}
+    </Flex>
+  );
+}
+
+function marks(row: Row): string[] {
+  return [
+    ...(row.kind === 'sharedFlow' ? ['Shared flow'] : []),
+    ...(row.listed ? [] : ['Not in the proxy list']),
+    ...(row.revisionSkew === 'yes' ? ['Revisions differ'] : []),
+    ...(row.revisionSkew === 'unknown' ? ['Revisions not comparable'] : []),
+  ];
+}
+
+export function MatrixTable(props: {
+  label: string;
+  environments: MatrixData['environments'];
+  rows: Row[];
+  /** The environments of the Space; absent: no restriction. */
+  allowed?: string[];
+  old: Map<string, Old>;
+}) {
+  const { environments, rows, allowed, old } = props;
+  return (
+    // Reachable and scrollable by keyboard when the columns do not fit.
+    <div
+      role="region"
+      aria-label={`${props.label}, scrollable`}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      style={{ overflowX: 'auto', maxWidth: '100%' }}
+    >
+      <TableRoot
+        aria-label={props.label}
+        style={{
+          minWidth: `calc(${NAME_WIDTH} + ${
+            environments.length * ENVIRONMENT_REM
+          }rem)`,
+        }}
+      >
+        <TableHeader>
+          <Column
+            id="name"
+            isRowHeader
+            style={{ ...sticky, zIndex: 2, width: NAME_WIDTH }}
+          >
+            Name
+          </Column>
+          {environments.map(environment => (
+            <Column
+              key={environment.name}
+              id={`env-${environment.name}`}
+              style={{ width: `${ENVIRONMENT_REM}rem` }}
+            >
+              {environment.name}
+              {environment.collected ? '' : ' (not read)'}
+            </Column>
+          ))}
+        </TableHeader>
+        <TableBody>
+          {rows.map(row => (
+            <TableRow key={rowKey(row)} id={rowKey(row)}>
+              <TableCell style={sticky}>
+                <div style={wrap}>
+                  <Text weight="bold">{row.name}</Text>
+                  {marks(row).map(mark => (
+                    <div key={mark}>
+                      <Text color="secondary">{mark}</Text>
+                    </div>
+                  ))}
+                </div>
+              </TableCell>
+              {row.cells.map(cell => (
+                <TableCell key={cell.environment}>
+                  <div style={wrap}>
+                    <CellText
+                      cell={cell}
+                      outside={isOutside(allowed, row, cell)}
+                      old={old.get(`${rowKey(row)}\n${cell.environment}`)}
+                    />
+                  </div>
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </TableRoot>
+    </div>
+  );
+}
