@@ -24,6 +24,7 @@ import {
 import { ProxyCard } from '../ProxyCard';
 import { ExplorerPage } from '../ExplorerPage';
 import { SpaceView } from '../SpaceView';
+import { driftMarks, filterRows } from '../matrixModel';
 import { REASON_TEXT } from './labels';
 
 const configured = (
@@ -67,6 +68,9 @@ const stale = (): Partial<ApigeeExplorerApi> => {
       ),
   };
 };
+
+/** Not a web address: it must not become a link. */
+const SCRIPT_URL = ['javascript', 'alert(1)'].join(':');
 
 const section = () => screen.findByRole('region', { name: 'Drift' });
 const base = () => driftFindings();
@@ -138,11 +142,13 @@ describe('the drift of a Space', () => {
   });
 
   it('keeps the count exact and the deviations first over several pages', async () => {
-    const one = driftFindings().find(f => f.kind === 'changed')!;
-    const same = driftFindings().find(f => f.kind === 'excluded')!;
+    const same = one('excluded');
     const many = [
       ...Array.from({ length: 30 }, (_, i) => ({ ...same, name: `e-${i}` })),
-      ...Array.from({ length: 60 }, (_, i) => ({ ...one, name: `c-${i}` })),
+      ...Array.from({ length: 60 }, (_, i) => ({
+        ...one('changed'),
+        name: `c-${i}`,
+      })),
     ];
     await render({ getSpaceDrift: async () => driftAnswer({}, many) });
     const drift = await section();
@@ -186,9 +192,8 @@ describe('the drift of a Space', () => {
   });
 
   it('never says it matches unless the API says all is clear', async () => {
-    const none = driftFindings().filter(f => f.kind === 'in-sync');
     await render({
-      getSpaceDrift: async () => driftAnswer({ allClear: false }, none),
+      getSpaceDrift: async () => driftAnswer({ allClear: false }, none()),
     });
     const drift = await section();
     expect(drift.textContent).toContain('the comparison is not complete');
@@ -196,9 +201,8 @@ describe('the drift of a Space', () => {
   });
 
   it('says it matches when all is clear', async () => {
-    const none = driftFindings().filter(f => f.kind === 'in-sync');
     await render({
-      getSpaceDrift: async () => driftAnswer({ allClear: true }, none),
+      getSpaceDrift: async () => driftAnswer({ allClear: true }, none()),
     });
     expect((await section()).textContent).toContain(
       'Everything compared matches what is declared',
@@ -243,7 +247,6 @@ describe('the drift of a Space', () => {
   });
 
   it('says in words every reason why it is not all clear', async () => {
-    const none = driftFindings().filter(f => f.kind === 'in-sync');
     await render({
       getSpaceDrift: async () =>
         driftAnswer(
@@ -256,7 +259,7 @@ describe('the drift of a Space', () => {
             ],
             warnings: ['operation-groups-not-compared'],
           },
-          none,
+          none(),
         ),
     });
     const text = (await section()).textContent!;
@@ -411,7 +414,7 @@ describe('what each difference says', () => {
   });
 
   it('a link to the IaC source only when it is a web address', async () => {
-    await render(spaceWith({}, only({ sourceUrl: 'javascript:alert(1)' })));
+    await render(spaceWith({}, only({ sourceUrl: SCRIPT_URL })));
     await section();
     expect(screen.queryByRole('link', { name: /IaC source/ })).toBeNull();
   });
@@ -480,6 +483,32 @@ describe('the comparison as a whole', () => {
     expect(text).not.toMatch(/(prod|qa|old): 0/);
   });
 
+  it('counts what deviates where not all was checked, and says so', async () => {
+    const changed = (environment: string) => ({
+      ...one('changed'),
+      environment,
+    });
+    await render(
+      spaceWith(
+        {
+          freshness: {
+            ...matrixAnswer().freshness!,
+            notCheckedEnvironments: ['unread'],
+            failedEnvironments: [
+              { environment: 'failed', errorClass: 'ApigeeAuthError' },
+            ],
+          },
+          notCheckedEnvironments: ['partly'],
+        },
+        [changed('partly')],
+      ),
+    );
+    const text = (await section()).textContent!;
+    expect(text).toContain('partly: 1, not all checked');
+    expect(text).toContain('unread: not checked');
+    expect(text).toContain('failed: not checked');
+  });
+
   it('never gives 0 while the inventory is incomplete', async () => {
     await render(spaceWith({ deviations: ['inventory-incomplete'] }, none()));
     const text = (await section()).textContent!;
@@ -532,7 +561,11 @@ describe('the pages of the differences', () => {
     const drift = await section();
     const press = (name: string) =>
       fireEvent.click(within(drift).getByRole('button', { name }));
+    const button = (name: string) =>
+      within(drift).getByRole('button', { name });
+    expect(button('Previous differences')).toBeDisabled();
     press('Next differences');
+    expect(button('Next differences')).toBeDisabled();
     expect(drift.textContent).toContain('51–60 of 60');
     press('Previous differences');
     expect(drift.textContent).toContain('1–50 of 60');
@@ -705,6 +738,26 @@ describe('the differences that belong to no Space', () => {
     );
   });
 
+  it('are paged over what is listed: the unknown and excluded too', async () => {
+    const many = [
+      ...Array.from({ length: 20 }, (_, i) => ({
+        ...one('missing'),
+        name: `m-${i}`,
+      })),
+      ...Array.from({ length: 20 }, (_, i) => ({
+        ...one('excluded'),
+        name: `e-${i}`,
+      })),
+      ...Array.from({ length: 20 }, (_, i) => ({
+        ...one('missing'),
+        kind: 'unknown' as const,
+        name: `u-${i}`,
+      })),
+    ];
+    await page({ getUnplacedDrift: async () => unplacedAnswer({}, many) });
+    expect((await region()).textContent).toContain('of 60');
+  });
+
   it.each([
     [
       'nothing was compared',
@@ -732,9 +785,9 @@ describe('the differences that belong to no Space', () => {
     });
     const text = (await region()).textContent!;
     expect(text).toContain(words);
-    if (words !== 'matches what is declared') {
-      expect(text).not.toContain('matches what is declared');
-    }
+    expect(text.includes('matches what is declared')).toBe(
+      words === 'matches what is declared',
+    );
   });
 
   it('say when they cannot be read', async () => {
@@ -845,8 +898,83 @@ describe('the card when it cannot say "matches"', () => {
   ])('when %s', async (_case, getProxy, words) => {
     const text = await card(getProxy as any);
     expect(text).toContain(words);
-    if (words !== 'Matches the desired state.') {
-      expect(text).not.toContain('Matches the desired state');
-    }
+    expect(text.includes('Matches the desired state')).toBe(
+      words === 'Matches the desired state.',
+    );
+  });
+});
+
+describe('the marks of the matrix', () => {
+  const row = (name: string) => ({ kind: 'proxy' as const, name });
+  const cell = (name: string, finding: 'unknown' | 'changed') => ({
+    kind: 'proxy' as const,
+    name,
+    environment: 'dev',
+    finding,
+  });
+  const marks = driftMarks(
+    {
+      status: 'ok',
+      deviations: [],
+      allClear: false,
+      reasons: [],
+      cells: [cell('a', 'changed'), cell('b', 'unknown')],
+    },
+    [],
+  );
+
+  it('tell a row with a deviation from one that was not checked', () => {
+    expect([...marks.deviating]).toEqual(['proxy/a']);
+    expect([...marks.unknown]).toEqual(['proxy/b']);
+  });
+
+  it('filter the rows with a deviation', () => {
+    const rows = [row('a'), row('b')].map(r => ({
+      ...r,
+      listed: true,
+      revisionSkew: 'no' as const,
+      cells: [],
+    }));
+    const shown = filterRows(
+      rows,
+      undefined,
+      { search: '', show: 'deviation', kind: 'all' },
+      marks.deviating,
+    );
+    expect(shown.map(r => r.name)).toEqual(['a']);
+  });
+});
+
+describe('the card of a proxy that was not checked', () => {
+  const unknown = () => ({
+    ...driftFindings().find(f => f.kind === 'changed')!,
+    kind: 'unknown' as const,
+    environment: 'dev',
+    sourceUrl: SCRIPT_URL,
+  });
+
+  it('says so per environment, and links no other than a web address', async () => {
+    await render(
+      {
+        getProxy: async () => ({
+          status: 'ok',
+          sources: { spaces: { status: 'ok' }, annotations: { status: 'ok' } },
+          drift: {
+            status: 'ok',
+            deviations: [],
+            allClear: false,
+            reasons: ['unknown-items'],
+            warnings: [],
+            findings: [
+              unknown(),
+              { ...unknown(), kind: 'changed', environment: 'test' },
+            ],
+          },
+        }),
+      },
+      <ProxyCard proxyNames={['billing-api']} />,
+    );
+    expect(await screen.findByText('dev: Not checked')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /IaC source/ })).toBeNull();
   });
 });

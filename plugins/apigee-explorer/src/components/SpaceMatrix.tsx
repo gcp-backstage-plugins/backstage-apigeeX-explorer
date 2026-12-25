@@ -111,7 +111,9 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
       <DataWarnings answer={answer} />
       {answer.drift ? (
         <>
-          <a href="#apigee-matrix">Go to the matrix</a>
+          <a href="#apigee-matrix" style={{ textDecoration: 'underline' }}>
+            Go to the matrix
+          </a>
           <UnplacedCount organization={answer.organization} />
           {differences.loading ? (
             <div role="status">

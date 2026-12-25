@@ -99,18 +99,18 @@ export class DriftService {
     { store = false } = {},
   ): Promise<DriftResult> {
     if (store) return this.compare(organization, state, true);
-    const key = [
+    const flight = [
       organization,
       state.status,
       state.generatedAt,
       state.fetchedAt,
     ].join('\n');
-    let running = this.inFlight.get(key);
+    let running = this.inFlight.get(flight);
     if (!running) {
       running = this.compare(organization, state, false).finally(() =>
-        this.inFlight.delete(key),
+        this.inFlight.delete(flight),
       );
-      this.inFlight.set(key, running);
+      this.inFlight.set(flight, running);
     }
     return running;
   }

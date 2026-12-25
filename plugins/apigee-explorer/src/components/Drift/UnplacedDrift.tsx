@@ -39,6 +39,8 @@ export function UnplacedDrift({ organization }: { organization?: string }) {
   );
   const { data, error } = useLoad(read);
   if (data && isOff(data)) return null;
+  // What the count above says already is not said twice.
+  const explained = data?.reasons.filter(r => r !== 'deviations') ?? [];
   // The findings in sync are the last of the answer: the pages stop before them.
   const listed = data?.counts
     ? data.counts.deviations + data.counts.unknown + data.counts.excluded
@@ -63,17 +65,15 @@ export function UnplacedDrift({ organization }: { organization?: string }) {
           <>
             <DriftBanner deviations={data.deviations} />
             <Text as="p">{summaryOf(data)}</Text>
-            {data.allClear ? null : (
+            {!data.allClear && explained.length ? (
               <ul>
-                {data.reasons
-                  .filter(r => r !== 'deviations')
-                  .map(reason => (
-                    <li key={reason}>
-                      <Text>{REASON_TEXT[reason]}</Text>
-                    </li>
-                  ))}
+                {explained.map(reason => (
+                  <li key={reason}>
+                    <Text>{REASON_TEXT[reason]}</Text>
+                  </li>
+                ))}
               </ul>
-            )}
+            ) : null}
             <DriftEntries
               entries={data.findings
                 .filter(f => f.kind !== 'in-sync')
@@ -117,6 +117,7 @@ export function UnplacedCount({ organization }: { organization?: string }) {
     <Text as="p">
       {line}{' '}
       <RouterLink
+        style={{ textDecoration: 'underline' }}
         to={{
           pathname: '/apigee-explorer',
           search: organization

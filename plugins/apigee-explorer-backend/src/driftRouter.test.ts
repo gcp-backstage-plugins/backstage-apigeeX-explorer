@@ -3,7 +3,6 @@
  * drift service of the test.
  */
 import { mockServices } from '@backstage/backend-test-utils';
-import { MiddlewareFactory } from '@backstage/backend-defaults/rootHttpRouter';
 import { readApigeeExplorerConfig } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import express from 'express';
 import request from 'supertest';
@@ -136,12 +135,6 @@ describePostgres('the router and "all clear"', () => {
     };
     const app = express();
     app.use(createRouter(options));
-    app.use(
-      MiddlewareFactory.create({
-        config: mockServices.rootConfig(),
-        logger: mockServices.logger.mock(),
-      }).error(),
-    );
     const res = await request(app).get('/v1/drift/summary');
     return res.body;
   }
