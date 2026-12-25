@@ -154,3 +154,6 @@ specifier computed at run time (variable, template with an expression, concatena
   in the installed package say (`dist/alpha.d.ts` of `@backstage/plugin-catalog-react` 4.x;
   [Frontend system](https://backstage.io/docs/frontend-system/)). This closes the two open questions above.
 - **UI** with `@backstage/ui` (issue #129), a peer dependency. `gcp-core-react` is not a dependency of this repository.
+- **Accepted** (`docs/DECISIONS.md` › `ui.explorer-page`, `deps.backstage-ui-packages`): besides the tab and the card,
+  the plugin has a page, `/apigee-explorer`, with an entry in the menu, and depends on `@backstage/ui`,
+  `@backstage/plugin-catalog-react`, `@backstage/catalog-model` and `@backstage/core-plugin-api`.
