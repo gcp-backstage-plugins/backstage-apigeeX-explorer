@@ -4,6 +4,13 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### Drift in the read API (#28)
+
+- New routes `GET /v1/spaces/{id}/drift` and `GET /v1/drift/summary`; the matrix gets a `drift` field and each
+  organisation of `/v1/status` a `desiredState`. Read `allClear`, never an empty list ([playbook](HOW_TO_INTEGRATE.md#the-read-api)).
+- A new table, `apigee_drift_reports` (additive migration), and a task `drift` every minute.
+- **`apigee-explorer.read` now also shows the declared and observed values of the items that differ.**
+
 ### The API products are read when their comparison is on (#154)
 
 - With `apigeeExplorer.drift.compareApiProducts: true` the inventory collector also reads the API products: grant

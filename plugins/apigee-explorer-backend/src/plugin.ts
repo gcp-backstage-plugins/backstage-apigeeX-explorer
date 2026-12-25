@@ -16,13 +16,19 @@ import { raceAbort } from './apigee/abort';
 import { scheduleInventory } from './collectors/inventory';
 import { createCatalogAnnotationsSource } from './sources/catalogAnnotations';
 import { createSpacesSource } from './sources/spaces';
-import { createDesiredStateSource } from './sources/desiredState';
+import {
+  createDesiredStateSource,
+  DesiredStateSource,
+} from './sources/desiredState';
+import { DriftService } from './service/drift';
+import { DriftStore } from './store/driftStore';
 import { CollectorOffReason, createRouter, RouterOptions } from './router';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
 
 /** How long a collection waits for the first read of `spaces.json`, whose proxy names it takes. */
 const SPACES_WAIT_MS = 60_000;
+const DRIFT_TASK_ID = 'drift';
 
 /** The plugin, with the Apigee client of the caller: the tests serve recorded answers through it. */
 export function createApigeeExplorerPlugin(
@@ -71,6 +77,8 @@ export function createApigeeExplorerPlugin(
           const storage: RouterOptions['storage'] = {};
           let collectorOff: CollectorOffReason | undefined = 'no-organization';
           let spacesState: RouterOptions['spaces'];
+          let desired: DesiredStateSource | undefined;
+          let drift: DriftService | undefined;
           let annotationsState: RouterOptions['annotations'];
 
           // An invalid section is logged by key and leaves only what depends on it off (ADR 0004 §6); the plugin
@@ -103,7 +111,7 @@ export function createApigeeExplorerPlugin(
             });
             spacesState = spaces.getSpaces;
             if (loaded.organizations.length) {
-              await createDesiredStateSource({
+              desired = await createDesiredStateSource({
                 config: loaded,
                 reader: urlReader,
                 logger,
@@ -146,6 +154,23 @@ export function createApigeeExplorerPlugin(
                 if (!knex) collectorOff ??= 'storage-unavailable';
                 else {
                   storage.store = new SnapshotStore(knex);
+                  if (desired) {
+                    drift = new DriftService({
+                      config: loaded,
+                      snapshots: storage.store,
+                      reports: new DriftStore(knex),
+                      desired,
+                      logger,
+                    });
+                    const service = drift;
+                    // Compares what is stored, whether or not the collector runs; nothing is called.
+                    await scheduler.scheduleTask({
+                      id: DRIFT_TASK_ID,
+                      frequency: { minutes: 1 },
+                      timeout: { minutes: 5 },
+                      fn: () => service.run(),
+                    });
+                  }
                   if (!collectorOff) {
                     await scheduleInventory(
                       scheduler,
@@ -205,6 +230,7 @@ export function createApigeeExplorerPlugin(
 
           httpRouter.use(
             createRouter({
+              drift,
               config: settings,
               invalidSections,
               invalidKeys,

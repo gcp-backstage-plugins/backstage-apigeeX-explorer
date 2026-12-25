@@ -173,7 +173,7 @@ def functional(dark):
     team = s.box(60, 166, 230, 100, "Platform team\nwrites app-config", fill="gray", dashed=True, ellipse=True, size=19)
     start = s.box(350, 166, 250, 100, "Backend plugin starts\nchecks every key of\napigeeExplorer", fill="green")
     log = s.box(350, 340, 250, 80, "Backend log\neach wrong key, by name", fill="yellow", size=19)
-    health = s.box(660, 166, 220, 100, "Read API /v1\nstored snapshot,\nSpaces + matrix", fill="blue", size=19)
+    health = s.box(660, 166, 220, 100, "Read API /v1\nstored snapshot,\nmatrix, drift", fill="blue", size=19)
     s.arrow([(290, 216), (350, 216)], start=team, end=start)
     s.arrow([(600, 216), (660, 216)], start=start, end=health)
     s.arrow([(475, 266), (475, 340)], start=start, end=log)
@@ -191,19 +191,19 @@ def functional(dark):
     s.arrow([(290, 585), (350, 585)], start=apigee, end=client)
     s.arrow([(600, 585), (660, 585)], start=client, end=snap)
 
-    s.frame(40, 680, 860, 480, "Desired state: read today, not compared yet", stroke="stop")
+    s.frame(40, 680, 860, 480, "Runs today: the drift")
     files = s.box(60, 735, 230, 110, "Adopter's file\ndesired-state.json", fill="gray", dashed=True)
     readers = s.box(350, 735, 250, 110, "Desired-state source\nreads and checks it\non a schedule", fill="green")
     s.arrow([(290, 790), (350, 790)], start=files, end=readers)
 
-    engines = s.frame(60, 890, 820, 200, "Pure engine, not called by the plugin yet", stroke="ink")
+    engines = s.frame(60, 890, 820, 200, "Pure engine", stroke="ink")
     s.box(345, 940, 250, 130, "Drift\nmissing, unmanaged,\nchanged, in sync...", fill="yellow", size=19)
     s.arrow([(475, 845), (475, 890)], start=readers, end=engines)
     s.text(490, 854, "what should be", size=18)
     s.arrow([(770, 640), (770, 890)], start=snap, end=engines)
     s.text(690, 700, "what is", size=18)
 
-    s.text(60, 1112, "Not there yet: card content, drift in the API, dormancy.", size=20, color="stop")
+    s.text(60, 1112, "Not there yet: card content, drift on the screens, dormancy.", size=20, color="stop")
     return s.doc()
 
 

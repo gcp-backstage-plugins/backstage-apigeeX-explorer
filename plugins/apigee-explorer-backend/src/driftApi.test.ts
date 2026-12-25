@@ -1,0 +1,553 @@
+/**
+ * Drift in the backend (LOT-019) through the started plugin: PostgreSQL seeded through the store, a desired state in a
+ * file, the tasks run by hand. Every answer is checked against `openapi.json`.
+ */
+import {
+  coreServices,
+  createServiceFactory,
+} from '@backstage/backend-plugin-api';
+import {
+  mockCredentials,
+  mockServices,
+  startTestBackend,
+} from '@backstage/backend-test-utils';
+import { AuthorizeResult } from '@backstage/plugin-permission-common';
+import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
+import type { ObservedSnapshot } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import Ajv2020 from 'ajv/dist/2020';
+import addFormats from 'ajv-formats';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import request from 'supertest';
+import { createApigeeExplorerPlugin } from './plugin';
+import { DriftService } from './service/drift';
+import { DriftStore } from './store/driftStore';
+import { prepareDatabase } from './store/database';
+import { SnapshotStore } from './store/snapshotStore';
+import { describePostgres, postgres } from './store/__testUtils__/testDatabase';
+
+jest.setTimeout(120_000);
+
+const BASE = '/api/apigee-explorer';
+const DRIFT_ROUTES = ['/v1/drift/summary', '/v1/spaces/payments/drift'];
+const OPENAPI = path.resolve(__dirname, '../openapi.json');
+
+function conforms(url: string, status: number, body: unknown) {
+  const document = JSON.parse(fs.readFileSync(OPENAPI, 'utf8'));
+  const route = url.split('?')[0];
+  let template = route;
+  if (/^\/v1\/spaces\/[^/]+\/(drift|matrix)$/.test(route)) {
+    template = route.replace(/\/spaces\/[^/]+\//, '/spaces/{id}/');
+  }
+  const response = document.paths[template].get.responses[String(status)];
+  const schema = response.$ref
+    ? document.components.responses[response.$ref.split('/').pop()]
+    : response;
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  const validate = ajv.compile({
+    ...schema.content['application/json'].schema,
+    components: document.components,
+  });
+  if (!validate(body)) {
+    throw new Error(
+      `${url} ${status} does not match openapi.json: ${ajv.errorsText(
+        validate.errors,
+      )}`,
+    );
+  }
+}
+
+const ENVIRONMENTS = ['env-dev', 'env-prod'];
+
+function snapshot(): ObservedSnapshot {
+  return {
+    organization: 'my-org',
+    collectedAt: new Date().toISOString(),
+    coverage: 'complete',
+    unlisted: [],
+    proxies: ['pay-api', 'order-api'].map(name => ({
+      name,
+      revisions: ['1', '2'],
+    })),
+    sharedFlows: [],
+    deployments: ['pay-api', 'order-api'].flatMap(name =>
+      ENVIRONMENTS.map(environment => ({
+        kind: 'proxy' as const,
+        name,
+        environment,
+        revision: environment === 'env-dev' ? '2' : '1',
+        serviceAccount:
+          'projects/-/serviceAccounts/<service-account-email>',
+      })),
+    ),
+    revisionInfo: [],
+    organizationKeyValueMaps: [],
+    proxyKeyValueMaps: [],
+    environments: ENVIRONMENTS.map(environment => ({
+      environment,
+      targetServers: [],
+      flowHooks: [],
+      keyValueMaps: [],
+    })),
+  };
+}
+
+/** `pay-api` matches in dev and differs in prod; `order-api` is not declared; a target server is missing in prod. */
+function desired(generatedAt = new Date().toISOString()) {
+  const proxy = (revision: string) => ({
+    name: 'pay-api',
+    revision,
+    serviceAccount: '<service-account-email>',
+    sourceUrl: 'https://git.example.com/pay.tf',
+  });
+  return {
+    schemaVersion: '1.1',
+    organization: 'my-org',
+    generatedAt,
+    generator: 'ci',
+    environments: [
+      { name: 'env-dev', proxies: [proxy('2')] },
+      {
+        name: 'env-prod',
+        proxies: [proxy('2')],
+        targetServers: [{ name: 'backend', host: 'b.example.com' }],
+      },
+    ],
+  };
+}
+
+const SPACES = {
+  schemaVersion: '1.0',
+  spaces: [
+    {
+      id: 'payments',
+      title: 'P',
+      owner: 'team',
+      proxies: [{ name: 'pay-api' }],
+    },
+    {
+      id: 'orders',
+      title: 'O',
+      owner: 'team',
+      proxies: [{ name: 'order-api' }],
+    },
+  ],
+};
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function manualScheduler() {
+  const tasks = new Map<string, (signal: AbortSignal) => unknown>();
+  const run = async (id: string) => {
+    await tasks.get(id)!(new AbortController().signal);
+  };
+  const factory = createServiceFactory({
+    service: coreServices.scheduler,
+    deps: {},
+    factory: () =>
+      ({
+        scheduleTask: async (task: any) => {
+          tasks.set(task.id, task.fn);
+          if (task.id !== 'inventory') await run(task.id);
+        },
+        triggerTask: async () => {},
+      } as any),
+  });
+  return { factory, run, tasks };
+}
+
+describePostgres('drift in the started plugin', () => {
+  const database = postgres();
+
+  async function start(
+    options: {
+      desired?: unknown;
+      drift?: object;
+      spaces?: unknown;
+      permissions?: any;
+    } = {},
+  ) {
+    const knex = await database();
+    await prepareDatabase(
+      { getClient: async () => knex },
+      mockServices.logger.mock(),
+    );
+    const store = new SnapshotStore(knex);
+    const save = async (s: ObservedSnapshot) => {
+      const id = await store.startRun('inventory', s.organization, new Date());
+      await store.saveInventory(id, {
+        snapshot: s,
+        failedEnvironments: [],
+        warnings: [],
+        apiCalls: 1,
+        endedAt: new Date(),
+        revisions: [],
+      });
+    };
+    await save(snapshot());
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drift-api-'));
+    dirs.push(dir);
+    const write = (name: string, content: unknown) =>
+      fs.writeFileSync(
+        path.join(dir, name),
+        typeof content === 'string' ? content : JSON.stringify(content),
+      );
+    write('spaces.json', options.spaces ?? SPACES);
+    const configured = options.desired !== null;
+    if (configured) write('desired.json', options.desired ?? desired());
+
+    const scheduler = manualScheduler();
+    const { server } = await startTestBackend({
+      features: [
+        createApigeeExplorerPlugin(),
+        mockServices.logger.mock().factory,
+        createServiceFactory({
+          service: coreServices.database,
+          deps: {},
+          factory: () => ({ getClient: async () => knex }),
+        }),
+        catalogServiceMock.factory({ entities: [] }),
+        scheduler.factory,
+        mockServices.rootConfig.factory({
+          data: {
+            apigeeExplorer: {
+              organizations: [{ name: 'my-org', environments: ENVIRONMENTS }],
+              sources: {
+                baseDir: dir,
+                spaces: { path: 'spaces.json' },
+                ...(configured
+                  ? { desiredState: { path: 'desired.json' } }
+                  : {}),
+              },
+              ...(options.drift ? { drift: options.drift } : {}),
+            },
+          },
+        }),
+        ...(options.permissions ? [options.permissions] : []),
+      ],
+    });
+    const get = async (url: string, authorization?: string) => {
+      let call = request(server).get(`${BASE}${url}`);
+      if (authorization) call = call.set('authorization', authorization);
+      const res = await call;
+      if (res.status !== 401) conforms(url, res.status, res.body);
+      return res;
+    };
+    const evaluate = () => scheduler.run('drift');
+    return { get, evaluate, knex, save, write, run: scheduler.run, scheduler };
+  }
+
+  const kinds = (body: any) =>
+    body.findings.map(
+      (f: any) => `${f.kind}:${f.resourceType}:${f.name}:${f.environment}`,
+    );
+
+  it('gives the findings of a Space, deviations first, with the resources of its environments', async () => {
+    const { get } = await start();
+    const { body } = await get('/v1/spaces/payments/drift');
+    expect(body.status).toBe('ok');
+    expect(kinds(body)).toEqual([
+      'changed:proxy:pay-api:env-prod',
+      'missing:targetServer:backend:env-prod',
+      'in-sync:proxy:pay-api:env-dev',
+    ]);
+    expect(body.findings[0].attributes).toEqual([
+      { attribute: 'revision', expected: '2', actual: '1' },
+    ]);
+    expect(body.findings[0].sourceUrl).toBe('https://git.example.com/pay.tf');
+    expect(body.counts).toMatchObject({ changed: 1, deviations: 1 });
+    expect(body.sharedCounts).toMatchObject({ missing: 1, deviations: 1 });
+    expect(body.allClear).toBe(false);
+    expect(body.desired).toMatchObject({ status: 'loaded', lastRead: 'ok' });
+    expect(body.evaluation).toMatchObject({ outdated: false });
+  });
+
+  it('sums up the deviations per Space and per environment', async () => {
+    const { get } = await start();
+    const { body } = await get('/v1/drift/summary');
+    expect(body.counts.byKind).toMatchObject({
+      missing: 1,
+      unmanaged: 2,
+      changed: 1,
+      deviations: 4,
+    });
+    expect(
+      body.bySpace.map((s: any) => [s.space, s.counts.deviations]),
+    ).toEqual([
+      ['orders', 2],
+      ['payments', 1],
+    ]);
+    expect(
+      body.byEnvironment.map((e: any) => [e.environment, e.counts.deviations]),
+    ).toEqual([
+      ['env-dev', 1],
+      ['env-prod', 3],
+    ]);
+    expect(body.deviations).toEqual([]);
+    expect(body.allClear).toBe(false);
+  });
+
+  it('gives the matrix the kind of each cell, only when drift is configured', async () => {
+    const on = await start();
+    const { body } = await on.get('/v1/spaces/payments/matrix');
+    expect(body.drift.cells).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'proxy',
+          name: 'pay-api',
+          environment: 'env-prod',
+          finding: 'changed',
+        },
+        {
+          kind: 'proxy',
+          name: 'pay-api',
+          environment: 'env-dev',
+          finding: 'in-sync',
+        },
+      ]),
+    );
+    expect(body.drift.allClear).toBe(false);
+    const off = await start({ desired: null });
+    expect(
+      (await off.get('/v1/spaces/payments/matrix')).body.drift,
+    ).toBeUndefined();
+    for (const route of DRIFT_ROUTES) {
+      const res = await off.get(route);
+      expect([route, res.body.status]).toEqual([route, 'not-configured']);
+      expect(res.body.allClear).toBe(false);
+    }
+  });
+
+  it('evaluates again when the desired state or the snapshot changes', async () => {
+    const { get, evaluate, write, run, save } = await start();
+    const first = (await get('/v1/drift/summary')).body.evaluation;
+    await evaluate();
+    expect((await get('/v1/drift/summary')).body.evaluation).toEqual(first);
+    const later = desired(new Date(Date.now() + 1000).toISOString());
+    later.environments[1].proxies[0].revision = '1';
+    write('desired.json', later);
+    await run('desired-state-refresh');
+    await evaluate();
+    const { body } = await get('/v1/drift/summary');
+    expect(body.evaluation).toMatchObject({
+      outdated: false,
+      desiredGeneratedAt: later.generatedAt,
+    });
+    expect(body.counts.byKind.changed).toBe(0);
+    const collectedAt = new Date(Date.now() + 2000).toISOString();
+    await save({ ...snapshot(), collectedAt });
+    expect((await get('/v1/drift/summary')).body.evaluation.observedAt).toBe(
+      collectedAt,
+    );
+  });
+
+  it.each([
+    ['stale', () => desired('2020-01-01T00:00:00.000Z'), 'desired-state-stale'],
+    ['invalid', () => '{', 'desired-state-invalid'],
+  ])(
+    'never says all is clear with a desired state %s',
+    async (status, content, deviation) => {
+      const { get } = await start({ desired: content() });
+      const { body } = await get('/v1/drift/summary');
+      expect(body.status).toBe('ok');
+      expect(body.desired.status).toBe(status);
+      expect(body.deviations).toContain(deviation);
+      expect(body.counts.total).toBeGreaterThanOrEqual(1);
+      expect(body.allClear).toBe(false);
+      const space = (await get('/v1/spaces/payments/drift')).body;
+      expect(space.findings.length).toBeGreaterThan(0);
+      expect(space.findings.every((f: any) => f.kind === 'unknown')).toBe(true);
+      expect(space.allClear).toBe(false);
+    },
+  );
+
+  it('says a report grown old since it was evaluated', async () => {
+    const generatedAt = new Date(Date.now() - 47.999 * 3_600_000).toISOString();
+    const { get } = await start({ desired: desired(generatedAt) });
+    await new Promise(resolve => setTimeout(resolve, 4_000));
+    const { body } = await get('/v1/drift/summary');
+    expect(body.desired.status).toBe('stale');
+    expect(body.deviations).toContain('desired-state-stale');
+    expect(body.allClear).toBe(false);
+  });
+
+  it('says all clear only for a whole, current and matching state', async () => {
+    const both = ['pay-api', 'order-api'].map(name => ({
+      name,
+      revision: '2',
+    }));
+    const { get } = await start({
+      desired: {
+        ...desired(),
+        environments: [
+          { name: 'env-dev', proxies: both },
+          {
+            name: 'env-prod',
+            proxies: both.map(p => ({ ...p, revision: '1' })),
+          },
+        ],
+      },
+    });
+    const { body } = await get('/v1/drift/summary');
+    expect(body).toMatchObject({ allClear: true, coverage: 'complete' });
+  });
+
+  it('says the state of the document, and nothing compared until it is read', async () => {
+    const { get } = await start({ desired: null });
+    const off = (await get('/v1/status')).body.organizations[0];
+    expect(off.desiredState.status).toBe('not-configured');
+    const on = await start();
+    const { desiredState } = (await on.get('/v1/status')).body.organizations[0];
+    expect(desiredState).toMatchObject({ status: 'loaded', lastRead: 'ok' });
+    expect(desiredState.generatedAt).toEqual(expect.any(String));
+    // A failed read after a good one: kept, said, and never "all clear".
+    on.write('desired.json', '{');
+    await on.run('desired-state-refresh');
+    const { body } = await on.get('/v1/drift/summary');
+    expect(body.desired).toMatchObject({
+      status: 'loaded',
+      lastRead: 'invalid-update',
+    });
+    expect(body.counts.total).toBe(4);
+    expect(body.allClear).toBe(false);
+  });
+
+  it('keeps excluded findings, with their reason', async () => {
+    const { get } = await start({
+      drift: {
+        exclusions: [
+          { resourceType: 'proxy', name: 'order-api', reason: 'run by hand' },
+        ],
+      },
+    });
+    const { body } = await get('/v1/spaces/orders/drift');
+    expect(
+      body.findings.filter((f: any) => f.kind === 'excluded'),
+    ).toHaveLength(2);
+    expect(body.findings.find((f: any) => f.kind === 'excluded').reason).toBe(
+      'run by hand',
+    );
+  });
+
+  it('keeps the previous report, flagged, when an evaluation fails', async () => {
+    const { get, knex } = await start();
+    expect((await get('/v1/drift/summary')).body.evaluation.outdated).toBe(
+      false,
+    );
+    const reports = new DriftStore(knex);
+    const before = await reports.report('my-org');
+    const logger = mockServices.logger.mock();
+    const service = new DriftService({
+      config: {
+        organizations: [{ name: 'my-org', environments: ENVIRONMENTS }],
+        drift: {
+          maxDesiredAgeHours: 48,
+          compareApiProducts: false,
+          exclusions: [],
+        },
+      } as any,
+      // A snapshot the engine cannot read.
+      snapshots: {
+        version: async () => 'broken',
+        getStored: async () => ({ snapshot: {} }),
+      } as any,
+      reports,
+      desired: {
+        get: () => ({
+          status: 'loaded',
+          lastRead: 'ok',
+          errors: [],
+          input: { status: 'loaded', document: desired() },
+        }),
+      } as any,
+      logger,
+    });
+    const result = await service.evaluate('my-org', service.desired('my-org'));
+    expect(result).toMatchObject({
+      outdated: true,
+      errorClass: 'TypeError',
+      failedAt: expect.any(String),
+    });
+    expect(result.evaluation).toEqual(before);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('the previous report is kept'),
+    );
+    expect(await reports.state('my-org')).toMatchObject({
+      errorClass: 'TypeError',
+    });
+  });
+
+  it('pages the findings and counts them all', async () => {
+    const { get } = await start();
+    const { body } = await get('/v1/spaces/payments/drift?limit=1&offset=1');
+    expect(body.page).toEqual({ limit: 1, offset: 1, total: 3 });
+    expect(body.findings).toHaveLength(1);
+    expect(body.counts.changed).toBe(1);
+  });
+
+  it('keeps the drift routes behind the permission and the errors of the API', async () => {
+    const { get } = await start();
+    for (const route of DRIFT_ROUTES) {
+      expect((await get(route, mockCredentials.none.header())).status).toBe(
+        401,
+      );
+    }
+    expect((await get('/v1/spaces/nothing/drift')).status).toBe(404);
+    expect((await get('/v1/spaces/payments/drift?limit=x')).status).toBe(400);
+    const denied = await start({
+      permissions: createServiceFactory({
+        service: coreServices.permissions,
+        deps: {},
+        factory: () => ({
+          authorize: async (queries: any[]) =>
+            queries.map(() => ({ result: AuthorizeResult.DENY })),
+          authorizeConditional: async () => [],
+        }),
+      }),
+    });
+    for (const route of DRIFT_ROUTES) {
+      expect((await denied.get(route)).status).toBe(403);
+    }
+  });
+
+  it('evaluates 800 proxies in 10 environments and answers quickly', async () => {
+    const environments = Array.from({ length: 10 }, (_, i) => `env-${i}`);
+    const names = Array.from({ length: 800 }, (_, i) => `proxy-${i}`);
+    const { get, save, evaluate } = await start();
+    await save({
+      ...snapshot(),
+      collectedAt: new Date().toISOString(),
+      proxies: names.map(name => ({ name, revisions: ['1'] })),
+      deployments: names.flatMap(name =>
+        environments.map(environment => ({
+          kind: 'proxy' as const,
+          name,
+          environment,
+          revision: '1',
+        })),
+      ),
+      environments: environments.map(environment => ({
+        environment,
+        targetServers: [],
+        flowHooks: [],
+        keyValueMaps: [],
+      })),
+    });
+    let started = performance.now();
+    await evaluate();
+    const evaluation = Math.round(performance.now() - started);
+    started = performance.now();
+    await get('/v1/drift/summary');
+    const summary = Math.round(performance.now() - started);
+    process.stdout.write(
+      `drift timings (ms): ${JSON.stringify({ evaluation, summary })}\n`,
+    );
+    expect(evaluation + summary).toBeLessThan(10_000);
+  });
+});

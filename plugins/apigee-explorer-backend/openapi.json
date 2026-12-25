@@ -284,6 +284,48 @@
                               "warnings"
                             ],
                             "additionalProperties": false
+                          },
+                          "desiredState": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "not-configured",
+                                  "loading",
+                                  "loaded",
+                                  "stale",
+                                  "invalid",
+                                  "absent"
+                                ]
+                              },
+                              "generatedAt": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "lastRead": {
+                                "type": "string"
+                              },
+                              "fetchedAt": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              },
+                              "errorCount": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "lastRead",
+                              "errorCount"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -1845,6 +1887,82 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "drift": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "collecting",
+                            "not-configured",
+                            "no-spaces",
+                            "unavailable"
+                          ]
+                        },
+                        "deviations": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "desired-state-stale",
+                              "desired-state-invalid",
+                              "desired-state-absent",
+                              "inventory-incomplete"
+                            ]
+                          }
+                        },
+                        "allClear": {
+                          "type": "boolean"
+                        },
+                        "cells": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "proxy",
+                                  "sharedFlow"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "environment": {
+                                "type": "string"
+                              },
+                              "finding": {
+                                "type": "string",
+                                "enum": [
+                                  "missing",
+                                  "unmanaged",
+                                  "changed",
+                                  "in-sync",
+                                  "excluded",
+                                  "unknown"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "name",
+                              "environment",
+                              "finding"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "deviations",
+                        "allClear",
+                        "cells"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -1853,6 +1971,1342 @@
                     "page",
                     "conflicts",
                     "staleDeployments"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/spaces/{id}/drift": {
+      "get": {
+        "summary": "The differences between the desired state and Apigee for a Space, deviations first.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Space id, compared case-insensitively.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "query",
+            "required": false,
+            "description": "Apigee organisation. Required when several are configured.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; a value over 1000 is clamped to it.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Items to skip.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "collecting",
+                        "not-configured",
+                        "no-spaces",
+                        "unavailable"
+                      ]
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "freshness": {
+                      "type": "object",
+                      "properties": {
+                        "collectedAt": {
+                          "type": "string"
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unlistedCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "staleEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "collectedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "failedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "errorClass"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "lastRun": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "succeeded",
+                                "partial",
+                                "failed",
+                                "skipped"
+                              ]
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "endedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "apiCalls": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "warningCounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "count"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "startedAt",
+                            "warningCounts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "collector-off",
+                              "last-run-failed",
+                              "outdated",
+                              "partial",
+                              "environments-not-checked",
+                              "environments-stale"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "notCheckedEnvironments",
+                        "unlistedCount",
+                        "staleEnvironments",
+                        "failedEnvironments",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "spaces": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not-configured",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "invalid-update",
+                                "too-large",
+                                "refused",
+                                "invalid-configuration"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "annotations": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "unavailable"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "spaces",
+                        "annotations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "desired": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "not-configured",
+                            "loading",
+                            "loaded",
+                            "stale",
+                            "invalid",
+                            "absent"
+                          ]
+                        },
+                        "generatedAt": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "lastRead": {
+                          "type": "string"
+                        },
+                        "fetchedAt": {
+                          "type": "string"
+                        },
+                        "errorClass": {
+                          "type": "string"
+                        },
+                        "errorCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "lastRead",
+                        "errorCount"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "properties": {
+                        "evaluatedAt": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "desiredGeneratedAt": {
+                          "type": "string"
+                        },
+                        "outdated": {
+                          "type": "boolean"
+                        },
+                        "failedAt": {
+                          "type": "string"
+                        },
+                        "errorClass": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outdated"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "deviations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "desired-state-stale",
+                          "desired-state-invalid",
+                          "desired-state-absent",
+                          "inventory-incomplete"
+                        ]
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "const": "api-products-not-compared"
+                      }
+                    },
+                    "coverage": {
+                      "type": "string",
+                      "enum": [
+                        "complete",
+                        "partial"
+                      ]
+                    },
+                    "notCheckedEnvironments": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "apiProducts": {
+                      "type": "object",
+                      "properties": {
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "coverage"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "allClear": {
+                      "type": "boolean"
+                    },
+                    "space": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "missing",
+                              "unmanaged",
+                              "changed",
+                              "in-sync",
+                              "excluded",
+                              "unknown"
+                            ]
+                          },
+                          "resourceType": {
+                            "type": "string",
+                            "enum": [
+                              "proxy",
+                              "sharedFlow",
+                              "targetServer",
+                              "flowHook",
+                              "keyValueMap",
+                              "apiProduct"
+                            ]
+                          },
+                          "environment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "enum": [
+                              "organization",
+                              "environment",
+                              "proxy"
+                            ]
+                          },
+                          "attributes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "attribute": {
+                                  "type": "string"
+                                },
+                                "expected": {},
+                                "actual": {},
+                                "hint": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "attribute"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "notDeclared": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "notCompared": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "const": "operationGroups"
+                            }
+                          },
+                          "unobserved": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "hint": {
+                            "type": "string"
+                          },
+                          "sourceUrl": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "resourceType",
+                          "environment",
+                          "name",
+                          "attributes",
+                          "notDeclared"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "missing": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unmanaged": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "changed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "inSync": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "excluded": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unknown": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "deviations": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "missing",
+                        "unmanaged",
+                        "changed",
+                        "inSync",
+                        "excluded",
+                        "unknown",
+                        "deviations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sharedCounts": {
+                      "type": "object",
+                      "properties": {
+                        "missing": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unmanaged": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "changed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "inSync": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "excluded": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unknown": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "deviations": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "missing",
+                        "unmanaged",
+                        "changed",
+                        "inSync",
+                        "excluded",
+                        "unknown",
+                        "deviations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "page": {
+                      "type": "object",
+                      "properties": {
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "limit",
+                        "offset",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "sources",
+                    "deviations",
+                    "warnings",
+                    "coverage",
+                    "notCheckedEnvironments",
+                    "allClear",
+                    "findings",
+                    "page"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/drift/summary": {
+      "get": {
+        "summary": "Deviation counts per Space and environment, and why the comparison is impossible when it is.",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "query",
+            "required": false,
+            "description": "Apigee organisation. Required when several are configured.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "collecting",
+                        "not-configured",
+                        "no-spaces",
+                        "unavailable"
+                      ]
+                    },
+                    "organization": {
+                      "type": "string"
+                    },
+                    "freshness": {
+                      "type": "object",
+                      "properties": {
+                        "collectedAt": {
+                          "type": "string"
+                        },
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        },
+                        "notCheckedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unlistedCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "staleEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "collectedAt": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "collectedAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "failedEnvironments": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "environment": {
+                                "type": "string"
+                              },
+                              "errorClass": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "environment",
+                              "errorClass"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "lastRun": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "succeeded",
+                                "partial",
+                                "failed",
+                                "skipped"
+                              ]
+                            },
+                            "startedAt": {
+                              "type": "string"
+                            },
+                            "endedAt": {
+                              "type": "string"
+                            },
+                            "errorClass": {
+                              "type": "string"
+                            },
+                            "apiCalls": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "warningCounts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "count"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "startedAt",
+                            "warningCounts"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "collector-off",
+                              "last-run-failed",
+                              "outdated",
+                              "partial",
+                              "environments-not-checked",
+                              "environments-stale"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "notCheckedEnvironments",
+                        "unlistedCount",
+                        "staleEnvironments",
+                        "failedEnvironments",
+                        "warnings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "sources": {
+                      "type": "object",
+                      "properties": {
+                        "spaces": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "not-configured",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "invalid-update",
+                                "too-large",
+                                "refused",
+                                "invalid-configuration"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "annotations": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "loading",
+                                "ok",
+                                "stale",
+                                "unavailable"
+                              ]
+                            },
+                            "fetchedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "spaces",
+                        "annotations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "desired": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "not-configured",
+                            "loading",
+                            "loaded",
+                            "stale",
+                            "invalid",
+                            "absent"
+                          ]
+                        },
+                        "generatedAt": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "lastRead": {
+                          "type": "string"
+                        },
+                        "fetchedAt": {
+                          "type": "string"
+                        },
+                        "errorClass": {
+                          "type": "string"
+                        },
+                        "errorCount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "lastRead",
+                        "errorCount"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "evaluation": {
+                      "type": "object",
+                      "properties": {
+                        "evaluatedAt": {
+                          "type": "string"
+                        },
+                        "observedAt": {
+                          "type": "string"
+                        },
+                        "desiredGeneratedAt": {
+                          "type": "string"
+                        },
+                        "outdated": {
+                          "type": "boolean"
+                        },
+                        "failedAt": {
+                          "type": "string"
+                        },
+                        "errorClass": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outdated"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "deviations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "desired-state-stale",
+                          "desired-state-invalid",
+                          "desired-state-absent",
+                          "inventory-incomplete"
+                        ]
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "const": "api-products-not-compared"
+                      }
+                    },
+                    "coverage": {
+                      "type": "string",
+                      "enum": [
+                        "complete",
+                        "partial"
+                      ]
+                    },
+                    "notCheckedEnvironments": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "apiProducts": {
+                      "type": "object",
+                      "properties": {
+                        "coverage": {
+                          "type": "string",
+                          "enum": [
+                            "complete",
+                            "partial"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "coverage"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "allClear": {
+                      "type": "boolean"
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "byKind": {
+                          "type": "object",
+                          "properties": {
+                            "missing": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "unmanaged": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "changed": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "inSync": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "excluded": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "unknown": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "deviations": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "missing",
+                            "unmanaged",
+                            "changed",
+                            "inSync",
+                            "excluded",
+                            "unknown",
+                            "deviations"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "byKind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "byEnvironment": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "environment": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "counts": {
+                            "type": "object",
+                            "properties": {
+                              "missing": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "unmanaged": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "changed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "inSync": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "excluded": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "unknown": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "deviations": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "missing",
+                              "unmanaged",
+                              "changed",
+                              "inSync",
+                              "excluded",
+                              "unknown",
+                              "deviations"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "environment",
+                          "counts"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "bySpace": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "space": {
+                            "type": "string"
+                          },
+                          "counts": {
+                            "type": "object",
+                            "properties": {
+                              "missing": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "unmanaged": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "changed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "inSync": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "excluded": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "unknown": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "deviations": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "missing",
+                              "unmanaged",
+                              "changed",
+                              "inSync",
+                              "excluded",
+                              "unknown",
+                              "deviations"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "space",
+                          "counts"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outsideSpaces": {
+                      "type": "object",
+                      "properties": {
+                        "missing": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unmanaged": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "changed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "inSync": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "excluded": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "unknown": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "deviations": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "missing",
+                        "unmanaged",
+                        "changed",
+                        "inSync",
+                        "excluded",
+                        "unknown",
+                        "deviations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "unusedExclusions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "resourceType": {
+                            "type": "string"
+                          },
+                          "environment": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "pattern": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "resourceType",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "sources",
+                    "deviations",
+                    "warnings",
+                    "coverage",
+                    "notCheckedEnvironments",
+                    "allClear",
+                    "byEnvironment",
+                    "bySpace",
+                    "unusedExclusions"
                   ],
                   "additionalProperties": false
                 }

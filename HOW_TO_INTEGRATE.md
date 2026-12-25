@@ -374,6 +374,8 @@ contract is [`openapi.json`](plugins/apigee-explorer-backend/openapi.json) of th
 | `GET /v1/spaces` | The Spaces, the conflicts, the unassigned proxies | users and services |
 | `GET /v1/spaces/{id}/matrix` | The cross-environment matrix of one Space, with the environments it may not deploy in | users and services |
 | `GET /v1/proxies/{name}` | One proxy: revisions, cells, Space, exception class | users and services |
+| `GET /v1/spaces/{id}/drift` | The differences between the desired state and Apigee for one Space, deviations first | users and services |
+| `GET /v1/drift/summary` | Deviation counts per Space and environment, and why the comparison is impossible when it is | users and services |
 | `GET /v1/inventory` | Every proxy with its Space, for the catalog module | services only |
 
 **Permission.** Every route but health checks `apigee-explorer.read`. With
@@ -390,6 +392,27 @@ paged with `limit` (default 200, at most 1000, a larger value is clamped) and `o
 stored and the collector is off); `no-spaces`; `unavailable` (database, `spaces.json` or the catalog cannot be read).
 All are `200`. A consumer of `/v1/inventory` keeps what it holds unless the answer is `ok`, reads every page with the
 same `revision`, and knows that with `coverage: partial` a proxy may be missing.
+
+#### Drift answers
+
+A desired state configured, the backend compares it with the stored inventory every minute, and on a request when
+either changed. The permission also shows what was declared and observed on the items that differ (hosts, TLS
+settings, service account names), never a key value map value.
+
+- **`allClear`** is the only way to read "nothing differs": it is `true` when the inventory is whole and current, every
+  source is read, the desired state is current and its last read succeeded, and no finding deviates or is `unknown`.
+  An empty list alone says nothing.
+- **`desired`** (also in `/v1/status`): `not-configured`, `loading` (not read yet, as after a restart: nothing is
+  compared), `absent`, `invalid`, `stale` or `loaded`, with the date of the export; `lastRead` other than `ok` beside
+  `loaded` means an earlier document is kept.
+- **`evaluation`**: when the report was made and from which inventory. When an evaluation fails the previous report is
+  served with `failedAt` and `outdated`.
+- **`deviations`** are those of the whole report (`desired-state-stale`, …, `inventory-incomplete`), and
+  `notCheckedEnvironments` were not compared.
+- The matrix of a Space has a `drift` field, one finding kind per proxy or shared flow and environment, only when a
+  desired state is configured.
+- A Space's own findings are those of its proxies and their key value maps. Shared ones: the shared flows its
+  revisions name, every missing shared flow, the environment and organisation resources.
 
 #### Sources and answers
 

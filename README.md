@@ -50,18 +50,18 @@ Drawn from the code on `master`, not from the plan ([docs/LOTS.md](docs/LOTS.md)
 configuration, reads `spaces.json` when a source is configured, reads the annotated entities of the catalog, stores
 an inventory of the configured organisations on a schedule, and serves it, with the Spaces and the matrix, through a
 read API. The frontend shows it: a page of the Spaces and the matrix of a Space, also as a tab of its `System`. The
-plugin reads `desired-state.json` on a schedule; nothing compares it yet: the drift engine is written and tested,
-but not called.
+plugin reads `desired-state.json` on a schedule, compares it with the inventory and serves the differences through
+the read API; no screen shows them yet.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
-  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, serves a read API, reads the team's spaces.json and the annotated catalog entities on a schedule, keeping the last valid result, and on a schedule a read-only client turns Apigee X Management API answers into a snapshot stored in PostgreSQL. The read API answers from that snapshot with the Spaces and matrix engines. The desired-state source reads desired-state.json on a schedule and checks it against its contract. Built and tested but not called by the plugin yet: the drift engine, which compares it with the snapshot.">
+  <img src="docs/diagrams/functional.svg" width="100%" alt="How Apigee X explorer works for a platform team, in two parts. Runs today: the team writes app-config, the backend plugin starts and checks every key of apigeeExplorer, logs each wrong key by name, serves a read API, reads the team's spaces.json and the annotated catalog entities on a schedule, keeping the last valid result, and on a schedule a read-only client turns Apigee X Management API answers into a snapshot stored in PostgreSQL. The read API answers from that snapshot with the Spaces and matrix engines. The desired-state source reads desired-state.json on a schedule and checks it against its contract, and the drift engine compares it with the snapshot; the read API serves the report.">
 </picture>
 
 | Step | What the code does | Called by the plugin |
 |---|---|---|
 | Configuration check | Reads the `apigeeExplorer` section at start-up; each wrong key is logged by name, a missing section gives one warning, and the plugin starts in every case | Yes |
-| Read API | `/api/apigee-explorer/v1`: status, Spaces, the matrix of a Space, a proxy, the inventory; `apigee-explorer.read` on each, `/v1/health` public | Yes |
+| Read API | `/api/apigee-explorer/v1`: status, Spaces, the matrix of a Space, a proxy, the inventory, drift; `apigee-explorer.read` on each, `/v1/health` public | Yes |
 | Read-only client | Sends only an allow-list of `GET` requests to the Apigee X Management API, with Application Default Credentials and a rate limit; its tests use the fixtures, not a real organization | Yes |
 | Snapshot | One organization, normalized: what runs in each environment, stored in PostgreSQL by a scheduled task; a failed run keeps the previous one | Yes |
 | Spaces source | Reads `spaces.json` from a file or an allowed `https` URL on a schedule, and keeps the last valid one in memory | Yes |
@@ -70,9 +70,9 @@ but not called.
 | Desired-state source | Reads `desired-state.json` per organization on a schedule, refuses an unusable export and keeps the last good one in memory | Yes |
 | Spaces engine | From the proxy names, `spaces.json` and the annotations: one Space per proxy, unassigned, or a conflict | Yes |
 | Matrix engine | From the snapshot: for each proxy or shared flow and each environment, the deployed revisions, absent or unknown | Yes |
-| Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Not yet |
+| Drift engine | Compares the snapshot with the desired state: missing, unmanaged, changed, in sync, excluded or unknown | Yes |
 
-Not there yet: the content of the entity card, drift in the API and on the screens, and the dormancy engine.
+Not there yet: the content of the entity card, drift on the screens, and the dormancy engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">

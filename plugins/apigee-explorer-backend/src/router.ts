@@ -16,12 +16,14 @@ import {
   ConfigSection,
   DataStatus,
   DEFAULT_PAGE_LIMIT,
+  driftSummaryResponseSchema,
   Freshness,
   inventoryResponseSchema,
   MAX_PAGE_LIMIT,
   OrganizationConfig,
   proxyResponseSchema,
   Sources,
+  spaceDriftResponseSchema,
   spaceMatrixResponseSchema,
   spacesResponseSchema,
   SpacesDocument,
@@ -32,6 +34,14 @@ import express, { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import type { CatalogAnnotationsState } from './sources/catalogAnnotations';
 import type { DocumentState } from './sources/documentSource';
+import {
+  countsOf,
+  desiredSummary,
+  deviationsFirst,
+  DriftService,
+  findingsOfSpace,
+  proxyOfFinding,
+} from './service/drift';
 import { freshnessOf } from './service/freshness';
 import { key, NO_SPACES, OrganizationView, ViewCache } from './service/views';
 import type { StorageProblem } from './store/database';
@@ -50,6 +60,8 @@ export interface RouterOptions {
   httpAuth: HttpAuthService;
   permissions: PermissionsService;
   storage: { store?: SnapshotStore; problem?: StorageProblem };
+  /** Absent: no storage, or no organisation. */
+  drift?: DriftService;
   /** Why the inventory is not collected; absent: it is. */
   collectorOff?: CollectorOffReason;
   spaces?: () => DocumentState<SpacesDocument>;
@@ -352,6 +364,8 @@ export function createRouter(options: RouterOptions): Router {
         name: o.name,
         environments: o.environments,
         freshness: states[i].freshness,
+        desiredState:
+          options.drift && desiredSummary(options.drift.desired(o.name)),
       })),
       sources: {
         spaces: {
@@ -477,6 +491,232 @@ export function createRouter(options: RouterOptions): Router {
     );
   }
 
+  /** The drift of the organisation of a loaded answer; absent when no desired state is configured for it. */
+  async function driftOf(loaded: Loaded) {
+    const { drift } = options;
+    const name = loaded.organization?.name;
+    if (!drift || !name) return undefined;
+    const state = drift.desired(name);
+    if (state.status === 'not-configured') return undefined;
+    const result = await drift.evaluate(name, state);
+    const report = result.evaluation?.report;
+    const deviations = report?.deviations ?? [];
+    const { freshness } = loaded;
+    const complete =
+      !deviations.includes('inventory-incomplete') &&
+      !report?.notCheckedEnvironments.length &&
+      freshness?.coverage === 'complete' &&
+      report?.apiProducts?.coverage !== 'partial';
+    let status: DataStatus = loaded.status;
+    if (status === 'ok' && !report) {
+      // A document that was never readable is compared as absent: only one not read yet is waited for.
+      status = result.failedAt ? 'unavailable' : 'collecting';
+    }
+    return {
+      report,
+      status,
+      head: {
+        status,
+        organization: name,
+        freshness,
+        desired: desiredSummary(state),
+        evaluation: {
+          evaluatedAt: result.evaluation?.evaluatedAt,
+          observedAt: result.evaluation?.observedAt,
+          desiredGeneratedAt: report?.desiredState.generatedAt,
+          outdated: result.outdated,
+          failedAt: result.failedAt,
+          errorClass: result.errorClass,
+        },
+        deviations,
+        warnings: report?.warnings ?? [],
+        coverage: complete ? ('complete' as const) : ('partial' as const),
+        notCheckedEnvironments: report?.notCheckedEnvironments ?? [],
+        apiProducts: report?.apiProducts,
+      },
+      /** Whether "nothing differs" may be said, once the findings in question are counted. */
+      sound:
+        status === 'ok' &&
+        Boolean(report) &&
+        !result.failedAt &&
+        !result.outdated &&
+        state.status === 'loaded' &&
+        state.lastRead === 'ok' &&
+        !deviations.length &&
+        complete &&
+        !freshness?.warnings.length,
+    };
+  }
+  type Drift = NonNullable<Awaited<ReturnType<typeof driftOf>>>;
+
+  const nothingDiffers = (counts: { deviations: number; unknown: number }) =>
+    counts.deviations === 0 && counts.unknown === 0;
+
+  /** The proxies of a Space: those of its rows, and those `spaces.json` names that Apigee does not hold. */
+  function proxiesOfSpace(view: OrganizationView, id: string) {
+    const declared = view.document.spaces
+      .filter(s => key(s.id) === id)
+      .flatMap(s => s.proxies?.map(p => p.name) ?? [])
+      .filter(name => !view.proxyRows.has(name));
+    return new Set([
+      ...view.spaces
+        .get(id)!
+        .rows.filter(r => r.kind === 'proxy')
+        .map(r => r.name),
+      ...declared,
+    ]);
+  }
+
+  function matrixDrift(
+    drift: Drift,
+    view: OrganizationView,
+    id: string,
+    rows: OrganizationView['matrix']['rows'],
+  ) {
+    const shown = new Set(rows.map(r => `${r.kind}\n${r.name}`));
+    const findings = drift.report?.findings ?? [];
+    const { own, shared } = findingsOfSpace(
+      findings,
+      proxiesOfSpace(view, id),
+      view.spaces.get(id)!.rows,
+    );
+    return {
+      status: drift.status,
+      deviations: drift.head.deviations,
+      allClear:
+        drift.sound &&
+        nothingDiffers(countsOf(own)) &&
+        nothingDiffers(countsOf(shared)),
+      cells: findings.flatMap(f =>
+        (f.resourceType === 'proxy' || f.resourceType === 'sharedFlow') &&
+        f.environment !== null &&
+        shown.has(`${f.resourceType}\n${f.name}`)
+          ? [
+              {
+                kind: f.resourceType,
+                name: f.name,
+                environment: f.environment,
+                finding: f.kind,
+              },
+            ]
+          : [],
+      ),
+    };
+  }
+
+  /** An answer of a drift route with nothing compared. */
+  const noDrift = (status: DataStatus) => ({
+    status,
+    deviations: [],
+    warnings: [],
+    coverage: 'partial' as const,
+    notCheckedEnvironments: [],
+    allClear: false,
+  });
+
+  get('/v1/spaces/:id/drift', spaceDriftResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'matrix',
+    );
+    const { view } = loaded;
+    const nothing = {
+      sources: seen.sources,
+      findings: [],
+      page: pageOf([], query).page,
+    };
+    if (view && !view.spaces.has(id)) {
+      if (seen.missing) return { ...noDrift(seen.missing), ...nothing };
+      throw new NotFoundError('Unknown Space');
+    }
+    const drift = view && (await driftOf(loaded));
+    if (!view || !drift) {
+      // With a view and no drift: no desired state is configured.
+      return {
+        ...noDrift(view ? 'not-configured' : loaded.status),
+        organization: loaded.organization?.name,
+        freshness: loaded.freshness,
+        ...nothing,
+      };
+    }
+    const space = view.spaces.get(id)!;
+    const { own, shared } = findingsOfSpace(
+      drift.report?.findings ?? [],
+      proxiesOfSpace(view, id),
+      space.rows,
+    );
+    const { items, page } = pageOf(deviationsFirst([...own, ...shared]), query);
+    const counts = drift.report && countsOf(own);
+    const sharedCounts = drift.report && countsOf(shared);
+    return {
+      ...drift.head,
+      sources: seen.sources,
+      space: { id: space.summary.id, title: space.summary.title },
+      findings: items,
+      counts,
+      sharedCounts,
+      page,
+      allClear:
+        drift.sound && nothingDiffers(counts!) && nothingDiffers(sharedCounts!),
+    };
+  });
+
+  get('/v1/drift/summary', driftSummaryResponseSchema, async req => {
+    const query = input(proxyQuery, req.query);
+    const seen = capture();
+    const loaded = await load(
+      seen,
+      selectOrganization(query.organization),
+      'matrix',
+    );
+    const { view } = loaded;
+    const nothing = {
+      sources: seen.sources,
+      byEnvironment: [],
+      bySpace: [],
+      unusedExclusions: [],
+    };
+    const drift = view && (await driftOf(loaded));
+    if (!view || !drift) {
+      return {
+        ...noDrift(view ? 'not-configured' : loaded.status),
+        organization: loaded.organization?.name,
+        freshness: loaded.freshness,
+        ...nothing,
+      };
+    }
+    const { report } = drift;
+    if (!report) return { ...drift.head, ...nothing, allClear: false };
+    const inSpaces = new Set<string>();
+    const bySpace = [...view.spaces.keys()].map(id => {
+      const proxies = proxiesOfSpace(view, id);
+      for (const name of proxies) inSpaces.add(name);
+      const { own } = findingsOfSpace(report.findings, proxies, []);
+      return { space: view.spaces.get(id)!.summary.id, counts: countsOf(own) };
+    });
+    const outside = report.findings.filter(f => {
+      const proxy = proxyOfFinding(f);
+      return proxy !== undefined && !inSpaces.has(proxy);
+    });
+    return {
+      ...drift.head,
+      sources: seen.sources,
+      counts: {
+        total: report.counts.deviations,
+        byKind: report.counts.byKind,
+      },
+      byEnvironment: report.counts.byEnvironment,
+      bySpace,
+      outsideSpaces: countsOf(outside),
+      unusedExclusions: report.unusedExclusions,
+      allClear: drift.sound && nothingDiffers(report.counts.byKind),
+    };
+  });
+
   get('/v1/spaces/:id/matrix', spaceMatrixResponseSchema, async req => {
     const query = input(listQuery, req.query);
     const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
@@ -502,6 +742,7 @@ export function createRouter(options: RouterOptions): Router {
       throw new NotFoundError('Unknown Space');
     }
     const { items, page } = pageOf(space.rows, query);
+    const drift = await driftOf(loaded);
     const shown = new Set(items.map(r => `${r.kind}\n${r.name}`));
     return {
       ...head(seen, loaded),
@@ -518,6 +759,7 @@ export function createRouter(options: RouterOptions): Router {
         ),
       ),
       environmentRestriction: restrictionOf(seen, view, id),
+      drift: drift && matrixDrift(drift, view, id, items),
       overrides: overridesOf(view, id),
       staleDeployments: staleOf(view, (kind, name) =>
         shown.has(`${kind}\n${name}`),
