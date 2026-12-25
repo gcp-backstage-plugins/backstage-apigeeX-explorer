@@ -233,6 +233,37 @@ const UNKNOWN_WHEN_NOT_OBSERVED: ReadonlySet<string> = new Set([
  * @public
  */
 export const GENERATED_AT_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * How old a desired state is at `nowMs`, and whether that is usable: the one rule the engine and the loader share
+ * (ADR 0004, amendment LOT-018).
+ *
+ * @public
+ */
+export function desiredStateAge(
+  generatedAt: string,
+  nowMs: number,
+  maxAgeHours: number,
+):
+  | { status: 'loaded' | 'stale'; ageHours: number }
+  | {
+      status: 'invalid';
+      reason: 'unreadable-generated-at' | 'generated-at-in-future';
+    } {
+  const generated = Date.parse(generatedAt);
+  if (Number.isNaN(generated)) {
+    return { status: 'invalid', reason: 'unreadable-generated-at' };
+  }
+  if (generated - nowMs > GENERATED_AT_FUTURE_SKEW_MS) {
+    return { status: 'invalid', reason: 'generated-at-in-future' };
+  }
+  // Within the allowance a date ahead of `now` counts as generated now.
+  const ageMs = Math.max(0, nowMs - generated);
+  return {
+    status: ageMs > maxAgeHours * HOUR_MS ? 'stale' : 'loaded',
+    ageHours: ageMs / HOUR_MS,
+  };
+}
 const TYPES = Object.keys(
   DESIRED_STATE_COMPARED_RESOURCES,
 ) as DesiredStateResourceType[];
@@ -594,27 +625,25 @@ export function computeDrift(
   let unknownReason: DriftReportDeviation | undefined;
   if (desired.status === 'loaded') {
     doc = desired.document;
-    const generated = Date.parse(doc.generatedAt);
-    if (
-      Number.isNaN(generated) ||
-      generated - nowMs > GENERATED_AT_FUTURE_SKEW_MS
-    ) {
+    const age = desiredStateAge(
+      doc.generatedAt,
+      nowMs,
+      options.maxDesiredAgeHours,
+    );
+    if (age.status === 'invalid') {
       // A document must carry a readable timestamp that is not after `now` by more than the allowance: a stale one
       // cannot be told from a fresh one, and clamping a distant future date would hide a broken export clock.
       info.status = 'invalid';
-      info.reason = Number.isNaN(generated)
-        ? 'unreadable-generated-at'
-        : 'generated-at-in-future';
-      if (!Number.isNaN(generated)) info.generatedAt = doc.generatedAt;
+      info.reason = age.reason;
+      if (age.reason !== 'unreadable-generated-at') {
+        info.generatedAt = doc.generatedAt;
+      }
       unknownReason = 'desired-state-invalid';
       doc = undefined;
     } else {
-      // Within the allowance a date ahead of `now` counts as generated now.
-      const ageMs = Math.max(0, nowMs - generated);
-      info.status =
-        ageMs > options.maxDesiredAgeHours * HOUR_MS ? 'stale' : 'loaded';
+      info.status = age.status;
       info.generatedAt = doc.generatedAt;
-      info.ageHours = ageMs / HOUR_MS;
+      info.ageHours = age.ageHours;
       info.generator = doc.generator;
       info.organization = doc.organization;
       if (doc.source) info.source = doc.source;

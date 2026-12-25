@@ -101,6 +101,19 @@ listing past the bound, or products that push the snapshot over 32 MB (then none
 checked. A product of a Space that the
 identity cannot list is not returned: grant the role at organisation level. Showing the result is planned (issue #28).
 
+**Where the plugin reads it.** `apigeeExplorer.sources.desiredState` (`url` or `path`, the rules of
+[`spaces.json`](#where-spacesjson-is-read-from)); with several organisations,
+`apigeeExplorer.organizations[].desiredState`, one document each. It is read every
+`schedules.desiredState.frequencyMinutes`. A document of another organisation is refused, naming both. A document
+older than `drift.maxDesiredAgeHours` (default 48) is stale. Drift is not concluded from it.
+
+A failed or refused read keeps the last good document, and so does an export that cannot be used: one dated more than
+five minutes ahead, or one that lists no environment while the document in use lists some. The backend log says which,
+without the URL; with nothing kept, the desired state is invalid. A first document that lists no environment is
+accepted with a warning: every deployment will count as `unmanaged`. The documents are held in memory, so there is
+none after a restart until the next good read. Each organisation is read with its own time limit,
+`schedules.desiredState.timeoutMinutes`.
+
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,
 with the Apigee API field each attribute is compared with, in [`schemas/README.md`](schemas/README.md). Only the
 identity fields are required (the header, the organization, the environment names, the `name` of each resource, the

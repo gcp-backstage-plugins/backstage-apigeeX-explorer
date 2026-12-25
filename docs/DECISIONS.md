@@ -76,3 +76,11 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
 - `drift.tls-lists` (2026-12-25, #127): whether `drift.same-value` ("a list in another order") also covers
   `tls.protocols` and `tls.ciphers`, which are still compared in order (ADR 0004 §5: the cipher syntax orders by
   preference).
+- `drift.desired-per-organization` (2026-12-25, #26): with several organisations each has its own
+  `organizations[].desiredState`; `sources.desiredState` then serves none, since it names no organisation.
+- `drift.future-date` (2026-12-25, #26): a `generatedAt` more than five minutes ahead makes the desired state invalid,
+  as ADR 0004 (LOT-018) says, where #26 writes "stale".
+- `drift.unusable-export` (2026-12-25, #26): an export dated more than five minutes ahead never replaces the last good
+  document; with none before it, nothing is kept and the desired state is invalid.
+- `drift.empty-export` (2026-12-25, #26): an export that lists no environment does not replace one that lists some. A
+  first one is accepted, with a warning that every deployment will count as `unmanaged`.

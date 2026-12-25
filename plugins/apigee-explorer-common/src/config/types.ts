@@ -46,6 +46,11 @@ export interface ConfigIssue {
 export interface OrganizationConfig {
   name: string;
   environments: string[] | 'all';
+  /**
+   * The desired state of this organisation. With one organisation, `sources.desiredState` is used when this is absent;
+   * with several, only this.
+   */
+  desiredState?: SourceConfig;
 }
 
 /**
