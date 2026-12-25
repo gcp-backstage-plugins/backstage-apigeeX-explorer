@@ -32,7 +32,8 @@ export type InventoryWarningCode =
   | 'inventory-partial'
   | 'deployments-truncated'
   | 'resource-vanished'
-  | 'proxy-unreadable';
+  | 'proxy-unreadable'
+  | 'api-products-partial';
 
 export interface InventoryWarning {
   code: InventoryWarningCode;
@@ -49,6 +50,8 @@ export interface CollectOptions {
    * return makes the snapshot `partial` (ADR 0003 section 9).
    */
   alsoNamedProxies?: string[];
+  /** Read the API products too (`apigeeExplorer.drift.compareApiProducts`); not asked for otherwise. */
+  apiProducts?: boolean;
   /** Called at each HTTP attempt: the count of a run that fails. */
   onRequest?: () => void;
   /** Revision metadata already known (ADR 0003 decision 5): a hit is not read; what is read is handed over. */

@@ -18,10 +18,12 @@ jest.setTimeout(60_000);
 describePostgres('the inventory task in the started plugin', () => {
   const database = postgres();
 
-  async function start(apigeeExplorer: object) {
+  async function start(
+    apigeeExplorer: object,
+    logger = mockServices.logger.mock(),
+  ) {
     const knex = await database();
     const stub = fixtureTransport();
-    const logger = mockServices.logger.mock();
     await startTestBackend({
       features: [
         createApigeeExplorerPlugin({
@@ -62,6 +64,58 @@ describePostgres('the inventory task in the started plugin', () => {
       'env-dev',
     ]);
     expect(stub.requests.every(r => r.method === 'GET')).toBe(true);
+  });
+
+  it.each([
+    [true, 2],
+    [false, 0],
+  ])(
+    'with compareApiProducts %s, reads the API products %i time(s) and says what it does',
+    async (compareApiProducts, reads) => {
+      const logger = mockServices.logger.mock();
+      const { knex, stub } = await start(
+        {
+          organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+          drift: { compareApiProducts },
+        },
+        logger,
+      );
+      const store = new SnapshotStore(knex);
+      const end = Date.now() + 20_000;
+      let latest = await store.getLatest('my-org');
+      while (latest.lastRun?.status !== 'succeeded' && Date.now() < end) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        latest = await store.getLatest('my-org');
+      }
+      expect(
+        stub.requests.filter(r => r.url.includes('/apiproducts')),
+      ).toHaveLength(reads);
+      expect(latest.snapshot?.apiProducts !== undefined).toBe(
+        compareApiProducts,
+      );
+      expect(
+        logger.info.mock.calls.some(c =>
+          /compareApiProducts is on: the API products are read/.test(
+            String(c[0]),
+          ),
+        ),
+      ).toBe(compareApiProducts);
+    },
+  );
+
+  it('says that no API product is read when the collector is off', async () => {
+    const logger = mockServices.logger.mock();
+    await start(
+      {
+        demo: true,
+        organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+        drift: { compareApiProducts: true },
+      },
+      logger,
+    );
+    expect(logger.info.mock.calls.map(c => String(c[0])).join('\n')).toContain(
+      'the collector is off: no API product is read',
+    );
   });
 
   it.each([
@@ -123,6 +177,7 @@ describe('the plugin without a usable database', () => {
             data: {
               apigeeExplorer: {
                 organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+                drift: { compareApiProducts: true },
               },
             },
           }),
@@ -135,6 +190,9 @@ describe('the plugin without a usable database', () => {
       expect(logger.error).toHaveBeenCalledWith(
         expect.stringContaining('the inventory is not collected'),
       );
+      const said = logger.info.mock.calls.map(c => String(c[0])).join('\n');
+      expect(said).toContain('the collector is off: no API product is read');
+      expect(said).not.toContain('the API products are read');
     },
   );
 });

@@ -1,0 +1,9 @@
+{
+  "apiProduct": [
+    {
+      "name": "shop-internal",
+      "displayName": "Shop internal",
+      "approvalType": "manual"
+    }
+  ]
+}

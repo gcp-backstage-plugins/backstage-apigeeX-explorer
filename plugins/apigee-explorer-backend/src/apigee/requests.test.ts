@@ -112,6 +112,7 @@ describe('apigeeRequest builders', () => {
       'organizations.environments.keyvaluemaps.list':
         'apigee.keyvaluemaps.list',
       'organizations.apis.keyvaluemaps.list': 'apigee.keyvaluemaps.list',
+      'organizations.apiproducts.list': 'apigee.apiproducts.list',
     };
     for (const [method, permission] of Object.entries(expected)) {
       expect(permissionOf(method as ApigeeMethodName)).toBe(permission);
@@ -162,6 +163,20 @@ describe('assertReadOnly', () => {
         path: '/v1/organizations/my-org/environments/e/keyvaluemaps/m/entries/k',
       }),
     ).toThrow(ApigeeReadOnlyViolation);
+  });
+
+  it('allows the listing of the API products, not a path under it', () => {
+    const list = apigeeRequest.apiProductsList('my-org', 'a product');
+    expect(() => assertReadOnly(list)).not.toThrow();
+    for (const path of [
+      '/v1/organizations/my-org/apiproducts/shop',
+      '/v1/organizations/my-org/apiproducts/shop/attributes',
+      '/v1/organizations/my-org/x/apiproducts',
+    ]) {
+      expect(() => assertReadOnly({ ...list, path })).toThrow(
+        ApigeeReadOnlyViolation,
+      );
+    }
   });
 
   it('refuses the entries of a key value map only: a resource that is named "entries" is a normal path', () => {

@@ -502,7 +502,7 @@ Source: the REST API definition (`https://apigee.googleapis.com/$discovery/rest?
 
 ## Amendment, issue #127 (2026-12-24): API products
 
-Only with `apigeeExplorer.drift.compareApiProducts`, the collector (issue #15, not written) reads:
+Only with `apigeeExplorer.drift.compareApiProducts`, the collector reads (see the amendment of #154):
 
 | Call | Permission |
 |---|---|
@@ -514,3 +514,14 @@ Source:
 paged with `startKey` and `count`; the response carries no page token, so a full page means there may be more. "If the
 resource has the `space` attribute set, the response may not return all resources": grant at organisation level (§9).
 A refused or truncated read is `partial`, never `complete`.
+
+## Amendment, issue #154 (2026-12-25): the API products are listed when asked
+
+With `apigeeExplorer.drift.compareApiProducts` on, and only then, the client calls a fourteenth method,
+[`organizations.apiproducts.list`](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list)
+(`apigee.apiproducts.list` on the organisation), with `expand=true`, `count=1000` ("The limit is 1000") and, past a
+full page, `startKey`, the name of the product the next page starts with (the parameter "gets a list of API products
+starting with a specific API product"; the repeated product is counted once). A page that is not full is confirmed by one more call, the page not saying that a short
+answer is the last one. At most 21 calls, within a quarter of the run's time limit. A refused or failed
+read, a product whose compared field has another type, or the bound reached, leaves the products `partial` (warning `api-products-partial`) and the rest of the
+inventory whole. The page warns that a resource with the `space` attribute may be left out.

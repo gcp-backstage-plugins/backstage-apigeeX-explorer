@@ -123,7 +123,21 @@
         "method": "GET",
         "path": "/v1/organizations/my-org/apiproducts",
         "query": {
+          "count": "1000",
           "expand": "true"
+        }
+      }
+    },
+    {
+      "path": "raw/organizations/my-org/apiproducts.last.json",
+      "kind": "apiproducts.list",
+      "request": {
+        "method": "GET",
+        "path": "/v1/organizations/my-org/apiproducts",
+        "query": {
+          "count": "1000",
+          "expand": "true",
+          "startKey": "shop-internal"
         }
       }
     },

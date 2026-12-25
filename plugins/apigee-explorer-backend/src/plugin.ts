@@ -156,6 +156,7 @@ export function createApigeeExplorerPlugin(
                         }),
                         organizations: loaded.organizations,
                         logger,
+                        apiProducts: loaded.drift.compareApiProducts,
                         // `spaces.json` names no organisation: with several, the names of one would make the others
                         // partial, so none is passed.
                         alsoNamedProxies:
@@ -192,6 +193,13 @@ export function createApigeeExplorerPlugin(
                   )}`,
                 );
               }
+            }
+            if (loaded.drift.compareApiProducts) {
+              logger.info(
+                collectorOff
+                  ? 'apigeeExplorer.drift.compareApiProducts is on and the collector is off: no API product is read'
+                  : 'apigeeExplorer.drift.compareApiProducts is on: the API products are read; nothing compares them until drift is evaluated (issue #28)',
+              );
             }
           }
 
