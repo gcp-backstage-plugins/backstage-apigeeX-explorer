@@ -216,6 +216,9 @@ interface Item {
 
 const HOUR_MS = 3_600_000;
 
+const MAY_BE_INVISIBLE =
+  'it may only be invisible to the identity of the plugin (a product of a Space it may not list): check that its role is granted at organization level';
+
 /**
  * Attributes whose absence from a response proves nothing: the reference does not say that a listing fills them, so a
  * declared value is then unknown rather than changed.
@@ -756,6 +759,7 @@ export function computeDrift(
   );
 
   addNameHints(findings);
+  addVisibilityHints(findings);
 
   // 6. Counts.
   const byKind = countDriftFindings(findings);
@@ -901,6 +905,17 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
   if (unobserved.length)
     return make('unknown', { ...extra, reason: 'attribute-not-observed' });
   return make('in-sync', extra);
+}
+
+/**
+ * The listing leaves out, without saying so, the products of a Space the identity may not list: a product reported
+ * missing may exist.
+ */
+function addVisibilityHints(findings: DriftFinding[]): void {
+  for (const f of findings) {
+    if (f.resourceType !== 'apiProduct' || f.kind !== 'missing') continue;
+    f.hint = f.hint ? `${f.hint}; ${MAY_BE_INVISIBLE}` : MAY_BE_INVISIBLE;
+  }
 }
 
 /** Marks a `missing` and an `unmanaged` item whose names differ only in case or whitespace (both are reported). */

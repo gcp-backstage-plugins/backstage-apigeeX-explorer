@@ -11,6 +11,8 @@ exports.up = async function up(knex) {
     table.text('data');
     table.timestamp('failed_at', { useTz: true });
     table.text('error_class');
+    // The last good desired state (#158): an empty export after a restart is compared with it.
+    table.text('desired_document');
   });
 };
 

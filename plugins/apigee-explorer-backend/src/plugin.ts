@@ -110,14 +110,6 @@ export function createApigeeExplorerPlugin(
               scheduler,
             });
             spacesState = spaces.getSpaces;
-            if (loaded.organizations.length) {
-              desired = await createDesiredStateSource({
-                config: loaded,
-                reader: urlReader,
-                logger,
-                scheduler,
-              });
-            }
             // Claims are per organisation: without one there is nothing to read them for.
             if (loaded.organizations.length) {
               const annotations = await createCatalogAnnotationsSource({
@@ -147,11 +139,19 @@ export function createApigeeExplorerPlugin(
                 if (!knex) collectorOff ??= 'storage-unavailable';
                 else {
                   storage.store = new SnapshotStore(knex);
+                  const reports = new DriftStore(knex);
+                  desired = await createDesiredStateSource({
+                    config: loaded,
+                    reader: urlReader,
+                    logger,
+                    scheduler,
+                    memory: reports,
+                  });
                   if (desired) {
                     drift = new DriftService({
                       config: loaded,
                       snapshots: storage.store,
-                      reports: new DriftStore(knex),
+                      reports,
                       desired,
                       logger,
                     });
@@ -218,6 +218,15 @@ export function createApigeeExplorerPlugin(
                   )}`,
                 );
               }
+            }
+            // Without a database the desired state is still read and checked.
+            if (loaded.organizations.length && !desired) {
+              await createDesiredStateSource({
+                config: loaded,
+                reader: urlReader,
+                logger,
+                scheduler,
+              });
             }
             if (loaded.drift.compareApiProducts) {
               logger.info(

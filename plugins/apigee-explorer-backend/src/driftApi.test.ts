@@ -78,8 +78,7 @@ function snapshot(): ObservedSnapshot {
         name,
         environment,
         revision: environment === 'env-dev' ? '2' : '1',
-        serviceAccount:
-          'projects/-/serviceAccounts/<service-account-email>',
+        serviceAccount: 'projects/-/serviceAccounts/<service-account-email>',
       })),
     ),
     revisionInfo: [],
@@ -170,9 +169,11 @@ describePostgres('drift in the started plugin', () => {
       drift?: object;
       spaces?: unknown;
       permissions?: any;
+      /** The database of an earlier start: a restart. */
+      knex?: Awaited<ReturnType<typeof database>>;
     } = {},
   ) {
-    const knex = await database();
+    const knex = options.knex ?? (await database());
     await prepareDatabase(
       { getClient: async () => knex },
       mockServices.logger.mock(),
@@ -416,6 +417,22 @@ describePostgres('drift in the started plugin', () => {
     });
     expect(body.counts.total).toBe(4);
     expect(body.allClear).toBe(false);
+  });
+
+  it('remembers the last good export after a restart', async () => {
+    const first = await start();
+    await first.get('/v1/status');
+    const again = await start({
+      knex: first.knex,
+      desired: { ...desired(), environments: [] },
+    });
+    const { desiredState } = (await again.get('/v1/status')).body
+      .organizations[0];
+    expect(desiredState).toMatchObject({
+      status: 'invalid',
+      lastRead: 'invalid-update',
+    });
+    expect((await again.get('/v1/drift/summary')).body.allClear).toBe(false);
   });
 
   it('keeps excluded findings, with their reason', async () => {

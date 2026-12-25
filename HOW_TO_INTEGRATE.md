@@ -110,8 +110,9 @@ older than `drift.maxDesiredAgeHours` (default 48) is stale. Drift is not conclu
 A failed or refused read keeps the last good document, and so does an export that cannot be used: one dated more than
 five minutes ahead, or one that lists no environment while the document in use lists some. The backend log says which,
 without the URL; with nothing kept, the desired state is invalid. A first document that lists no environment is
-accepted with a warning: every deployment will count as `unmanaged`. The documents are held in memory, so there is
-none after a restart until the next good read. Each organisation is read with its own time limit,
+accepted with a warning: every deployment will count as `unmanaged`. The documents are served from memory, so there
+is none after a restart until the next good read; the last good export is also kept in the database, and an empty one
+read after a restart is compared with it. Each organisation is read with its own time limit,
 `schedules.desiredState.timeoutMinutes`.
 
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,

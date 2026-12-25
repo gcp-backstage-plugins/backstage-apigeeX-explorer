@@ -269,3 +269,23 @@ describe('computeDrift: API products, switch on', () => {
     expect(report.findings.map(f => f.kind)).toEqual(['excluded']);
   });
 });
+
+describe('a declared product that is not listed', () => {
+  it('is missing and said to be perhaps only invisible to the identity', () => {
+    const { findings } = run([{ name: 'product-b' }], snapshot([]));
+    expect(findings).toMatchObject([{ kind: 'missing' }]);
+    expect(findings[0].hint).toContain('invisible');
+    expect(findings[0].hint).toContain('at organization level');
+  });
+
+  it('keeps the hint on the names beside it, and says nothing of other items', () => {
+    const { findings } = run(
+      [{ name: 'Product-B' }],
+      snapshot([product('product-b')]),
+    );
+    const of = (kind: string) => findings.find(f => f.kind === kind)!.hint;
+    expect(of('missing')).toContain('differs only in case');
+    expect(of('missing')).toContain('invisible');
+    expect(of('unmanaged')).not.toContain('invisible');
+  });
+});

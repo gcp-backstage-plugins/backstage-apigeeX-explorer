@@ -64,12 +64,27 @@ function parseFor(organization: string) {
   };
 }
 
+/** Where the last good export of each organisation is kept beyond a restart. */
+export interface DesiredStateMemory {
+  loadDesired(organization: string): Promise<DesiredStateDocument | undefined>;
+  saveDesired(
+    organization: string,
+    document: DesiredStateDocument,
+  ): Promise<void>;
+}
+
 /**
  * The exports that never replace a good document (proposed, `docs/DECISIONS.md` › `drift.unusable-export`): one dated
  * ahead of the tolerance, and one that lists no environment while the document in use lists some.
  */
-function unusable(maxAgeHours: number, clock: () => Date) {
-  return (next: DesiredStateDocument, current?: DesiredStateDocument) => {
+function unusable(
+  maxAgeHours: number,
+  clock: () => Date,
+  /** The export kept from before a restart: compared with, never served. */
+  before: () => DesiredStateDocument | undefined,
+) {
+  return (next: DesiredStateDocument, inUse?: DesiredStateDocument) => {
+    const current = inUse ?? before();
     const age = desiredStateAge(
       next.generatedAt,
       clock().getTime(),
@@ -100,6 +115,8 @@ export async function createDesiredStateSource(options: {
   scheduler: SchedulerService;
   /** Called after each refresh of every organisation. */
   onRefresh?: () => void;
+  /** Absent without a usable database: only what was read since the start is compared with. */
+  memory?: DesiredStateMemory;
   now?: () => Date;
 }): Promise<DesiredStateSource> {
   const { config, reader, logger, scheduler, onRefresh } = options;
@@ -119,6 +136,41 @@ export async function createDesiredStateSource(options: {
   }
 
   const sources = new Map<string, DocumentSource<DesiredStateDocument>>();
+  const { memory } = options;
+  const before = new Map<string, DesiredStateDocument>();
+  const saved = new Map<string, string>();
+  const notKept = (organization: string, what: string, error: unknown) =>
+    logger.warn(
+      `Desired state of "${organization}": the kept export was not ${what} (${
+        (error as Error)?.name
+      })`,
+    );
+
+  /** One refresh of one organisation, between what was kept before and what is kept after. */
+  async function refresh(
+    organization: string,
+    source: DocumentSource<DesiredStateDocument>,
+    signal: AbortSignal,
+  ) {
+    if (memory && !source.getState().document) {
+      try {
+        const kept = await memory.loadDesired(organization);
+        if (kept) before.set(organization, kept);
+      } catch (error) {
+        notKept(organization, 'loaded', error);
+      }
+    }
+    const { document } = await source.refresh(signal);
+    const content = document && JSON.stringify(document);
+    if (memory && document && saved.get(organization) !== content) {
+      try {
+        await memory.saveDesired(organization, document);
+        saved.set(organization, content!);
+      } catch (error) {
+        notKept(organization, 'saved', error);
+      }
+    }
+  }
   for (const organization of config.organizations) {
     const source: SourceConfig | undefined =
       organization.desiredState ??
@@ -133,7 +185,9 @@ export async function createDesiredStateSource(options: {
         allowedFetchHosts: config.allowedFetchHosts,
         baseDir: config.sources.baseDir ?? process.cwd(),
         timeoutMs: timeoutMinutes * 60_000,
-        refuse: unusable(maxDesiredAgeHours, clock),
+        refuse: unusable(maxDesiredAgeHours, clock, () =>
+          before.get(organization.name),
+        ),
       }),
     );
   }
@@ -223,7 +277,7 @@ export async function createDesiredStateSource(options: {
       fn: async signal => {
         await Promise.all(
           [...sources].map(async ([organization, source]) => {
-            await source.refresh(signal);
+            await refresh(organization, source, signal);
             report(organization);
           }),
         );

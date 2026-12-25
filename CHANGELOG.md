@@ -8,7 +8,9 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 - New routes `GET /v1/spaces/{id}/drift` and `GET /v1/drift/summary`; the matrix gets a `drift` field and each
   organisation of `/v1/status` a `desiredState`. Read `allClear`, never an empty list ([playbook](HOW_TO_INTEGRATE.md#the-read-api)).
-- A new table, `apigee_drift_reports` (additive migration), and a task `drift` every minute.
+- A new table, `apigee_drift_reports` (additive migration), and a task `drift` every minute. The last good desired
+  state is kept there, so that an empty export is still refused after a restart.
+- A declared API product reported `missing` carries a hint: it may only be invisible to the identity.
 - **`apigee-explorer.read` now also shows the declared and observed values of the items that differ.**
 
 ### The API products are read when their comparison is on (#154)

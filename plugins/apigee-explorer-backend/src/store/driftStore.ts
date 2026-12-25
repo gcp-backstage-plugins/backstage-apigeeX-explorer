@@ -1,5 +1,8 @@
 /** The last drift report of each organisation (LOT-019), and whether the evaluation after it failed. */
-import type { DriftReport } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import type {
+  DesiredStateDocument,
+  DriftReport,
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import type { Knex } from './database';
 import { MAX_SNAPSHOT_BYTES, SnapshotTooLargeError } from './snapshotStore';
 
@@ -21,6 +24,26 @@ export interface DriftState {
 
 export class DriftStore {
   constructor(private readonly knex: Knex) {}
+
+  async loadDesired(
+    organization: string,
+  ): Promise<DesiredStateDocument | undefined> {
+    const row = await this.knex('apigee_drift_reports')
+      .where({ organization })
+      .select('desired_document')
+      .first();
+    return row?.desired_document ? JSON.parse(row.desired_document) : undefined;
+  }
+
+  async saveDesired(
+    organization: string,
+    document: DesiredStateDocument,
+  ): Promise<void> {
+    await this.knex('apigee_drift_reports')
+      .insert({ organization, desired_document: JSON.stringify(document) })
+      .onConflict('organization')
+      .merge(['desired_document']);
+  }
 
   async state(organization: string): Promise<DriftState> {
     const row = await this.knex('apigee_drift_reports')
