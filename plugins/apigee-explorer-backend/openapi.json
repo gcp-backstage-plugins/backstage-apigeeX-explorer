@@ -1916,6 +1916,36 @@
                         "allClear": {
                           "type": "boolean"
                         },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "not-configured",
+                              "not-ok",
+                              "drift-unavailable",
+                              "nothing-compared",
+                              "evaluation-failed",
+                              "outdated",
+                              "desired-not-current",
+                              "desired-not-read-again",
+                              "spaces-not-current",
+                              "annotations-not-current",
+                              "configuration-invalid",
+                              "report-deviation",
+                              "environment-not-checked",
+                              "no-freshness",
+                              "inventory-partial",
+                              "inventory-not-current",
+                              "products-partial",
+                              "products-not-compared",
+                              "deviations",
+                              "unknown-items",
+                              "shared-deviations",
+                              "shared-unknown-items"
+                            ]
+                          }
+                        },
                         "cells": {
                           "type": "array",
                           "items": {
@@ -1960,6 +1990,7 @@
                         "status",
                         "deviations",
                         "allClear",
+                        "reasons",
                         "cells"
                       ],
                       "additionalProperties": false
@@ -2346,7 +2377,10 @@
                       "type": "array",
                       "items": {
                         "type": "string",
-                        "const": "api-products-not-compared"
+                        "enum": [
+                          "api-products-not-compared",
+                          "operation-groups-not-compared"
+                        ]
                       }
                     },
                     "coverage": {
@@ -2380,6 +2414,36 @@
                     },
                     "allClear": {
                       "type": "boolean"
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "not-configured",
+                          "not-ok",
+                          "drift-unavailable",
+                          "nothing-compared",
+                          "evaluation-failed",
+                          "outdated",
+                          "desired-not-current",
+                          "desired-not-read-again",
+                          "spaces-not-current",
+                          "annotations-not-current",
+                          "configuration-invalid",
+                          "report-deviation",
+                          "environment-not-checked",
+                          "no-freshness",
+                          "inventory-partial",
+                          "inventory-not-current",
+                          "products-partial",
+                          "products-not-compared",
+                          "deviations",
+                          "unknown-items",
+                          "shared-deviations",
+                          "shared-unknown-items"
+                        ]
+                      }
                     },
                     "space": {
                       "type": "object",
@@ -2635,6 +2699,7 @@
                     "coverage",
                     "notCheckedEnvironments",
                     "allClear",
+                    "reasons",
                     "findings",
                     "page"
                   ],
@@ -3003,7 +3068,10 @@
                       "type": "array",
                       "items": {
                         "type": "string",
-                        "const": "api-products-not-compared"
+                        "enum": [
+                          "api-products-not-compared",
+                          "operation-groups-not-compared"
+                        ]
                       }
                     },
                     "coverage": {
@@ -3037,6 +3105,36 @@
                     },
                     "allClear": {
                       "type": "boolean"
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "not-configured",
+                          "not-ok",
+                          "drift-unavailable",
+                          "nothing-compared",
+                          "evaluation-failed",
+                          "outdated",
+                          "desired-not-current",
+                          "desired-not-read-again",
+                          "spaces-not-current",
+                          "annotations-not-current",
+                          "configuration-invalid",
+                          "report-deviation",
+                          "environment-not-checked",
+                          "no-freshness",
+                          "inventory-partial",
+                          "inventory-not-current",
+                          "products-partial",
+                          "products-not-compared",
+                          "deviations",
+                          "unknown-items",
+                          "shared-deviations",
+                          "shared-unknown-items"
+                        ]
+                      }
                     },
                     "findings": {
                       "type": "array",
@@ -3227,6 +3325,7 @@
                     "coverage",
                     "notCheckedEnvironments",
                     "allClear",
+                    "reasons",
                     "findings",
                     "page"
                   ],
@@ -3574,7 +3673,10 @@
                       "type": "array",
                       "items": {
                         "type": "string",
-                        "const": "api-products-not-compared"
+                        "enum": [
+                          "api-products-not-compared",
+                          "operation-groups-not-compared"
+                        ]
                       }
                     },
                     "coverage": {
@@ -3608,6 +3710,36 @@
                     },
                     "allClear": {
                       "type": "boolean"
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "not-configured",
+                          "not-ok",
+                          "drift-unavailable",
+                          "nothing-compared",
+                          "evaluation-failed",
+                          "outdated",
+                          "desired-not-current",
+                          "desired-not-read-again",
+                          "spaces-not-current",
+                          "annotations-not-current",
+                          "configuration-invalid",
+                          "report-deviation",
+                          "environment-not-checked",
+                          "no-freshness",
+                          "inventory-partial",
+                          "inventory-not-current",
+                          "products-partial",
+                          "products-not-compared",
+                          "deviations",
+                          "unknown-items",
+                          "shared-deviations",
+                          "shared-unknown-items"
+                        ]
+                      }
                     },
                     "counts": {
                       "type": "object",
@@ -3896,6 +4028,7 @@
                     "coverage",
                     "notCheckedEnvironments",
                     "allClear",
+                    "reasons",
                     "byEnvironment",
                     "bySpace",
                     "unusedExclusions"

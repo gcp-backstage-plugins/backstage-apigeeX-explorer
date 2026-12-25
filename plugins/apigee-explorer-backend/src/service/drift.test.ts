@@ -3,55 +3,150 @@ import type {
   DriftFinding,
   MatrixRow,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import { ClearInput, driftStatus, placeFindings, whyNotClear } from './drift';
+import {
+  ClearInput,
+  driftStatus,
+  findingReasons,
+  placedFor,
+  placeFindings,
+  whyNotClear,
+} from './drift';
+
+const NOW = Date.parse('2026-03-10T12:00:00.000Z');
+const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 
 const sound = (): ClearInput => ({
   status: 'ok',
-  outdated: false,
-  failed: false,
-  desired: { status: 'loaded', lastRead: 'ok' },
-  report: {
-    deviations: [],
-    warnings: [],
-    notCheckedEnvironments: [],
+  now: NOW,
+  result: {
+    outdated: false,
+    evaluation: {
+      report: {
+        deviations: [],
+        warnings: [],
+        notCheckedEnvironments: [],
+      } as any,
+      evaluatedAt: ago(1),
+      observedAt: ago(1),
+    },
   },
+  desired: { status: 'loaded', lastRead: 'ok', fetchedAt: ago(1) },
   freshness: { coverage: 'complete', warnings: [] },
+  sources: {
+    spaces: { status: 'ok', fetchedAt: ago(1) },
+    annotations: { status: 'ok', fetchedAt: ago(1) },
+  },
+  invalidSections: [],
+  schedules: {
+    spaces: { frequencyMinutes: 15, timeoutMinutes: 5 },
+    desiredState: { frequencyMinutes: 30, timeoutMinutes: 10 },
+  },
 });
 
 type Change = (input: ClearInput) => void;
+const report = (i: ClearInput) => i.result!.evaluation!.report;
 
 /** The table: each condition of "all clear", removed alone. */
-const CONDITIONS: Array<[string, Change]> = [
-  ['not-ok', i => (i.status = 'unavailable')],
-  ['nothing-compared', i => (i.report = undefined)],
-  ['evaluation-failed', i => (i.failed = true)],
-  ['outdated', i => (i.outdated = true)],
-  ['desired-not-current', i => (i.desired.status = 'stale')],
-  ['desired-not-read-again', i => (i.desired.lastRead = 'invalid-update')],
-  ['report-deviation', i => i.report!.deviations.push('desired-state-stale')],
+const CONDITIONS: Array<[string, string, Change]> = [
+  ['not-ok', 'status', i => (i.status = 'unavailable')],
+  ['drift-unavailable', 'no result', i => (i.result = undefined)],
+  ['nothing-compared', 'no report', i => (i.result!.evaluation = undefined)],
+  ['evaluation-failed', 'failed', i => (i.result!.failedAt = ago(1))],
+  ['outdated', 'outdated', i => (i.result!.outdated = true)],
+  ['desired-not-current', 'stale', i => (i.desired.status = 'stale')],
+  [
+    'desired-not-read-again',
+    'read failed',
+    i => (i.desired.lastRead = 'invalid-update'),
+  ],
+  ['desired-not-read-again', 'read old', i => (i.desired.fetchedAt = ago(71))],
+  [
+    'spaces-not-current',
+    'read failed',
+    i => (i.sources.spaces.status = 'stale'),
+  ],
+  [
+    'spaces-not-current',
+    'refused update',
+    i => (i.sources.spaces.status = 'invalid-update'),
+  ],
+  [
+    'spaces-not-current',
+    'read old',
+    i => (i.sources.spaces.fetchedAt = ago(36)),
+  ],
+  [
+    'annotations-not-current',
+    'read failed',
+    i => (i.sources.annotations.status = 'stale'),
+  ],
+  [
+    'annotations-not-current',
+    'read old',
+    i => (i.sources.annotations.fetchedAt = ago(36)),
+  ],
+  ['configuration-invalid', 'a section', i => i.invalidSections.push('drift')],
+  [
+    'report-deviation',
+    'deviation',
+    i => report(i).deviations.push('desired-state-stale'),
+  ],
   [
     'environment-not-checked',
-    i => i.report!.notCheckedEnvironments.push('env-x'),
+    'environment',
+    i => report(i).notCheckedEnvironments.push('env-x'),
   ],
-  ['inventory-partial', i => (i.freshness!.coverage = 'partial')],
-  ['products-partial', i => (i.report!.apiProducts = { coverage: 'partial' })],
+  ['inventory-partial', 'partial', i => (i.freshness!.coverage = 'partial')],
+  [
+    'products-partial',
+    'partial',
+    i => (report(i).apiProducts = { coverage: 'partial' }),
+  ],
   [
     'products-not-compared',
-    i => i.report!.warnings!.push('api-products-not-compared'),
+    'switch off',
+    i => report(i).warnings!.push('api-products-not-compared'),
   ],
-  ['inventory-not-current', i => i.freshness!.warnings.push('collector-off')],
-  ['no-freshness', i => (i.freshness = undefined)],
+  [
+    'inventory-not-current',
+    'warning',
+    i => i.freshness!.warnings.push('last-run-failed'),
+  ],
+  ['no-freshness', 'none', i => (i.freshness = undefined)],
 ];
 
 describe('whyNotClear', () => {
   it('finds nothing against a whole and current comparison', () => {
     expect(whyNotClear(sound())).toEqual([]);
+    const without = sound();
+    without.sources.spaces = { status: 'not-configured' };
+    without.sources.annotations = { status: 'off' };
+    without.invalidSections = ['dormancy'];
+    expect(whyNotClear(without)).toEqual([]);
   });
 
-  it.each(CONDITIONS)('says %s alone', (reason, change) => {
+  it.each(CONDITIONS)('says %s alone (%s)', (reason, _case, change) => {
     const input = sound();
     change(input);
     expect(whyNotClear(input)).toContain(reason);
+  });
+});
+
+describe('findingReasons', () => {
+  const counts = (deviations: number, unknown: number) => ({
+    deviations,
+    unknown,
+  });
+  it('says what deviates or is unknown, its own and shared apart', () => {
+    expect(findingReasons(counts(0, 0), counts(0, 0))).toEqual([]);
+    expect(findingReasons(counts(1, 1), counts(0, 0))).toEqual([
+      'deviations',
+      'unknown-items',
+    ]);
+    expect(findingReasons(counts(0, 0), counts(1, 1))).toEqual([
+      'shared-deviations',
+      'shared-unknown-items',
+    ]);
   });
 });
 
@@ -190,5 +285,20 @@ describe('driftStatus', () => {
     ['collecting', none, 'collecting'],
   ] as const)('of %s with %j is %s', (loaded, result, expected) => {
     expect(driftStatus(loaded, result)).toBe(expected);
+  });
+});
+
+describe('placedFor', () => {
+  it('places the findings of a report once for one view', () => {
+    const held = {
+      document: { schemaVersion: '1.1', spaces: [] },
+      proxyRows: new Map(),
+      spaces: new Map(),
+    } as any;
+    const made = { findings: [finding('a-api')] } as any;
+    const first = placedFor(made, held);
+    expect(placedFor(made, held)).toBe(first);
+    expect(placedFor({ ...made }, held)).not.toBe(first);
+    expect(placedFor(made, { ...held })).not.toBe(first);
   });
 });

@@ -11,6 +11,8 @@ import {
   DesiredStateDocument,
   DesiredStateSummary,
   DriftFinding,
+  DriftReason,
+  DriftReport,
   resolveSpaces,
   DataStatus,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
@@ -177,31 +179,79 @@ export function driftStatus(
   return result.failedAt ? 'unavailable' : 'collecting';
 }
 
-/** What "all clear" rests on, beside the findings in question. */
+/** A source in memory: its last read, and when the content served was read. */
+interface SourceRead {
+  status: string;
+  fetchedAt?: string;
+}
+
+/** Everything "all clear" rests on, beside the findings in question. */
 export interface ClearInput {
   status: DataStatus;
-  failed: boolean;
-  outdated: boolean;
-  desired: { status: string; lastRead: string };
-  report?: {
-    deviations: string[];
-    warnings?: string[];
-    notCheckedEnvironments: string[];
-    apiProducts?: { coverage: string };
-  };
+  now: number;
+  /** Absent: the drift could not be had. */
+  result?: DriftResult;
+  desired: SourceRead & { lastRead: string };
   freshness?: { coverage?: string; warnings: string[] };
+  sources: { spaces: SourceRead; annotations: SourceRead };
+  invalidSections: string[];
+  schedules: Record<
+    'spaces' | 'desiredState',
+    { frequencyMinutes: number; timeoutMinutes: number }
+  >;
+}
+
+/** The sections of the configuration that decide what a drift answer holds. */
+const DECIDING_SECTIONS = [
+  'annotations',
+  'drift',
+  'organizations',
+  'schedules',
+  'sources',
+];
+
+/** Read longer ago than two periods and one run: a refresh was missed. */
+function old(
+  now: number,
+  read: SourceRead,
+  schedule: ClearInput['schedules']['spaces'],
+): boolean {
+  if (!read.fetchedAt) return false;
+  const { frequencyMinutes, timeoutMinutes } = schedule;
+  const bound = (2 * frequencyMinutes + timeoutMinutes) * 60_000;
+  return now - Date.parse(read.fetchedAt) > bound;
 }
 
 /** Why "all clear" cannot be said, whatever the findings; empty when it can. */
-export function whyNotClear(input: ClearInput): string[] {
-  const { report, freshness, desired } = input;
-  const conditions: Array<[string, boolean]> = [
+export function whyNotClear(input: ClearInput) {
+  const { result, freshness, desired, sources, schedules, now } = input;
+  const report = result?.evaluation?.report;
+  const { spaces, annotations } = sources;
+  const conditions: Array<[DriftReason, boolean]> = [
     ['not-ok', input.status !== 'ok'],
-    ['nothing-compared', !report],
-    ['evaluation-failed', input.failed],
-    ['outdated', input.outdated],
+    ['drift-unavailable', !result],
+    ['nothing-compared', Boolean(result) && !report],
+    ['evaluation-failed', Boolean(result?.failedAt)],
+    ['outdated', Boolean(result?.outdated)],
     ['desired-not-current', desired.status !== 'loaded'],
-    ['desired-not-read-again', desired.lastRead !== 'ok'],
+    [
+      'desired-not-read-again',
+      desired.lastRead !== 'ok' || old(now, desired, schedules.desiredState),
+    ],
+    [
+      'spaces-not-current',
+      !['ok', 'not-configured'].includes(spaces.status) ||
+        old(now, spaces, schedules.spaces),
+    ],
+    [
+      'annotations-not-current',
+      !['ok', 'off'].includes(annotations.status) ||
+        old(now, annotations, schedules.spaces),
+    ],
+    [
+      'configuration-invalid',
+      input.invalidSections.some(s => DECIDING_SECTIONS.includes(s)),
+    ],
     ['report-deviation', Boolean(report?.deviations.length)],
     ['environment-not-checked', Boolean(report?.notCheckedEnvironments.length)],
     ['no-freshness', !freshness],
@@ -214,6 +264,43 @@ export function whyNotClear(input: ClearInput): string[] {
     ['inventory-not-current', Boolean(freshness?.warnings.length)],
   ];
   return conditions.filter(([, holds]) => holds).map(([reason]) => reason);
+}
+
+type Differences = { deviations: number; unknown: number };
+
+/** Why the findings in question forbid "all clear": those of the scope, then those it shares. */
+export function findingReasons(
+  own: Differences,
+  shared?: Differences,
+): DriftReason[] {
+  const conditions: Array<[DriftReason, boolean]> = [
+    ['deviations', own.deviations > 0],
+    ['unknown-items', own.unknown > 0],
+    ['shared-deviations', Boolean(shared?.deviations)],
+    ['shared-unknown-items', Boolean(shared?.unknown)],
+  ];
+  return conditions.filter(([, holds]) => holds).map(([reason]) => reason);
+}
+
+const placements = new WeakMap<object, WeakMap<DriftReport, PlacedFindings>>();
+
+/** `placeFindings`, once for a report and a view: a view holds the claims it was built with. */
+export function placedFor(
+  report: DriftReport,
+  view: Parameters<typeof placeFindings>[1],
+  claims?: Parameters<typeof placeFindings>[2],
+): PlacedFindings {
+  let ofView = placements.get(view);
+  if (!ofView) {
+    ofView = new WeakMap();
+    placements.set(view, ofView);
+  }
+  let placed = ofView.get(report);
+  if (!placed) {
+    placed = placeFindings(report.findings, view, claims);
+    ofView.set(report, placed);
+  }
+  return placed;
 }
 
 /** Deviations first, then what could not be compared, what is excluded, what matches. */

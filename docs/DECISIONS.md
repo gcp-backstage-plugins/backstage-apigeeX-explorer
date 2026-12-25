@@ -88,3 +88,5 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   `compareApiProducts` is off is never "all clear".
 - `drift.unplaced` (2026-12-25, #28): the findings that belong to no Space, unused shared flows included, are read at
   `GET /v1/drift/unplaced`, under `apigee-explorer.read` like the other drift routes.
+- `drift.operation-groups` (2026-12-25, #28): proxies bound through operation groups are not compared; the answer says
+  so and may still be "all clear".

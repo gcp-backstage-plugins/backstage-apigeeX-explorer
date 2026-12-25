@@ -176,6 +176,9 @@ describePostgres('drift in the started plugin', () => {
       permissions?: any;
       /** The database of an earlier start: a restart. */
       knex?: Awaited<ReturnType<typeof database>>;
+      entities?: any[];
+      /** Further keys of `apigeeExplorer`, replacing the ones set here. */
+      extra?: object;
     } = {},
   ) {
     const knex = options.knex ?? (await database());
@@ -219,7 +222,7 @@ describePostgres('drift in the started plugin', () => {
           deps: {},
           factory: () => ({ getClient: async () => knex }),
         }),
-        catalogServiceMock.factory({ entities: [] }),
+        catalogServiceMock.factory({ entities: options.entities ?? [] }),
         scheduler.factory,
         mockServices.rootConfig.factory({
           data: {
@@ -233,6 +236,7 @@ describePostgres('drift in the started plugin', () => {
                   : {}),
               },
               ...(options.drift ? { drift: options.drift } : {}),
+              ...options.extra,
             },
           },
         }),
@@ -621,6 +625,167 @@ describePostgres('drift in the started plugin', () => {
     expect(body.counts.byKind.excluded).toBe(2);
   });
 
+  it('explains a missing shared flow in every Space, on the matrix too', async () => {
+    const state = matching() as any;
+    state.environments[0].sharedFlows = [{ name: 'gone', revision: '1' }];
+    const { get } = await start({ desired: state });
+    for (const id of ['payments', 'orders']) {
+      const matrix = (await get(`/v1/spaces/${id}/matrix`)).body.drift;
+      expect([id, matrix.allClear, matrix.reasons]).toEqual([
+        id,
+        false,
+        ['shared-deviations'],
+      ]);
+      const space = (await get(`/v1/spaces/${id}/drift`)).body;
+      expect(space.reasons).toEqual(['shared-deviations']);
+    }
+    expect((await get('/v1/drift/summary')).body.reasons).toEqual([
+      'deviations',
+    ]);
+  });
+
+  it('gives no reason when all is clear', async () => {
+    const { get } = await start({ desired: matching() });
+    for (const route of DRIFT_ROUTES) {
+      const { body } = await get(route);
+      expect([route, body.allClear, body.reasons]).toEqual([route, true, []]);
+    }
+  });
+
+  it('places a declared proxy by the annotation that claims it', async () => {
+    const state = matching();
+    state.environments[0].proxies.push({ name: 'noted-api', revision: '1' });
+    const { get } = await start({
+      desired: state,
+      entities: [
+        {
+          apiVersion: 'backstage.io/v1alpha1',
+          kind: 'System',
+          metadata: {
+            name: 'payments',
+            annotations: {
+              'apigee.googleapis.com/space': 'payments',
+              'apigee.googleapis.com/proxy-name': 'noted-api',
+            },
+          },
+          spec: { owner: 'team' },
+        },
+      ],
+    });
+    const { body } = await get('/v1/spaces/payments/drift');
+    expect(kinds(body)[0]).toBe('missing:proxy:noted-api:env-dev');
+  });
+
+  it('says operation groups are not compared, without blocking all clear', async () => {
+    const { get, save } = await start({
+      desired: matching({
+        apiProducts: [{ name: 'shop' }],
+      }),
+      drift: { compareApiProducts: true },
+    });
+    await save({
+      ...snapshot(),
+      collectedAt: new Date(Date.now() + 2000).toISOString(),
+      apiProducts: {
+        coverage: 'complete',
+        items: [
+          {
+            name: 'shop',
+            environments: [],
+            proxies: [],
+            operationGroups: true,
+          },
+        ],
+      },
+    });
+    const { body } = await get('/v1/spaces/payments/drift');
+    expect(body.warnings).toEqual(['operation-groups-not-compared']);
+    expect(body.allClear).toBe(true);
+  });
+
+  it('keeps or removes the kept export by the part of the configuration at fault', async () => {
+    const first = await start();
+    const rows = () => first.knex('apigee_drift_reports').select('*');
+    await start({
+      knex: first.knex,
+      desired: null,
+      extra: { sources: { baseDir: 7 } },
+    });
+    expect(await rows()).toHaveLength(1);
+    await start({
+      knex: first.knex,
+      desired: null,
+      extra: { dormancy: { windows: 'x' } },
+    });
+    expect(await rows()).toEqual([]);
+  });
+
+  it('is not all clear once a source cannot be read again, and says which', async () => {
+    const { get, write, run } = await start({ desired: matching() });
+    expect((await get('/v1/spaces/payments/drift')).body.allClear).toBe(true);
+    write('spaces.json', '{');
+    await run('spaces-refresh');
+    for (const route of DRIFT_ROUTES) {
+      const { body } = await get(route);
+      expect([route, body.allClear, body.reasons]).toEqual([
+        route,
+        false,
+        ['spaces-not-current'],
+      ]);
+    }
+    const matrix = (await get('/v1/spaces/payments/matrix')).body.drift;
+    expect(matrix.reasons).toEqual(['spaces-not-current']);
+  });
+
+  it('is not all clear after a failed collection', async () => {
+    const { get, knex } = await start({ desired: matching() });
+    const store = new SnapshotStore(knex);
+    const id = await store.startRun('inventory', 'my-org', new Date());
+    await store.failRun(id, {
+      errorClass: 'ApigeeRequestError',
+      apiCalls: 1,
+      endedAt: new Date(),
+    });
+    const { body } = await get('/v1/spaces/payments/drift');
+    expect(body.reasons).toEqual(['inventory-not-current']);
+  });
+
+  it('answers the matrix when the drift table is locked', async () => {
+    const { get, knex, save } = await start();
+    await save({
+      ...snapshot(),
+      collectedAt: new Date(Date.now() + 2000).toISOString(),
+    });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const taken = new Promise<void>(resolve => {
+      locked = resolve;
+    });
+    const lock = knex.transaction(async trx => {
+      await trx.raw('LOCK TABLE apigee_drift_reports IN ACCESS EXCLUSIVE MODE');
+      locked();
+      await held;
+    });
+    await taken;
+    try {
+      const started = Date.now();
+      const res = await get('/v1/spaces/payments/matrix');
+      expect(res.status).toBe(200);
+      expect(res.body.drift).toMatchObject({
+        status: 'unavailable',
+        allClear: false,
+      });
+      expect(res.body.drift.reasons).toContain('drift-unavailable');
+      expect(Date.now() - started).toBeLessThan(15_000);
+    } finally {
+      release();
+      await lock;
+    }
+  });
+
   it('leaves the matrix as it is when the drift table cannot be read', async () => {
     const { get, knex, save } = await start();
     await knex.schema.renameTable('apigee_drift_reports', 'elsewhere');
@@ -636,6 +801,7 @@ describePostgres('drift in the started plugin', () => {
       status: 'unavailable',
       deviations: [],
       allClear: false,
+      reasons: ['not-ok', 'drift-unavailable'],
       cells: [],
     });
     for (const route of [...DRIFT_ROUTES, '/v1/proxies/pay-api']) {

@@ -10,6 +10,10 @@ export interface StoredDrift {
   observedAt: string;
 }
 
+/** How long a statement on the drift table may take: a locked table must not hold a request. */
+const STATEMENT_TIMEOUT_MS = 5_000;
+const bounded = { cancel: true };
+
 export class DriftStore {
   constructor(private readonly knex: Knex) {}
 
@@ -20,7 +24,8 @@ export class DriftStore {
     const row = await this.knex('apigee_drift_reports')
       .where({ organization })
       .select(column)
-      .first();
+      .first()
+      .timeout(STATEMENT_TIMEOUT_MS, bounded);
     return row?.[column] ?? undefined;
   }
 
@@ -45,7 +50,8 @@ export class DriftStore {
     await this.knex('apigee_drift_reports')
       .insert({ organization, data, input_digest: inputDigest })
       .onConflict('organization')
-      .merge(['data', 'input_digest']);
+      .merge(['data', 'input_digest'])
+      .timeout(STATEMENT_TIMEOUT_MS, bounded);
   }
 
   loadDesired(organization: string): Promise<number | undefined> {
@@ -56,13 +62,15 @@ export class DriftStore {
     await this.knex('apigee_drift_reports')
       .insert({ organization, desired_environments: environments })
       .onConflict('organization')
-      .merge(['desired_environments']);
+      .merge(['desired_environments'])
+      .timeout(STATEMENT_TIMEOUT_MS, bounded);
   }
 
   /** Removes what is kept of the organisations that have no desired state any more. */
   async keepOnly(organizations: string[]): Promise<void> {
     await this.knex('apigee_drift_reports')
       .whereNotIn('organization', organizations)
-      .delete();
+      .delete()
+      .timeout(STATEMENT_TIMEOUT_MS, bounded);
   }
 }

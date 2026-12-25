@@ -1,3 +1,4 @@
+import { DriftStore } from './driftStore';
 import os from 'os';
 import path from 'path';
 import fs from 'fs';
@@ -371,6 +372,14 @@ describePostgres('SnapshotStore on PostgreSQL 16', () => {
     expect(latest.snapshot?.organization).toBe('demo-org');
     expect(latest.staleEnvironments).toEqual([]);
     expect(latest.lastRun?.status).toBe('succeeded');
+  });
+
+  it('keeps the last count of environments of the desired state', async () => {
+    const { knex } = await open();
+    const reports = new DriftStore(knex);
+    await reports.saveDesired('demo-org', 3);
+    await reports.saveDesired('demo-org', 1);
+    expect(await reports.loadDesired('demo-org')).toBe(1);
   });
 
   it('goes back to the release before drift by the steps of the playbook', async () => {
