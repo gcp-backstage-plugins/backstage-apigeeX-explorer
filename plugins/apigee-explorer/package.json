@@ -63,7 +63,7 @@
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "axe-core": "^4.10.0",
-    "eslint": "^8.57.1",
+    "eslint": "^10.17.0",
     "react": "^18.0.2",
     "react-dom": "^18.0.2",
     "react-router-dom": "^7.18.7"
