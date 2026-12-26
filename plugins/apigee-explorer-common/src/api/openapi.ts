@@ -152,7 +152,7 @@ export function generateOpenApi(): string {
         ['400', '404'],
       ),
       '/v1/proxies/{name}': operation(
-        'One API proxy.',
+        'One API proxy. With a desired state configured, a declared proxy that Apigee does not hold answers 200 with `drift` and without `proxy`.',
         proxyResponseSchema,
         [pathParameter('name', 'Proxy name, exact.'), organization],
         ['400', '404'],

@@ -4,6 +4,11 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### Drift screens: follow-ups (#161)
+
+- The link to the differences of no Space goes where the page is mounted (its route reference), not to a fixed path.
+- Paging those differences keeps the keyboard focus.
+
 ### The screens show the drift (#29)
 
 - With a desired state configured, the Space page and tab open on the differences (deviations first), the matrix marks

@@ -13,12 +13,13 @@ import {
 } from '@backstage/ui';
 import type { SpacesResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { ApigeeExplorerApi, apigeeExplorerApiRef } from '../api';
 import { DataWarnings } from './DataWarnings';
 import { UnplacedDrift } from './Drift/UnplacedDrift';
 import { LoadError } from './LoadError';
 import { OutsideSpaces } from './Notices';
+import { PagePath } from './pagePath';
 import { OrganizationChoice, organizationsOf } from './OrganizationChoice';
 import { SpaceView } from './SpaceView';
 import { StatusNotice } from './StatusNotice';
@@ -45,6 +46,7 @@ async function allSpaces(
 export function ExplorerPage() {
   const api = useApi(apigeeExplorerApiRef);
   const [params, setParams] = useSearchParams();
+  const { pathname } = useLocation();
   const organization = params.get('organization') ?? undefined;
   const space = params.get('space') ?? undefined;
   const [organizations, setOrganizations] = useState<string[]>();
@@ -146,12 +148,14 @@ export function ExplorerPage() {
       </Flex>
       {space ? (
         <Box mt="3" mx="-4">
-          <SpaceView
-            key={`${organization}/${space}`}
-            spaceId={space}
-            organization={organization}
-            onRevision={setMatrix}
-          />
+          <PagePath.Provider value={pathname}>
+            <SpaceView
+              key={`${organization}/${space}`}
+              spaceId={space}
+              organization={organization}
+              onRevision={setMatrix}
+            />
+          </PagePath.Provider>
         </Box>
       ) : null}
     </Box>

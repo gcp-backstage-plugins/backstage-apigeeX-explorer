@@ -49,6 +49,9 @@ describePostgres('the router and "all clear"', () => {
       annotations?: object;
       invalidSections?: string[];
       later?: number;
+      report?: object;
+      coverage?: 'partial';
+      evaluate?: () => Promise<any>;
     } = {},
   ) {
     const knex = await database();
@@ -63,7 +66,7 @@ describePostgres('the router and "all clear"', () => {
       snapshot: {
         organization: 'my-org',
         collectedAt: at.toISOString(),
-        coverage: 'complete',
+        coverage: changes.coverage ?? 'complete',
         unlisted: [],
         proxies: [],
         sharedFlows: [],
@@ -121,15 +124,17 @@ describePostgres('the router and "all clear"', () => {
           fetchedAt,
           errors: [],
         }),
-        evaluate: async () => ({
-          outdated: false,
-          evaluation: {
-            report,
-            evaluatedAt: fetchedAt,
-            observedAt: fetchedAt,
-          },
-          ...changes.result,
-        }),
+        evaluate:
+          changes.evaluate ??
+          (async () => ({
+            outdated: false,
+            evaluation: {
+              report: { ...report, ...changes.report },
+              evaluatedAt: fetchedAt,
+              observedAt: fetchedAt,
+            },
+            ...changes.result,
+          })),
       } as any,
       now: () => new Date(at.getTime() + (changes.later ?? 0) * 60_000),
     };
@@ -156,5 +161,25 @@ describePostgres('the router and "all clear"', () => {
       false,
       expect.arrayContaining([reason]),
     ]);
+  });
+
+  it('waits five seconds at most for a comparison that never ends', async () => {
+    const started = Date.now();
+    const body = await ask({ evaluate: () => new Promise(() => {}) });
+    expect(body.reasons).toContain('drift-unavailable');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(4_500);
+    expect(Date.now() - started).toBeLessThan(9_000);
+  }, 20_000);
+
+  it.each([
+    ['all was compared', {}, 'complete'],
+    [
+      'an environment was not',
+      { report: { notCheckedEnvironments: ['env-x'] } },
+      'partial',
+    ],
+    ['the inventory is partial', { coverage: 'partial' as const }, 'partial'],
+  ])('says the coverage when %s', async (_case, changes, coverage) => {
+    expect((await ask(changes)).coverage).toBe(coverage);
   });
 });
