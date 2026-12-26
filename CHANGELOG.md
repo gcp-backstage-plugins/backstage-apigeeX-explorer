@@ -3,16 +3,23 @@
 For adopters. There is no release yet: you install a commit of `master` (README › Install), so changes are listed by
 the date they reached `master` (UTC). The plugin has not been tried against a real Apigee organization.
 
-Database migrations are additive and run when the backend starts. A version older than the database does not start:
-read [To go back](HOW_TO_INTEGRATE.md#to-go-back) before you return to an older commit.
+Database migrations are additive and run when the backend starts. An older version does start on a newer database,
+and `/api/apigee-explorer/v1/health` still answers `ok`, but the plugin cannot use it: `/v1/status` says `unavailable`
+(`storage.reason: "setup-failed"`), the log says `The database is not usable`, and nothing is collected. Before you
+return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
-## 2026-12-25
+## 2026-12-26
 
 ### Added
 
 - The permissions, written down: [`docs/iam-permissions.md`](docs/iam-permissions.md), a custom role
   (`templates/iam/`) and a Terraform example ([`templates/terraform`](templates/terraform/)): read only, no key,
   `apigee.apiproducts.list` behind a variable that is off by default. Not tried on a real organization (#163).
+
+## 2026-12-25
+
+### Added
+
 - The screens: the page `/apigee-explorer` with its navigation entry, the Space tab on a `System` and a card on the
   entities that name a proxy ([playbook](HOW_TO_INTEGRATE.md#the-screens)) (#152).
 - With a desired state configured, the Space page and tab open on the differences (deviations first), the matrix marks
@@ -26,9 +33,19 @@ read [To go back](HOW_TO_INTEGRATE.md#to-go-back) before you return to an older 
   organisations (#155), and compared with the inventory by a task `drift` every minute (#157).
 - The inventory is collected on a schedule and stored (#145); Spaces come from `spaces.json` (#144) and from the
   annotations of the software catalog (#147).
-- Allowed environments of a Space (#140), the service account of deployments (#141), and API products behind
-  `drift.compareApiProducts`, off by default (#142, #156).
-- Installation from GitHub, before npm (#136).
+- Three optional additions of the schemas, **version 1.1** (see the note below):
+  - `allowedEnvironments` of a Space in `spaces.json`, for example `"allowedEnvironments": ["env-dev", "env-test"]`
+    (#140). Shown on the Space: an "Allowed environments" notice and a mark on the cells outside them.
+  - `serviceAccount` of a proxy or shared flow deployment in `desired-state.json`, for example
+    `{ "name": "orders-api", "revision": "3", "serviceAccount": "<service-account-email>" }` (#141). Shown among the
+    differences of the Space as `Changed`, or `Not checked` when Apigee does not report it.
+  - `apiProducts` in `desired-state.json`, for example `"apiProducts": [{ "name": "partners", "environments":
+    ["env-prod"] }]`, compared only with `apigeeExplorer.drift.compareApiProducts: true`, off by default (#142, #156).
+    Shown among the differences: on a Space under "Shared with other Spaces".
+
+  Fields: [`schemas/README.md`](schemas/README.md).
+- With `apigeeExplorer.annotations.lifecycleExceptions: true` (off by default), a dormancy exception class can be set
+  by catalog annotation (#147); the dormancy engine that would use it is not built.
 
 ### Changed
 
@@ -44,6 +61,9 @@ read [To go back](HOW_TO_INTEGRATE.md#to-go-back) before you return to an older 
 
 ### To do when you upgrade
 
+- **A CI that validates your files with its own copy of the 1.0 schemas rejects the three properties of 1.1:** update
+  the copy of `spaces.schema.json` and `desired-state.schema.json` first, then write `"schemaVersion": "1.1"` in a
+  document that uses one. A `"1.0"` document is read as before.
 - **With `apigeeExplorer.organizations` set, the backend now calls Apigee and uses its database** (#145), with no
   other switch ([playbook](HOW_TO_INTEGRATE.md#upgrading-to-the-inventory-collector)): grant the backend's identity
   the read permissions of [phase 4](HOW_TO_INTEGRATE.md#phase-4-iam) on each organisation and give it Application
@@ -59,3 +79,9 @@ read [To go back](HOW_TO_INTEGRATE.md#to-go-back) before you return to an older 
   and the tab are visible to everybody; without the permission they say "no access".
 - The frontend package has a peer dependency, `@backstage/ui`: the application imports its style sheet (#152).
 - With `compareApiProducts` on, grant `apigee.apiproducts.list` as well (#156).
+
+## 2026-12-24
+
+### Added
+
+- Installation from GitHub, before npm (#136).

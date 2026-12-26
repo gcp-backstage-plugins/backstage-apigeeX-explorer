@@ -431,8 +431,10 @@ settings, service account names), never a key value map value.
 
 ##### To go back
 
-The release before drift refuses a database that holds a migration it does not know. Stop the backend, run this in the
-plugin's database, then install the earlier release:
+The release before drift cannot use a database that holds a migration it does not know. It does start, and
+`/v1/health` answers `ok`, but `/v1/status` says `unavailable` (`storage.reason: "setup-failed"`), the log says
+`The database is not usable`, and nothing is collected. To avoid it, stop the backend, run this in the plugin's
+database, then install the earlier release:
 
 ```sql
 DROP TABLE apigee_drift_reports;

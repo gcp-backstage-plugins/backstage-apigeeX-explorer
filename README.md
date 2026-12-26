@@ -51,7 +51,10 @@ Terraform example in [`templates/terraform`](templates/terraform/).
 
 ## What's new
 
-- **2026-12-25**: the permissions the plugin needs, one per method it calls, with a custom role and a Terraform
+- **Schemas 1.1** (2026-12-25): update the copy your CI validates with before you use
+  `allowedEnvironments` of a Space, the `serviceAccount` of a deployment or `apiProducts`
+  ([how to declare each, and where it shows](CHANGELOG.md#2026-12-25); [#140](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/140), [#141](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/141), [#142](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/142)).
+- **2026-12-26**: the permissions the plugin needs, one per method it calls, with a custom role and a Terraform
   example ([#163](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/163)).
 - **2026-12-25**: the screens show the drift: deviations first, what differs on the matrix and on the card of a proxy,
   and what belongs to no Space ([#160](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/160)).
@@ -153,49 +156,49 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 <!-- harness:begin progress -->
 | Lot | Scope | State | Issue / PR |
 |---|---|---|---|
-| LOT-001 | Monorepo scaffold: yarn workspace and four empty packages | 🔴 blocked | #7 |
-| LOT-002 | CI: activate the Node job (install, tsc, lint, test, build, generated-file checks) | 🔴 blocked | #8 |
-| LOT-003 | Dependency and CVE automation: Dependabot rules, weekly Trivy coverage, monthly `versions:bump` | 🔵 in progress | #9, PR #57 |
-| LOT-004 | Contracts: `spaces` and `desired-state` schemas (Zod → JSON Schema), examples, conformance tests | 🔴 blocked | #10 |
-| LOT-005 | Domain model and synthetic Apigee organisation fixtures | 🔴 blocked | #11 |
-| LOT-006 | Plugin configuration: `config.d.ts`, validated reader, `templates/app-config.example.yaml` | 🟠 in review | #12 |
-| LOT-007 | Apigee Management API client: read-only, ADC, rate-limited, tested on recorded fixtures | 🔴 blocked | #14 |
-| LOT-008 | Snapshot store and scheduled inventory collector | 🔵 in progress | #15 |
-| LOT-009 | Spaces resolver (pure) | 🔴 blocked | #16 |
-| LOT-010 | Matrix builder (pure) | 🔴 blocked | #17 |
-| LOT-011 | Backend plugin: wiring and REST API (spaces, matrix, proxy detail, status) | 🔴 blocked | #20 |
+| LOT-001 | Monorepo scaffold: yarn workspace and four empty packages | 🟢 shipped | #7, PR #47 |
+| LOT-002 | CI: activate the Node job (install, tsc, lint, test, build, generated-file checks) | 🟢 shipped | #8, PR #62 |
+| LOT-003 | Dependency and CVE automation: Dependabot rules, weekly Trivy coverage, monthly `versions:bump` | 🟢 shipped | #9, PR #57 |
+| LOT-004 | Contracts: `spaces` and `desired-state` schemas (Zod → JSON Schema), examples, conformance tests | 🟢 shipped | #10, PR #76 |
+| LOT-005 | Domain model and synthetic Apigee organisation fixtures | 🟢 shipped | #11, PR #75 |
+| LOT-006 | Plugin configuration: `config.d.ts`, validated reader, `templates/app-config.example.yaml` | 🟢 shipped | #12, PR #56 |
+| LOT-007 | Apigee Management API client: read-only, ADC, rate-limited, tested on recorded fixtures | 🟢 shipped | #14, PR #86 |
+| LOT-008 | Snapshot store and scheduled inventory collector | 🟢 shipped | #15, PR #145 |
+| LOT-009 | Spaces resolver (pure) | 🟢 shipped | #16, PR #83 |
+| LOT-010 | Matrix builder (pure) | 🟢 shipped | #17, PR #82 |
+| LOT-011 | Backend plugin: wiring and REST API (spaces, matrix, proxy detail, status) | 🟢 shipped | #20, PR #150 |
 | LOT-012 | Demo mode: fixture-backed client and local dev entry, no GCP needed | 🔴 blocked | #21 |
-| LOT-013 | Frontend scaffold: plugin, API client, both frontend systems | 🔴 blocked | #22 |
-| LOT-014 | Space tab: cross-environment matrix | 🔴 blocked | #23 |
+| LOT-013 | Frontend scaffold: plugin, API client, both frontend systems | 🟢 shipped | #22, PR #152 |
+| LOT-014 | Space tab: cross-environment matrix | 🟢 shipped | #23, PR #152 |
 | LOT-015 | Entity card and action links (console, owner) | 🔴 blocked | #24 |
 | LOT-016 | Catalog module: optional EntityProvider (System per Space, Resource per proxy) | 🔴 blocked | #25 |
-| LOT-017 | Desired-state loader, with staleness | 🔴 blocked | #26 |
-| LOT-018 | Drift engine (pure) | 🔴 blocked | #27 |
-| LOT-019 | Drift in the backend: scheduled evaluation, storage, API | 🔴 blocked | #28 |
-| LOT-020 | Drift UI: deviations first, red badges, counts, detail panel, IaC source link, card summary | 🔴 blocked | #29 |
+| LOT-017 | Desired-state loader, with staleness | 🟢 shipped | #26, PR #155 |
+| LOT-018 | Drift engine (pure) | 🟢 shipped | #27, PR #84 |
+| LOT-019 | Drift in the backend: scheduled evaluation, storage, API | 🟢 shipped | #28, PR #157 |
+| LOT-020 | Drift UI: deviations first, red badges, counts, detail panel, IaC source link, card summary | 🟢 shipped | #29, PR #160 |
 | LOT-021 | Apigee Analytics client (`stats` API): windows, pagination, quota | 🔴 blocked | #32 |
 | LOT-022 | Dormancy engine (pure): windows, rules, exceptions | 🔴 blocked | #33 |
 | LOT-023 | Usage in the backend: scheduled collection, last-seen persistence, API | 🔴 blocked | #34 |
 | LOT-024 | Dormancy UI: usage badges, clean-up candidates view, CSV export, card summary | 🔴 blocked | #35 |
 | LOT-025 | Contract validation CLI for adopters' CI | 🔴 blocked | #36 |
 | LOT-026 | GitHub Actions templates: `sync-spaces.yml`, `export-iac-state.yml` | 🔴 blocked | #37 |
-| LOT-027 | `docs/iam-permissions.md`: identities and minimal permissions of the reference deployment, checked against the client | 🔴 blocked | #39 |
+| LOT-027 | `docs/iam-permissions.md`: identities and minimal permissions of the reference deployment, checked against the client | 🟢 shipped | #39, PR #163 |
 | LOT-028 | `HOW_TO_INTEGRATE.md` and agent entry files: hardening and dry run | 🔴 blocked | #40 |
 | LOT-029 | Release tooling: Changesets, release workflow, npm trusted publishing | 🔴 blocked | #41 |
 | LOT-030 | Install smoke test in a fresh Backstage app | 🔴 blocked | #42 |
 | LOT-031 | Documentation site (optional) | 🔴 blocked | #43 |
 | LOT-032 | Release 0.1.0 | 🔴 blocked | #44 |
-| LOT-033 | Spaces file loader (file, URL) and shared document source | 🔵 in progress | #18 |
-| LOT-034 | Annotation source: Spaces and proxy links read from the catalog | 🔵 in progress | #19 |
+| LOT-033 | Spaces file loader (file, URL) and shared document source | 🟢 shipped | #18, PR #144 |
+| LOT-034 | Annotation source: Spaces and proxy links read from the catalog | 🟢 shipped | #19, PR #147 |
 | LOT-035 | Worked IaC adapters: Terraform and Pulumi examples to `desired-state.json` | 🔴 blocked | #38 |
-| LOT-036 | Genericity guard in CI: no company-specific value in the repository | ⚪ to do | #13 |
+| LOT-036 | Genericity guard in CI: no company-specific value in the repository | 🟢 shipped | #13, PR #46 |
 | LOT-037 | Refresh now: trigger endpoint authenticated by short-lived federated tokens (backend) | 🔴 blocked | #30 |
 | LOT-038 | Refresh now: button in the Space tab (frontend) | 🔴 blocked | #31 |
 | LOT-039 | GitLab CI templates and refresh now from GitLab OIDC tokens | 🔴 blocked | #68 |
 | LOT-040 | Native Apigee Spaces as an optional grouping source and default owner | 🔴 blocked | #71 |
 <!-- harness:end progress -->
 
-States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.
+States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped (on `master`; nothing is released yet).
 
 ## Quick start
 
