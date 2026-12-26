@@ -107,7 +107,7 @@ it points to the grant:
 | `environments-stale` | A configured environment could not be read this time: what was stored of it is kept | Yes, when its `errorClass` in `failedEnvironments` is `ApigeeAuthError` |
 | `last-run-failed` | The last collection failed as a whole | Yes, when `lastRun.errorClass` is `ApigeeAuthError` |
 | `partial` | Proxies may be missing from the inventory | Possibly: a role granted on Spaces and not on the project |
-| `outdated` | No collection for more than two periods | No: look at why the task does not run |
+| `outdated` | No inventory stored for more than two periods and one run | Possibly: collections refused again and again give it too, with `last-run-failed`. Without `last-run-failed`, look at why the task does not run |
 | `collector-off` | Demo mode, no usable `apigee` section or database | No: configuration |
 
 `api-products-partial` is not one of these: it is a warning of the collection run (`lastRun.warningCounts` and the run
@@ -136,15 +136,30 @@ gcloud iam workload-identity-pools create <pool-id> --location="global"
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://token.actions.githubusercontent.com/" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository_id=assertion.repository_id" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref" \
   --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main'"
 ```
 
 Then grant the bucket role to
 `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.repository_id/<repository-id>`.
 
-For GitLab, the same guide maps `attribute.project_id=assertion.project_id` and
-`attribute.namespace_id=assertion.namespace_id`: restrict on those ids, not on the project path.
+The guide asks for "an attribute mapping for all attribute condition fields": the command maps each claim its
+condition names.
+
+For GitLab, restrict on the numeric ids of the project and of its group, and on a protected branch, so that a job on
+any other branch cannot publish (`ref_type` and `ref_protected` are strings):
+
+```sh
+gcloud iam workload-identity-pools providers create-oidc <provider-id> \
+  --location="global" --workload-identity-pool="<pool-id>" \
+  --issuer-uri="https://gitlab.com" \
+  --attribute-mapping="google.subject=assertion.sub,attribute.project_id=assertion.project_id,attribute.namespace_id=assertion.namespace_id,attribute.ref_type=assertion.ref_type,attribute.ref_protected=assertion.ref_protected,attribute.ref=assertion.ref" \
+  --attribute-condition="assertion.namespace_id=='<group-id>' && assertion.project_id=='<project-id-number>' && assertion.ref_type=='branch' && assertion.ref_protected=='true' && assertion.ref=='<default-branch>'"
+```
+
+The bucket role then goes to
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.project_id/<project-id-number>`.
+Neither command has been run.
 
 The CI templates of this repository are **not written yet** ([docs/LOTS.md](LOTS.md), LOT-021), and so is the
 "refresh now" call a CI would make to Backstage: there is no token to configure for it today.
