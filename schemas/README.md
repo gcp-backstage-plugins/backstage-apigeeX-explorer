@@ -87,8 +87,8 @@ What stays a deviation, whatever the file says: a resource observed in Apigee th
 reported as `unmanaged`, unless you exclude it explicitly in the plugin configuration
 (`apigeeExplorer.drift.exclusions[]`, with a reason); and a declared attribute whose value differs is `changed`.
 `coverage` is informational: it never suppresses a finding. All comparisons are exact (case sensitive, no trimming, no
-default-value equivalence); the two lists `tls.protocols` and `tls.ciphers` are compared element by element, order
-included.
+default-value equivalence). The order of `tls.protocols` is ignored (a repeated value still counts);
+`tls.ciphers` is compared element by element, order included.
 
 | Field | Required | Meaning |
 |---|---|---|

@@ -309,7 +309,7 @@ function valueAt(value: Json, path: string): Json {
   return at;
 }
 
-/** Exact equality: no coercion, lists element by element, order included (sets are sorted before). */
+/** Exact equality: no coercion, lists element by element, order included (what ignores order is sorted before). */
 function same(a: Json, b: Json): boolean {
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
@@ -821,14 +821,21 @@ function declaredOnly(d: Item, make: Make, incomplete: boolean): DriftFinding {
 }
 
 /**
- * The attributes of an API product that are bindings: sets, where neither order nor repetition means anything. Every
- * other compared list (`tls.protocols`, `tls.ciphers`) is compared in order.
+ * The attributes of an API product that are bindings: sets, where neither order nor repetition means anything.
  */
 const SETS = new Set(['apiProduct.environments', 'apiProduct.proxies']);
+
+/** The lists whose order is ignored, repetition kept. Every other one (`tls.ciphers`) is compared in order. */
+const UNORDERED = new Set(['targetServer.tls.protocols']);
 
 /** The members of a list, once each, in code-point order; anything else as it is. */
 function members(value: Json): Json {
   return Array.isArray(value) ? [...new Set(value)].sort() : value;
+}
+
+/** A list in code-point order, every item kept; anything else as it is. */
+function sorted(value: Json): Json {
+  return Array.isArray(value) ? [...value].sort() : value;
 }
 
 /**
@@ -883,9 +890,12 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
       unobserved.push(attribute);
       continue;
     }
-    const asSet = SETS.has(`${o.resourceType}.${attribute}`);
-    const read = (value: Json) =>
-      asSet ? members(value) : comparable(attribute, value);
+    const list = `${o.resourceType}.${attribute}`;
+    const read = (value: Json) => {
+      if (SETS.has(list)) return members(value);
+      if (UNORDERED.has(list)) return sorted(value);
+      return comparable(attribute, value);
+    };
     if (same(read(expected), read(actual))) continue;
     const change: DriftAttributeChange = { attribute, expected, actual };
     if (typeof expected === 'string' && typeof actual === 'string') {

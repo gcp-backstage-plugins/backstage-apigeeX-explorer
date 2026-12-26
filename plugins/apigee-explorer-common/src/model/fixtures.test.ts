@@ -723,12 +723,15 @@ describe('fixtures/apigee', () => {
           o && d
             ? declaredAttrs.filter(a => a === 'serviceAccount' && !(a in o))
             : [];
+        // the order of the TLS protocols does not count (docs/DECISIONS.md, drift.tls-lists)
+        const written = (a: string, value: any) =>
+          JSON.stringify(a === 'tls.protocols' ? [...value].sort() : value);
         const differing =
           o && d
             ? declaredAttrs.filter(
                 a =>
                   !unobserved.includes(a) &&
-                  JSON.stringify(o[a]) !== JSON.stringify(d[a]),
+                  written(a, o[a]) !== written(a, d[a]),
               )
             : [];
         const comparedOf: Record<string, string[]> = {

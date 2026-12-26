@@ -18,6 +18,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ### Changed
 
+- The order of a target server's `tls.protocols` is no longer a difference; the order of `tls.ciphers` still is. A
+  `changed` finding that came from the order of the protocols alone goes away (#127).
 - The link to the differences of no Space goes where the page is mounted (its route reference), not to a fixed path,
   and paging those differences keeps the keyboard focus (#165).
 

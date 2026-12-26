@@ -79,7 +79,8 @@ into the engine" (`.harness/docs/ESSENTIALS.md`).
      (`host`, `port`, `isEnabled`, `protocol`, `sSLInfo.enabled`, `sSLInfo.clientAuthEnabled`,
      `sSLInfo.ignoreValidationErrors`, `sSLInfo.enforce`, `sSLInfo.protocols[]`, `sSLInfo.ciphers[]`,
      `sSLInfo.keyStore`, `sSLInfo.keyAlias`, `sSLInfo.trustStore`, `sSLInfo.commonName.value`,
-     `sSLInfo.commonName.wildcardMatch`; the two lists are compared element by element, order included),
+     `sSLInfo.commonName.wildcardMatch`; `sSLInfo.ciphers[]` is compared element by element, order included; the
+     order of `sSLInfo.protocols[]` is ignored since 2026-12-26, amendment at the end),
      [FlowHook](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.flowhooks)
      (`flowHookPoint`, `sharedFlow`), deployments and KVM lists (ADR 0003). KVM entries and the content of keystores
      and truststores (keys, certificates) are never read and therefore not compared: `keyStore`, `keyAlias` and
@@ -355,7 +356,7 @@ Decision `drift.api-products` (docs/DECISIONS.md). `computeDrift` takes `compare
   `inventory-incomplete`; a declared product that is not observed is `unknown`. Other resources are unaffected.
 - **Lists:** `environments` and `proxies` are bindings and are compared as sets (order and repetition mean nothing):
   **accepted** (`docs/DECISIONS.md` › `drift.same-value`), a clarification of `drift.policy`. The other compared lists,
-  `tls.protocols` and `tls.ciphers`, stay compared in order (§5).
+  `tls.protocols` and `tls.ciphers`, stay compared in order (§5; `tls.protocols` changed on 2026-12-26).
 - **Not compared:** operation groups and their quotas, `apiResources`, `scopes`, `attributes`, the description and the
   other fields of `ApiProduct`. A product that binds its proxies through operation groups is not covered by `proxies`:
   its finding has `notCompared: ['operationGroups']`.
@@ -383,3 +384,10 @@ catalog entity to set. `spaces.json` is unchanged.
 
 **Proposed, awaiting the operator:** when on, it applies only to a proxy placed in the entity's own Space, and two
 different classes there apply neither.
+
+## Amendment (2026-12-26): order of the TLS lists
+
+Decision of the owner (`docs/DECISIONS.md` › `drift.tls-lists`,
+[#127](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/127#issuecomment-8097172885)): the
+order is ignored for `tls.protocols` and kept for `tls.ciphers`. Both sides of `tls.protocols` are sorted before they
+are compared; a value repeated on one side only is still a difference, and a finding shows the two lists as written.

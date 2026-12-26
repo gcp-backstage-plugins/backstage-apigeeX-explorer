@@ -1529,13 +1529,13 @@
       "note": "port and enabled differ: one entry per attribute"
     },
     {
-      "id": "drift-changed-tls-protocols-order",
+      "id": "drift-in-sync-tls-protocols-order",
       "category": "drift",
-      "value": "changed",
+      "value": "in-sync",
       "environment": "env-prod",
       "resourceType": "targetServer",
       "name": "ledger-backend",
-      "note": "tls.protocols compared element by element, order included"
+      "note": "the order of tls.protocols is ignored"
     },
     {
       "id": "drift-changed-tls-enabled",

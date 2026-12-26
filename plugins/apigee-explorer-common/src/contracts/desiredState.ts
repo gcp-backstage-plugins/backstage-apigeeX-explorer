@@ -23,6 +23,9 @@ const compared = (what: string) => `${what} ${EXACT} ${OPTIONAL}`;
 const comparedList = (what: string) =>
   `${what} Compared element by element, order included, by exact match with the value observed in Apigee. ${OPTIONAL}`;
 
+const unorderedList = (what: string) =>
+  `${what} Compared by exact match with the value observed in Apigee, order ignored. ${OPTIONAL}`;
+
 function keyValueMaps(scope: string) {
   return z
     .array(
@@ -148,7 +151,9 @@ const tlsSchema = z
     protocols: z
       .array(z.string().min(1))
       .meta({
-        description: comparedList('TLS versions to use (`sSLInfo.protocols`).'),
+        description: unorderedList(
+          'TLS versions to use (`sSLInfo.protocols`).',
+        ),
       })
       .optional(),
     ciphers: z
