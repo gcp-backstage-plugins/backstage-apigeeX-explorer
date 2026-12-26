@@ -251,6 +251,8 @@ export class DocumentSource<T> {
 
   private async readFile(value: string, signal: AbortSignal): Promise<Buffer> {
     const base = path.resolve(this.options.baseDir);
+    // operator-configured path, refused outside baseDir before and after realpath
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
     const target = path.resolve(base, value);
     const outside = () =>
       new SourceFailure('refused', 'outside-base-directory');

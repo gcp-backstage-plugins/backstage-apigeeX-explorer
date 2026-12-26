@@ -73,6 +73,8 @@ function source(
 }
 
 const write = (name: string, content: string) => {
+  // test: temporary directory, basename of a literal
+  // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   const file = path.join(base, path.basename(name));
   fs.writeFileSync(file, content);
   return file;
@@ -229,6 +231,26 @@ describe('DocumentSource', () => {
 
     expect(state.errorClass).toBe('outside-base-directory');
     expect(state.document).toBeUndefined();
+  });
+
+  it('refuses a sibling whose name starts like the base directory', async () => {
+    const sibling = `${base}-other`;
+    fs.mkdirSync(sibling);
+    fs.writeFileSync(`${sibling}/spaces.json`, VALID);
+    fs.symlinkSync(`${sibling}/spaces.json`, `${base}/sibling.json`);
+    fs.symlinkSync(sibling, `${base}/sibling`);
+
+    for (const p of [
+      '../base-other/spaces.json',
+      `${sibling}/spaces.json`,
+      'x/../../base-other/spaces.json',
+      'sibling.json',
+      'sibling/spaces.json',
+    ]) {
+      const state = await source({ config: { path: p } }).refresh();
+      expect(state.errorClass).toBe('outside-base-directory');
+      expect(state.document).toBeUndefined();
+    }
   });
 
   it('reads a file behind a link that stays inside (a Kubernetes ConfigMap)', async () => {

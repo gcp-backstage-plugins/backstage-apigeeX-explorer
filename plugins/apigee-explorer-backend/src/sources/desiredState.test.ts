@@ -34,6 +34,8 @@ function directory() {
 }
 const write = (dir: string, name: string, content: unknown) =>
   fs.writeFileSync(
+    // test: temporary directory, names written in the test
+    // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
     path.join(dir, name),
     typeof content === 'string' ? content : JSON.stringify(content),
   );
