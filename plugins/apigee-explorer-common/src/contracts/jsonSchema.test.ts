@@ -248,11 +248,11 @@ describe('generated JSON Schemas', () => {
     expect(infos.length).toBe(27);
   });
 
-  it('desired-state: the lists say they are compared element by element, order included', () => {
+  it('desired-state: the TLS lists say whether their order counts', () => {
     const tls =
       desired.properties.environments.items.properties.targetServers.items
         .properties.tls.properties;
-    expect(tls.protocols.description).toContain('order included');
+    expect(tls.protocols.description).toContain('order ignored');
     expect(tls.ciphers.description).toContain('order included');
   });
 

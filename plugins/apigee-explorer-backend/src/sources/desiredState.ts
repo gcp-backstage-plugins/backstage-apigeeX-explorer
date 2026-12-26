@@ -71,7 +71,7 @@ export interface DesiredStateMemory {
 }
 
 /**
- * The exports that never replace a good document (proposed, `docs/DECISIONS.md` › `drift.unusable-export`): one dated
+ * The exports that never replace a good document (`docs/DECISIONS.md` › `drift.unusable-export`): one dated
  * ahead of the tolerance, and one that lists no environment while the document in use lists some.
  */
 function unusable(

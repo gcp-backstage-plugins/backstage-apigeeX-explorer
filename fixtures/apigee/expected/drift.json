@@ -1387,23 +1387,11 @@
     ]
   },
   {
-    "kind": "changed",
+    "kind": "in-sync",
     "resourceType": "targetServer",
     "environment": "env-prod",
     "name": "ledger-backend",
-    "attributes": [
-      {
-        "attribute": "tls.protocols",
-        "expected": [
-          "TLSv1.2",
-          "TLSv1.3"
-        ],
-        "actual": [
-          "TLSv1.3",
-          "TLSv1.2"
-        ]
-      }
-    ],
+    "attributes": [],
     "notDeclared": [
       "tls.clientAuthEnabled",
       "tls.ignoreValidationErrors",

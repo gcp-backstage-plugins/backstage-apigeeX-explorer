@@ -307,7 +307,7 @@
                         "type": "string",
                         "minLength": 1
                       },
-                      "description": "TLS versions to use (`sSLInfo.protocols`). Compared element by element, order included, by exact match with the value observed in Apigee. Optional: when omitted it is not managed (not compared, never a deviation)."
+                      "description": "TLS versions to use (`sSLInfo.protocols`). Compared by exact match with the value observed in Apigee, order ignored. Optional: when omitted it is not managed (not compared, never a deviation)."
                     },
                     "ciphers": {
                       "type": "array",

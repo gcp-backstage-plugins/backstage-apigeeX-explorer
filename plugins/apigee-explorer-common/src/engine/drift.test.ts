@@ -145,7 +145,7 @@ describe('computeDrift: compared attributes', () => {
     'tls.clientAuthEnabled': true,
     'tls.ignoreValidationErrors': true,
     'tls.enforce': false,
-    'tls.protocols': ['TLSv1.3', 'TLSv1.2'],
+    'tls.protocols': ['TLSv1.3'],
     'tls.ciphers': ['CIPHER_A'],
     'tls.keyStore': 'other-keystore',
     'tls.keyAlias': 'other-alias',
@@ -279,20 +279,52 @@ describe('computeDrift: compared attributes', () => {
     ).toEqual(['port', 'enabled']);
   });
 
-  it('lists are compared element by element, order and length included', () => {
-    for (const actual of [
-      ['TLSv1.3', 'TLSv1.2'],
-      ['TLSv1.2'],
-      ['TLSv1.2', 'TLSv1.3', 'TLSv1.3'],
-    ]) {
-      const report = run(
-        doc({ [ENV]: { targetServers: [declaredTs(BASE)] } }),
-        withEnv({
-          targetServers: [observedTs(set(BASE, 'tls.protocols', actual))],
+  const withTls = (attribute: string, declared: string[], actual: string[]) =>
+    one(
+      run(
+        doc({
+          [ENV]: {
+            targetServers: [declaredTs(set(BASE, attribute, declared))],
+          },
         }),
-      );
-      expect(one(report, 'targetServer', 'ts').kind).toBe('changed');
-    }
+        withEnv({
+          targetServers: [observedTs(set(BASE, attribute, actual))],
+        }),
+      ),
+      'targetServer',
+      'ts',
+    );
+
+  it('the order of the TLS protocols is ignored', () => {
+    const f = withTls(
+      'tls.protocols',
+      ['TLSv1.2', 'TLSv1.3'],
+      ['TLSv1.3', 'TLSv1.2'],
+    );
+    expect(f.kind).toBe('in-sync');
+    expect(f.attributes).toEqual([]);
+  });
+
+  it.each([
+    ['one missing', ['TLSv1.2']],
+    ['another one', ['TLSv1.1', 'TLSv1.3']],
+    ['one repeated', ['TLSv1.3', 'TLSv1.2', 'TLSv1.3']],
+  ])('TLS protocols with %s differ, shown as written', (_n, actual) => {
+    const declared = ['TLSv1.3', 'TLSv1.2'];
+    const f = withTls('tls.protocols', declared, actual);
+    expect(f.attributes).toEqual([
+      { attribute: 'tls.protocols', expected: declared, actual },
+    ]);
+  });
+
+  it('the order of the TLS ciphers is kept', () => {
+    const declared = ['CIPHER_A', 'CIPHER_B'];
+    const actual = ['CIPHER_B', 'CIPHER_A'];
+    const f = withTls('tls.ciphers', declared, actual);
+    expect(f.kind).toBe('changed');
+    expect(f.attributes).toEqual([
+      { attribute: 'tls.ciphers', expected: declared, actual },
+    ]);
   });
 
   it('a type difference is a difference (port 443 against "443")', () => {
