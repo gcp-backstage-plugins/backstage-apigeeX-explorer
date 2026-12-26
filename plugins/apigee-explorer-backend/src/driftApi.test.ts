@@ -774,32 +774,40 @@ describePostgres('drift in the started plugin', () => {
     };
   }
 
-  it('answers thirty matrix requests from one evaluation while the table does not answer', async () => {
+  it('answers thirty matrix requests from one read of the table while the table does not answer', async () => {
     const { get, save } = await start();
     await save({
       ...snapshot(),
       collectedAt: new Date(Date.now() + 2000).toISOString(),
     });
-    // The statement of a locked table that never gives up: how long the requests take to arrive changes nothing.
+    // Every read of the drift table goes through `column`: each is held, as by a locked table whose statements never
+    // give up. The hold ends by itself only so that a request that waits for it fails the test instead of hanging it.
     let release!: () => void;
+    let released = false;
     const held = new Promise<undefined>(resolve => {
-      release = () => resolve(undefined);
+      release = () => {
+        released = true;
+        resolve(undefined);
+      };
     });
-    const statement = jest
-      .spyOn(DriftStore.prototype, 'inputDigest')
+    const reads = jest
+      .spyOn(DriftStore.prototype as any, 'column')
       .mockReturnValue(held);
+    const end = setTimeout(release, 60_000);
     try {
       const answers = await Promise.all(
         Array.from({ length: 30 }, () => get('/v1/spaces/payments/matrix')),
       );
-      // All answered while it was held: none waited for it.
+      // All answered while it was held: none waited for a read.
+      expect(released).toBe(false);
       expect(answers.map(a => a.body.drift.status)).toEqual(
         Array(30).fill('unavailable'),
       );
-      expect(statement).toHaveBeenCalledTimes(1);
+      expect(reads).toHaveBeenCalledTimes(1);
     } finally {
+      clearTimeout(end);
       release();
-      statement.mockRestore();
+      reads.mockRestore();
     }
   });
 
