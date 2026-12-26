@@ -18,3 +18,6 @@ coverage
 # Copied into each package when it is packed (scripts/prepack-git.cjs)
 plugins/*/LICENSE
 plugins/*/NOTICE
+
+# Terraform working directory (templates/terraform)
+.terraform/

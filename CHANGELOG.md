@@ -9,6 +9,12 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 - The link to the differences of no Space goes where the page is mounted (its route reference), not to a fixed path.
 - Paging those differences keeps the keyboard focus.
 
+### The permissions, written down (#39, #162)
+
+- `docs/iam-permissions.md`, a custom role (`templates/iam/`) and a Terraform example (`templates/terraform/`):
+  read only, no key, `apigee.apiproducts.list` behind a variable that is off by default. Not tried on a real
+  organization.
+
 ### The screens show the drift (#29)
 
 - With a desired state configured, the Space page and tab open on the differences (deviations first), the matrix marks

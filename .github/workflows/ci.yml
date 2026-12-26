@@ -55,6 +55,27 @@ jobs:
         if: ${{ !cancelled() }}
         run: actionlint -color
 
+      - name: Install Terraform 1.17.3 (release archive, sha256 verified)
+        if: ${{ !cancelled() }}
+        env:
+          TERRAFORM_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510  # terraform_1.17.3_SHA256SUMS
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/terraform.zip" https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
+          echo "$TERRAFORM_SHA256  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/terraform-bin"
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/terraform-bin"
+          echo "$RUNNER_TEMP/terraform-bin" >> "$GITHUB_PATH"
+
+      - name: Terraform example (fmt, validate)
+        if: ${{ !cancelled() }}
+        working-directory: templates/terraform
+        env:
+          CHECKPOINT_DISABLE: '1'
+        run: |
+          terraform fmt -check -diff -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+
       - name: JSON validity (schemas, settings)
         if: ${{ !cancelled() }}
         run: |
