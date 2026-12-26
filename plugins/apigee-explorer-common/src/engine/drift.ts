@@ -302,6 +302,8 @@ function valueAt(value: Json, path: string): Json {
   let at: Json = value;
   for (const part of path.split('.')) {
     if (typeof at !== 'object' || at === null) return undefined;
+    // read only, nothing is assigned; the path is from DESIRED_STATE_COMPARED_RESOURCES
+    // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
     at = (at as Record<string, Json>)[part];
   }
   return at;
