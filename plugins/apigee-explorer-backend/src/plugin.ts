@@ -257,7 +257,7 @@ export function createApigeeExplorerPlugin(
               logger.info(
                 collectorOff
                   ? 'apigeeExplorer.drift.compareApiProducts is on and the collector is off: no API product is read'
-                  : 'apigeeExplorer.drift.compareApiProducts is on: the API products are read; nothing compares them until drift is evaluated (issue #28)',
+                  : 'apigeeExplorer.drift.compareApiProducts is on: the API products are read, and compared where a desired state is configured',
               );
             }
           }

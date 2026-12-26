@@ -774,22 +774,32 @@ describePostgres('drift in the started plugin', () => {
     };
   }
 
-  it('answers thirty matrix requests at once in bounded time when the table is locked', async () => {
-    const { get, knex, save } = await start();
+  it('answers thirty matrix requests from one evaluation while the table does not answer', async () => {
+    const { get, save } = await start();
     await save({
       ...snapshot(),
       collectedAt: new Date(Date.now() + 2000).toISOString(),
     });
-    const release = await lockDrift(knex);
+    // The statement of a locked table that never gives up: how long the requests take to arrive changes nothing.
+    let release!: () => void;
+    const held = new Promise<undefined>(resolve => {
+      release = () => resolve(undefined);
+    });
+    const statement = jest
+      .spyOn(DriftStore.prototype, 'inputDigest')
+      .mockReturnValue(held);
     try {
-      const started = Date.now();
       const answers = await Promise.all(
         Array.from({ length: 30 }, () => get('/v1/spaces/payments/matrix')),
       );
-      expect(answers.every(a => a.status === 200)).toBe(true);
-      expect(Date.now() - started).toBeLessThan(9_000);
+      // All answered while it was held: none waited for it.
+      expect(answers.map(a => a.body.drift.status)).toEqual(
+        Array(30).fill('unavailable'),
+      );
+      expect(statement).toHaveBeenCalledTimes(1);
     } finally {
-      await release();
+      release();
+      statement.mockRestore();
     }
   });
 

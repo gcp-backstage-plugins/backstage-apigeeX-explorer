@@ -164,12 +164,40 @@ describePostgres('the router and "all clear"', () => {
   });
 
   it('waits five seconds at most for a comparison that never ends', async () => {
-    const started = Date.now();
-    const body = await ask({ evaluate: () => new Promise(() => {}) });
-    expect(body.reasons).toContain('drift-unavailable');
-    expect(Date.now() - started).toBeGreaterThanOrEqual(4_500);
-    expect(Date.now() - started).toBeLessThan(9_000);
-  }, 20_000);
+    // The limit is caught as it is set and ended by hand: no clock is read.
+    const real = global.setTimeout;
+    let comparing = false;
+    let limit: { ms?: number; end: () => void } | undefined;
+    const timers = jest.spyOn(global, 'setTimeout').mockImplementation(((
+      end: () => void,
+      ms?: number,
+    ) => {
+      if (comparing && !limit) {
+        limit = { ms, end };
+        return real(() => {}, 0);
+      }
+      return real(end, ms);
+    }) as typeof setTimeout);
+    try {
+      let answered = false;
+      const answer = ask({
+        evaluate: () => {
+          comparing = true;
+          return new Promise(() => {});
+        },
+      }).then(body => {
+        answered = true;
+        return body;
+      });
+      while (!limit) await new Promise(resolve => real(resolve, 10));
+      expect(limit.ms).toBe(5_000);
+      expect(answered).toBe(false);
+      limit.end();
+      expect((await answer).reasons).toContain('drift-unavailable');
+    } finally {
+      timers.mockRestore();
+    }
+  }, 60_000);
 
   it.each([
     ['all was compared', {}, 'complete'],
