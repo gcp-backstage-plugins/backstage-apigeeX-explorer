@@ -42,3 +42,4 @@ url-host  docs/iam-permissions.md  www.googleapis.com  # OAuth scope identifier 
 url-host  docs/iam-permissions.md  token.actions.githubusercontent.com  # issuer of GitHub Actions OIDC tokens, a public constant cited from the Workload Identity Federation guide
 url-host  docs/iam-permissions.md  iam.googleapis.com  # format of a principalSet identifier, from the same guide, with placeholders
 url-host  .github/workflows/ci.yml  releases.hashicorp.com  # HashiCorp release archive of Terraform, sha256 verified before use
+url-host  docs/iam-permissions.md  gitlab.com  # issuer of GitLab.com ID tokens, a public constant cited from the Workload Identity Federation guide
