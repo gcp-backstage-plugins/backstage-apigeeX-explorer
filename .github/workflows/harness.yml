@@ -96,9 +96,10 @@ jobs:
     if: (github.event_name == 'pull_request' && !contains(fromJSON('["edited", "labeled", "unlabeled", "closed"]'), github.event.action)) || (github.event_name == 'schedule' && github.event.schedule == '47 5 * * 1')
     permissions:
       contents: read
-    uses: francoisgn/belayline-agentic-harness/.github/workflows/security.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
+    uses: francoisgn/belayline-agentic-harness/.github/workflows/security.yml@864d136450bd4f55e46affbe344cf9657adad4ad # v0.10.1
     with:
       semgrep-configs: "p/default p/secrets p/github-actions p/typescript"
+      trivy-ignorefile: .trivyignore
 
   # Coverage guard of the weekly CVE check (ADR 0006, issue #9): the `security` job above runs Trivy, which exits 0 on a
   # tree it could not read. This job is a second Trivy run (its own DB download, about a minute a week) that writes a JSON report and fails when yarn.lock, or the
