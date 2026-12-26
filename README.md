@@ -41,15 +41,18 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 come from GitHub (nothing is on npm yet), pinned to this commit, the one recommended today:
 
 ```text
-<recommended-commit>
+7c5b58e487548db5fe406ed1a15d33a451bfd76e
 ```
 
 It is the `<sha>` of [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github); the whole playbook is
 [HOW_TO_INTEGRATE.md](HOW_TO_INTEGRATE.md). The plugin only reads: `GET` requests to Apigee, never a key value map
-entry, nothing written to Google Cloud.
+entry, nothing written to Google Cloud. What to grant: [docs/iam-permissions.md](docs/iam-permissions.md), with a
+Terraform example in [`templates/terraform`](templates/terraform/).
 
 ## What's new
 
+- **2026-12-25**: the permissions the plugin needs, one per method it calls, with a custom role and a Terraform
+  example ([#163](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/163)).
 - **2026-12-25**: the screens show the drift: deviations first, what differs on the matrix and on the card of a proxy,
   and what belongs to no Space ([#160](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/160)).
 - **2026-12-25**: the backend compares your desired state with Apigee and serves the differences; new table and new

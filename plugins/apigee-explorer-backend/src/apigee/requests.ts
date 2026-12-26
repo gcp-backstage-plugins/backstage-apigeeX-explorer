@@ -158,6 +158,17 @@ export function permissionOf(method: ApigeeMethodName): string | undefined {
   return METHODS[method]?.permission;
 }
 
+/** Every method the client can call, with its permission: what the IAM page and its templates are checked against. */
+export function allowListedMethods(): Array<{
+  method: ApigeeMethodName;
+  permission: string;
+}> {
+  return (Object.keys(METHODS) as ApigeeMethodName[]).map(method => ({
+    method,
+    permission: METHODS[method].permission,
+  }));
+}
+
 /** The schema that validates the answer of a method. */
 export function responseKindOf(method: ApigeeMethodName): ApigeeResponseKind {
   return METHODS[method].kind;

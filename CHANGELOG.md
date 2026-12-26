@@ -10,6 +10,9 @@ read [To go back](HOW_TO_INTEGRATE.md#to-go-back) before you return to an older 
 
 ### Added
 
+- The permissions, written down: [`docs/iam-permissions.md`](docs/iam-permissions.md), a custom role
+  (`templates/iam/`) and a Terraform example ([`templates/terraform`](templates/terraform/)): read only, no key,
+  `apigee.apiproducts.list` behind a variable that is off by default. Not tried on a real organization (#163).
 - The screens: the page `/apigee-explorer` with its navigation entry, the Space tab on a `System` and a card on the
   entities that name a proxy ([playbook](HOW_TO_INTEGRATE.md#the-screens)) (#152).
 - With a desired state configured, the Space page and tab open on the differences (deviations first), the matrix marks

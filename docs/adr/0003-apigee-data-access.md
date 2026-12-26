@@ -525,3 +525,10 @@ starting with a specific API product"; the repeated product is counted once). A 
 answer is the last one. At most 21 calls, within a quarter of the run's time limit. A refused or failed
 read, a product whose compared field has another type, or the bound reached, leaves the products `partial` (warning `api-products-partial`) and the rest of the
 inventory whole. The page warns that a resource with the `space` attribute may be left out.
+
+## Amendment, issue #39 (2026-12-26): the permissions of the reference deployment
+
+[docs/iam-permissions.md](../iam-permissions.md) lists one row per method the client calls; a test ties it, the custom
+role and the Terraform example to the allow-list. Each of the eleven permissions is listed as `SUPPORTED` in custom
+roles ([support level](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support), read 2026-12-26),
+which closes the open question of §Open. That the role is enough has not been tried on a real organization.
