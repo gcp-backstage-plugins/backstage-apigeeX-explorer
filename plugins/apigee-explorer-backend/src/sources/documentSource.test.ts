@@ -26,14 +26,32 @@ const VALID = JSON.stringify({
 });
 const URL_OK = 'https://files.example.com/x/spaces.json';
 
+// A guard against a test that hangs, not a measure: nothing here depends on how fast the disk or the machine is.
+jest.setTimeout(60_000);
+
+/** The read limits asked for, in order: none ends by itself, a test ends the one it speaks of. */
+let limits: Array<{ ms: number; end: () => void }>;
+
 let tmp: string;
 let base: string;
 beforeEach(() => {
+  limits = [];
+  jest.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const controller = new AbortController();
+    limits.push({
+      ms,
+      end: () => controller.abort(new DOMException('late', 'TimeoutError')),
+    });
+    return controller.signal;
+  });
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'apigee-source-'));
   base = path.join(tmp, 'base');
   fs.mkdirSync(base);
 });
-afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => {
+  jest.restoreAllMocks();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
 
 function response(stream: Readable): UrlReaderServiceReadUrlResponse {
   return {
@@ -154,10 +172,13 @@ describe('DocumentSource', () => {
   it('stops reading at the size bound', async () => {
     const chunk = Buffer.alloc(1024 * 1024, 32);
     let pulled = 0;
+    // Twice the bound and then an end: without the bound the test fails, it does not fill the memory.
     const endless = new Readable({
       read() {
         pulled++;
-        this.push(chunk);
+        this.push(
+          pulled <= (2 * MAX_DOCUMENT_BYTES) / chunk.length ? chunk : null,
+        );
       },
     });
     const s = source({ reader: reader(async () => response(endless)).service });
@@ -171,16 +192,36 @@ describe('DocumentSource', () => {
 
   it('refuses a local file over the size bound and keeps the last valid one', async () => {
     const file = write('spaces.json', VALID);
-    const s = source({ config: { path: file } });
+    const maxBytes = VALID.length + 100;
+    const s = source({ config: { path: file }, maxBytes });
     await s.refresh();
-    fs.writeFileSync(file, ' '.repeat(MAX_DOCUMENT_BYTES + 1));
+    expect(s.getState().status).toBe('ok');
+    fs.writeFileSync(file, VALID.padEnd(maxBytes + 1));
 
     const state = await s.refresh();
 
     expect(state.status).toBe('too-large');
     expect(state.document?.spaces).toHaveLength(1);
-    // 10 MB through the disk: over the default 5 s when the whole suite loads the machine.
-  }, 30_000);
+  });
+
+  it('bounds a body that the reader gives whole, too', async () => {
+    const s = source({
+      maxBytes: 8,
+      reader: reader(async () => ({
+        buffer: async () => Buffer.from(VALID),
+      })).service,
+    });
+
+    expect((await s.refresh()).status).toBe('too-large');
+  });
+
+  it('accepts up to the bound of the contract when given none', async () => {
+    const file = write('spaces.json', VALID.padEnd(1024 * 1024));
+
+    const state = await source({ config: { path: file } }).refresh();
+
+    expect(state.status).toBe('ok');
+  });
 
   it.each([
     ['http://files.example.com/spaces.json', 'not-https'],
@@ -285,20 +326,34 @@ describe('DocumentSource', () => {
       reader: reader(() => new Promise(() => {})).service,
     });
 
-    const state = await s.refresh();
+    const running = s.refresh();
+    expect(limits.map(l => l.ms)).toEqual([20]);
+    limits[0].end();
+    const state = await running;
 
     expect(state.status).toBe('stale');
     expect(state.errorClass).toBe('TimeoutError');
   });
 
   it('gives up on a body that stalls', async () => {
-    const stalled = new Readable({ read() {} });
+    let reading!: () => void;
+    const started = new Promise<void>(resolve => {
+      reading = resolve;
+    });
+    const stalled = new Readable({
+      read() {
+        reading();
+      },
+    });
     const s = source({
       timeoutMs: 20,
       reader: reader(async () => response(stalled)).service,
     });
 
-    const state = await s.refresh();
+    const running = s.refresh();
+    await started;
+    limits[0].end();
+    const state = await running;
 
     expect(state.status).toBe('stale');
     expect(stalled.destroyed).toBe(true);

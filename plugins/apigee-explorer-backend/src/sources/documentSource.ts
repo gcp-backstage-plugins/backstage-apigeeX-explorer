@@ -62,6 +62,8 @@ export interface DocumentSourceOptions<T> {
   /** Bound on one read. */
   timeoutMs: number;
   now?: () => Date;
+  /** Bound on the size of a document; {@link MAX_DOCUMENT_BYTES}, the bound of the contracts, when not given. */
+  maxBytes?: number;
   /**
    * Why a document that reads and matches its contract cannot be used, given the one in use: it is then refused as an
    * invalid update, and the one in use stays.
@@ -101,6 +103,7 @@ function isInside(base: string, target: string): boolean {
 async function readBounded(
   stream: Readable,
   signal: AbortSignal,
+  maxBytes: number,
 ): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let bytes = 0;
@@ -112,7 +115,7 @@ async function readBounded(
     for await (const chunk of stream) {
       const buffer = Buffer.from(chunk);
       bytes += buffer.length;
-      if (bytes > MAX_DOCUMENT_BYTES) {
+      if (bytes > maxBytes) {
         throw new SourceFailure('too-large', 'too-large');
       }
       chunks.push(buffer);
@@ -135,7 +138,10 @@ function errorClassOf(error: unknown): string {
 export class DocumentSource<T> {
   private state: DocumentState<T>;
 
+  private readonly maxBytes: number;
+
   constructor(private readonly options: DocumentSourceOptions<T>) {
+    this.maxBytes = options.maxBytes ?? MAX_DOCUMENT_BYTES;
     this.state = {
       status: options.config ? 'loading' : 'not-configured',
       errors: [],
@@ -240,10 +246,12 @@ export class DocumentSource<T> {
       this.options.reader.readUrl(url.toString(), { signal }),
       signal,
     );
-    if (response.stream) return readBounded(response.stream(), signal);
+    if (response.stream) {
+      return readBounded(response.stream(), signal, this.maxBytes);
+    }
     // `stream` is optional in the service contract: without it the bound can only be applied afterwards.
     const body = await raceAbort(response.buffer(), signal);
-    if (body.length > MAX_DOCUMENT_BYTES) {
+    if (body.length > this.maxBytes) {
       throw new SourceFailure('too-large', 'too-large');
     }
     return body;
@@ -264,6 +272,6 @@ export class DocumentSource<T> {
     if (!(await stat(real)).isFile()) {
       throw new SourceFailure('stale', 'not-a-file');
     }
-    return readBounded(createReadStream(real), signal);
+    return readBounded(createReadStream(real), signal, this.maxBytes);
   }
 }
