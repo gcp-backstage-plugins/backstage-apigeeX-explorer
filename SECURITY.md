@@ -51,7 +51,8 @@ report build-tool advisories no PR can clear), not part of this policy yet.
 - Current exception (2026-12-07): the full-mode audit ignores, by id, the node-tar advisories fixed only in tar 8,
   which Backstage's URL reader cannot use yet (`scripts/yarn-audit.sh`, tar held on ^7.5.24 by the root
   `resolutions`); reviewed at each Backstage bump (monthly, `backstage-bump.yml`) and removed when Backstage moves to
-  tar 8. Risk accepted by the operator for this repository on 2026-12-07 (`docs/DECISIONS.md` › `deps.audit`), tracked in #99.
+  tar 8. Risk accepted by the operator for this repository on 2026-12-07 (`docs/DECISIONS.md` › `deps.audit`), tracked in #99. The `security` job of CI ignores these accepted `tar` advisories too
+  (`.trivyignore`).
 - Dated G5 exceptions (2026-12-09): the advisories with no fixed version inside the range their dependents declare
   (`elliptic`, `glob`, `minimatch` 9 and 10, `uuid`, the `@octokit/*` packages of `@octokit/rest` 19, `i18next` 22),
   ignored by id in `scripts/yarn-audit.sh`, each with its reason in `docs/DECISIONS.md` › `deps.audit`, re-checked
