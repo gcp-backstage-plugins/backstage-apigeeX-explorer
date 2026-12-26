@@ -2,9 +2,10 @@
 import { useApi } from '@backstage/core-plugin-api';
 import { Flex, Text } from '@backstage/ui';
 import type { DriftUnplacedResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import { useCallback, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { apigeeExplorerApiRef } from '../../api';
+import { PagePath } from '../pagePath';
 import { useLoad } from '../useLoad';
 import { DriftEntries, PAGE, Pager } from './DriftList';
 import { DriftBanner, notCompared, REASON_TEXT } from './labels';
@@ -37,7 +38,14 @@ export function UnplacedDrift({ organization }: { organization?: string }) {
     () => api.getUnplacedDrift({ organization, limit: PAGE, offset: first }),
     [api, organization, first],
   );
-  const { data, error } = useLoad(read);
+  const loaded = useLoad(read);
+  // The page shown stays while the next one is read: its buttons, and the focus on them, stay with it.
+  const [kept, setKept] = useState<DriftUnplacedResponse>();
+  useEffect(() => {
+    if (loaded.data) setKept(loaded.data);
+  }, [loaded.data]);
+  const { error } = loaded;
+  const data = loaded.data ?? (loaded.loading ? kept : undefined);
   if (data && isOff(data)) return null;
   // What the count above says already is not said twice.
   const explained = data?.reasons.filter(r => r !== 'deviations') ?? [];
@@ -56,7 +64,7 @@ export function UnplacedDrift({ organization }: { organization?: string }) {
             The differences that belong to no Space could not be read.
           </Text>
         ) : null}
-        {!data && !error ? (
+        {loaded.loading ? (
           <div role="status">
             <Text>Reading the differences of no Space</Text>
           </div>
@@ -99,6 +107,7 @@ export function UnplacedCount({ organization }: { organization?: string }) {
     [api, organization],
   );
   const { data, error } = useLoad(read);
+  const page = useContext(PagePath);
   if ((!data && !error) || (data && isOff(data))) return null;
   const n = data?.counts?.deviations ?? 0;
   const checked =
@@ -116,17 +125,19 @@ export function UnplacedCount({ organization }: { organization?: string }) {
   return (
     <Text as="p">
       {line}{' '}
-      <RouterLink
-        style={{ textDecoration: 'underline' }}
-        to={{
-          pathname: '/apigee-explorer',
-          search: organization
-            ? `?organization=${encodeURIComponent(organization)}`
-            : '',
-        }}
-      >
-        See them
-      </RouterLink>
+      {page ? (
+        <RouterLink
+          style={{ textDecoration: 'underline' }}
+          to={{
+            pathname: page,
+            search: organization
+              ? `?organization=${encodeURIComponent(organization)}`
+              : '',
+          }}
+        >
+          See them
+        </RouterLink>
+      ) : null}
     </Text>
   );
 }

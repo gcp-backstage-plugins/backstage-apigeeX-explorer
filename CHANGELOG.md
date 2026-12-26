@@ -4,6 +4,11 @@ Changes an adopter has to know about. Nothing is released yet: entries are by pu
 
 ## Unreleased
 
+### Drift screens: follow-ups (#161)
+
+- The link to the differences of no Space goes where the page is mounted (its route reference), not to a fixed path.
+- Paging those differences keeps the keyboard focus.
+
 ### The permissions, written down (#39, #162)
 
 - `docs/iam-permissions.md`, a custom role (`templates/iam/`) and a Terraform example (`templates/terraform/`):

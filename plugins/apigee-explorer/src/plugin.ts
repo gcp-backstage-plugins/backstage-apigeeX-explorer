@@ -3,7 +3,6 @@ import {
   createComponentExtension,
   createPlugin,
   createRoutableExtension,
-  createRouteRef as createLegacyRouteRef,
   discoveryApiRef as legacyDiscoveryApiRef,
   fetchApiRef as legacyFetchApiRef,
 } from '@backstage/core-plugin-api';
@@ -11,7 +10,6 @@ import {
   ApiBlueprint,
   createApiFactory,
   createFrontendPlugin,
-  createRouteRef,
   discoveryApiRef,
   fetchApiRef,
   PageBlueprint,
@@ -25,6 +23,7 @@ import { createElement } from 'react';
 import { apigeeExplorerApiRef, ApigeeExplorerClient } from './api';
 import { isProxyEntity, isSpaceEntity } from './entity';
 import { icon } from './icon';
+import { legacyRootRouteRef, rootRouteRef } from './routes';
 
 const api = ApiBlueprint.make({
   params: defineParams =>
@@ -36,8 +35,6 @@ const api = ApiBlueprint.make({
       }),
     ),
 });
-
-const rootRouteRef = createRouteRef();
 
 /** The page of the plugin: it is what gives it an entry in the navigation of the application. */
 const page = PageBlueprint.make({
@@ -59,7 +56,7 @@ const spaceTab = EntityContentBlueprint.make({
     filter: isSpaceEntity,
     loader: () =>
       import('./components/EntityViews').then(m =>
-        createElement(m.EntitySpaceContent),
+        createElement(m.NewSystemSpaceContent),
       ),
   },
 });
@@ -86,10 +83,6 @@ export const apigeeExplorerPlugin = createFrontendPlugin({
   info: { packageJson: () => import('../package.json') },
   routes: { root: rootRouteRef },
   extensions: [api, page, spaceTab, proxyCard],
-});
-
-const legacyRootRouteRef = createLegacyRouteRef({
-  id: APIGEE_EXPLORER_PLUGIN_ID,
 });
 
 /**
@@ -136,7 +129,7 @@ export const EntityApigeeExplorerContent = apigeeExplorerLegacyPlugin.provide(
     name: 'EntityApigeeExplorerContent',
     component: {
       lazy: () =>
-        import('./components/EntityViews').then(m => m.EntitySpaceContent),
+        import('./components/EntityViews').then(m => m.LegacySpaceContent),
     },
   }),
 );
