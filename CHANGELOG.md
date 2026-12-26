@@ -10,7 +10,6 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ## 2026-12-26
 
-
 ### Added
 
 - The permissions, written down: [`docs/iam-permissions.md`](docs/iam-permissions.md), a custom role
