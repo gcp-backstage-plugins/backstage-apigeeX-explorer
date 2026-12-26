@@ -41,7 +41,7 @@ coding agent in your company can integrate it by following [HOW_TO_INTEGRATE.md]
 come from GitHub (nothing is on npm yet), pinned to this commit, the one recommended today:
 
 ```text
-7c5b58e487548db5fe406ed1a15d33a451bfd76e
+d489677fe7aabd0732655c84246eea71363a89c1
 ```
 
 It is the `<sha>` of [Install from GitHub](HOW_TO_INTEGRATE.md#install-from-github); the whole playbook is
@@ -51,6 +51,8 @@ Terraform example in [`templates/terraform`](templates/terraform/).
 
 ## What's new
 
+- **2026-12-26**: the link to the differences of no Space follows where you mount the page, and paging them keeps the
+  keyboard focus ([#165](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/165)).
 - **Schemas 1.1** (2026-12-25): update the copy your CI validates with before you use
   `allowedEnvironments` of a Space, the `serviceAccount` of a deployment or `apiProducts`
   ([how to declare each, and where it shows](CHANGELOG.md#2026-12-25); [#140](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/140), [#141](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/141), [#142](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/pull/142)).

@@ -316,6 +316,8 @@ describe('computeDrift: compared attributes', () => {
       );
       const f = one(report, 'targetServer', 'ts');
       expect(f.kind).toBe('changed');
+      // test: word comes from the table above
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
       expect(f.attributes[0].hint).toMatch(new RegExp(`only in ${word}`));
     },
   );

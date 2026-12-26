@@ -7,6 +7,8 @@ import path from 'path';
 import { allowListedMethods } from './requests';
 
 const ROOT = path.resolve(__dirname, '../../../..');
+// test: reads files of this repository, names written in the test
+// nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 const REFERENCE =
@@ -125,6 +127,8 @@ describe('what the templates must never do', () => {
 describe('the Terraform example', () => {
   const main = read('templates/terraform/main.tf');
   const list = (name: string) =>
+    // test: name is one of two literals below
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     quoted(new RegExp(`${name} = \\[([^\\]]*)\\]`).exec(main)![1]);
 
   it('grants exactly the permissions of the methods', () => {
