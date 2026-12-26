@@ -10,11 +10,17 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ## 2026-12-26
 
+
 ### Added
 
 - The permissions, written down: [`docs/iam-permissions.md`](docs/iam-permissions.md), a custom role
   (`templates/iam/`) and a Terraform example ([`templates/terraform`](templates/terraform/)): read only, no key,
   `apigee.apiproducts.list` behind a variable that is off by default. Not tried on a real organization (#163).
+
+### Changed
+
+- The link to the differences of no Space goes where the page is mounted (its route reference), not to a fixed path,
+  and paging those differences keeps the keyboard focus (#165).
 
 ## 2026-12-25
 
