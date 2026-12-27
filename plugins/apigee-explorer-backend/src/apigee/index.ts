@@ -4,8 +4,15 @@ export { createApigeeInventoryClient, resolveClientOptions } from './client';
 export type { ApigeeClientOptions, ResolvedClientOptions } from './client';
 export { createAdcTokenProvider, APIGEE_OAUTH_SCOPE } from './auth';
 export type { AccessTokenProvider, AccessTokenSource } from './auth';
+export { createApigeeUsageSource } from './analytics';
+export type {
+  ApigeeUsageSourceOptions,
+  UsageRead,
+  UsageSource,
+} from './analytics';
 export {
   ADC_DOCS_URL,
+  AnalyticsUnavailable,
   ApigeeAuthError,
   ApigeeClientError,
   ApigeeCredentialsError,

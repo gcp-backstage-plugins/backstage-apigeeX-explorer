@@ -1335,6 +1335,24 @@
       "coverageDays": 20
     },
     {
+      "path": "raw/organizations/my-org/environments/env-dev/stats/apiproxy.end.json",
+      "kind": "stats.get",
+      "request": {
+        "method": "GET",
+        "path": "/v1/organizations/my-org/environments/env-dev/stats/apiproxy",
+        "query": {
+          "select": "sum(message_count),sum(is_error)",
+          "timeUnit": "day",
+          "timeRange": "11/11/2026 00:00~11/30/2026 12:00",
+          "sortby": "sum(message_count)",
+          "limit": "1000",
+          "offset": "1000"
+        }
+      },
+      "environment": "env-dev",
+      "coverageDays": 20
+    },
+    {
       "path": "raw/organizations/my-org/environments/env-prod/stats/apiproxy.json",
       "kind": "stats.get",
       "request": {
@@ -1347,6 +1365,24 @@
           "sortby": "sum(message_count)",
           "limit": "1000",
           "offset": "0"
+        }
+      },
+      "environment": "env-prod",
+      "coverageDays": 92
+    },
+    {
+      "path": "raw/organizations/my-org/environments/env-prod/stats/apiproxy.end.json",
+      "kind": "stats.get",
+      "request": {
+        "method": "GET",
+        "path": "/v1/organizations/my-org/environments/env-prod/stats/apiproxy",
+        "query": {
+          "select": "sum(message_count),sum(is_error)",
+          "timeUnit": "day",
+          "timeRange": "08/31/2026 00:00~11/30/2026 12:00",
+          "sortby": "sum(message_count)",
+          "limit": "1000",
+          "offset": "1000"
         }
       },
       "environment": "env-prod",

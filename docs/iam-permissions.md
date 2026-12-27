@@ -42,10 +42,11 @@ One row per method the client can call. A test fails when a method is added with
 | `organizations.environments.keyvaluemaps.list` | `apigee.keyvaluemaps.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.keyvaluemaps/list) |
 | `organizations.apis.keyvaluemaps.list` | `apigee.keyvaluemaps.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apis.keyvaluemaps/list) |
 | `organizations.apiproducts.list` | `apigee.apiproducts.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list) |
+| `organizations.environments.stats.get` | `apigee.environments.getStats` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.stats/get) |
 
 `apigee.environments.list` serves only `environments: all` in the configuration: with the environments named, the
-client does not list them. `apigee.apiproducts.list` is needed **only** with `apigeeExplorer.drift.compareApiProducts: true`. Apigee Analytics is
-not read today, so no permission for it is needed.
+client does not list them. `apigee.apiproducts.list` is needed **only** with `apigeeExplorer.drift.compareApiProducts: true`. `apigee.environments.getStats` is needed
+**only** to read the traffic of the proxies ([analytics](analytics.md)), which is off by default; nothing reads it yet.
 
 **No `keyvaluemapentries` permission is needed**: the plugin shows the names of key value maps, never a value.
 `roles/apigee.readOnlyAdmin` would cover every method above, and it is **not** recommended: among much else it holds
