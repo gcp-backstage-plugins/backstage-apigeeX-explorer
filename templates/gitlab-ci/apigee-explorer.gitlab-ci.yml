@@ -1,0 +1,66 @@
+# The export and check jobs of spaces.json and desired-state.json for the Apigee explorer, in GitLab CI. Include this
+# file and ONE of publish-bucket.gitlab-ci.yml or publish-commit.gitlab-ci.yml. Read README.md first.
+#
+# Keys used, as documented at https://docs.gitlab.com/ci/yaml/ (image by digest, rules, needs, artifacts, timeout,
+# interruptible).
+
+variables:
+  # Where you copied templates/ci and schemas/ of the plugin's repository.
+  APIGEE_EXPLORER_DIR: apigee-explorer
+  # The object in the bucket, or the path in the repository.
+  SPACES_OBJECT: apigee-explorer/spaces.json
+  DESIRED_STATE_OBJECT: apigee-explorer/desired-state.json
+
+stages: [export, check, publish]
+
+.apigee_explorer:
+  timeout: 10 minutes
+  # Never two publications at once.
+  interruptible: false
+  rules:
+    # Only the protected default branch publishes; the identity condition must require it too (README.md).
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"
+
+# The image of the export step. Replace it with the one that holds your infrastructure tool, by digest.
+.export:
+  extends: .apigee_explorer
+  stage: export
+  image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+
+.check:
+  extends: .apigee_explorer
+  stage: check
+  image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+  before_script:
+    - pip install --quiet --require-hashes -r "$APIGEE_EXPLORER_DIR/ci/requirements.txt"
+
+export spaces:
+  extends: .export
+  script:
+    - OUTPUT=spaces.json bash "$APIGEE_EXPLORER_DIR/ci/adapter-spaces.sh"
+  artifacts:
+    paths: [spaces.json]
+    expire_in: 1 week
+
+check spaces:
+  extends: .check
+  needs: [export spaces]
+  script:
+    - python3 "$APIGEE_EXPLORER_DIR/ci/inventory.py" check spaces spaces.json
+      --schema "$APIGEE_EXPLORER_DIR/schemas/spaces.schema.json"
+
+export desired state:
+  extends: .export
+  script:
+    - OUTPUT=desired-state.json bash "$APIGEE_EXPLORER_DIR/ci/adapter-desired-state.sh"
+  artifacts:
+    paths: [desired-state.json]
+    expire_in: 1 week
+
+check desired state:
+  extends: .check
+  needs: [export desired state]
+  script:
+    - python3 "$APIGEE_EXPLORER_DIR/ci/inventory.py" check desired-state desired-state.json
+      --schema "$APIGEE_EXPLORER_DIR/schemas/desired-state.schema.json"
+      --organization "$APIGEE_ORGANIZATION"

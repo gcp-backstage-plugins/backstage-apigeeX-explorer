@@ -104,6 +104,12 @@ jobs:
         timeout-minutes: 2
         run: python3 scripts/genericity-check.py
 
+      - name: CI templates (their scripts on synthetic data, GitLab schema)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ci-templates"
+          "$RUNNER_TEMP/ci-templates/bin/pip" install --quiet --require-hashes -r scripts/ci-templates/requirements.txt
+          "$RUNNER_TEMP/ci-templates/bin/python" -m unittest discover -s scripts/ci-templates -p 'test_*.py'
+
       - name: Genericity guard tests
         if: ${{ !cancelled() }}
         timeout-minutes: 2

@@ -160,10 +160,12 @@ gcloud iam workload-identity-pools providers create-oidc <provider-id> \
 
 The bucket role then goes to
 `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.project_id/<project-id-number>`.
-Neither command has been run.
+Neither command has been run. Without `--allowed-audiences`, the provider accepts its own resource name, prefixed with
+`https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
 
-The CI templates of this repository are **not written yet** ([docs/LOTS.md](LOTS.md), LOT-021), and so is the
-"refresh now" call a CI would make to Backstage: there is no token to configure for it today.
+The templates for GitLab CI are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md); those for GitHub
+Actions are not written yet (issue #37). The "refresh now" call a CI would make to Backstage is not built (issue #30):
+there is no token to configure for it today.
 
 ## Other setups
 
