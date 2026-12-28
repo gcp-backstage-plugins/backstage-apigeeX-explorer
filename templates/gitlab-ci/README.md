@@ -84,7 +84,8 @@ often than that.
 
 ## "Refresh now"
 
-Not built yet (issue #30): the plugin reads the files on its own schedule. There is no token to set up for it.
+The templates do not call it yet. The backend accepts the job's own ID token, off by default:
+[HOW_TO_INTEGRATE.md](../../HOW_TO_INTEGRATE.md#refresh-now-optional).
 
 ## What was proven
 

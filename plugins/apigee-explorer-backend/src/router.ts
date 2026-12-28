@@ -13,6 +13,10 @@ import { AuthorizeResult } from '@backstage/plugin-permission-common';
 import {
   ApigeeExplorerConfig,
   apigeeExplorerReadPermission,
+  apigeeExplorerRefreshPermission,
+  refreshAcceptedSchema,
+  refreshRunSchema,
+  RefreshScope,
   ConfigSection,
   DataStatus,
   DEFAULT_PAGE_LIMIT,
@@ -32,6 +36,9 @@ import {
   StatusResponse,
   statusResponseSchema,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import type { createRateLimit } from './refresh/rateLimit';
+import type { RefreshService } from './refresh/service';
+import type { createCiVerifier } from './refresh/verifier';
 import express, { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import type { CatalogAnnotationsState } from './sources/catalogAnnotations';
@@ -70,6 +77,7 @@ export interface RouterOptions {
   drift?: DriftService;
   /** Why the inventory is not collected; absent: it is. */
   collectorOff?: CollectorOffReason;
+  refresh?: RefreshRoutes;
   spaces?: () => DocumentState<SpacesDocument>;
   annotations?: () => CatalogAnnotationsState;
   now?: () => Date;
@@ -156,6 +164,17 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
     clearTimeout(timer);
   }
 }
+
+export interface RefreshRoutes {
+  service: RefreshService;
+  /** Present when at least one CI caller is configured. */
+  verify?: ReturnType<typeof createCiVerifier>;
+  limit: ReturnType<typeof createRateLimit>;
+}
+
+const refreshQuery = z.strictObject({
+  scope: z.enum(['inventory', 'spaces', 'desired-state', 'usage']),
+});
 
 export function createRouter(options: RouterOptions): Router {
   const { config, logger, httpAuth, permissions, storage, collectorOff } =
@@ -321,6 +340,9 @@ export function createRouter(options: RouterOptions): Router {
 
   const router = express.Router();
 
+  const refresh = options.refresh;
+  if (refresh) mountRefresh(router, refresh);
+
   function get<T>(
     path: string,
     schema: z.ZodType<T>,
@@ -332,6 +354,124 @@ export function createRouter(options: RouterOptions): Router {
         .then(() => answer(req))
         .then(body => res.json(schema.parse(body)))
         .catch(next);
+    });
+  }
+
+  /**
+   * The refresh routes (#30). Nothing here reads a body, and none is accepted. The route of the CI is the only one of
+   * the plugin, with /v1/health, that Backstage does not authenticate: its caller is checked here, by its own token,
+   * and every refusal is answered the same; the reason goes to the log of the backend alone.
+   */
+  function mountRefresh(target: Router, on: RefreshRoutes) {
+    const hasBody = (req: Request) =>
+      req.headers['transfer-encoding'] !== undefined ||
+      Number(req.headers['content-length'] ?? 0) !== 0;
+    const refused = (res: Response, reason: string) => {
+      logger.warn(`Refresh refused: ${reason}`);
+      res.status(401).json({ error: { code: 'REFUSED', message: 'Refused' } });
+    };
+    const later = (res: Response, seconds: number) => {
+      res
+        .status(429)
+        .set('Retry-After', String(seconds))
+        .json({ error: { code: 'TOO_MANY_REQUESTS', message: 'Try later' } });
+    };
+    const scopeOf = (req: Request): RefreshScope => {
+      const { scope } = input(refreshQuery, req.query);
+      if (!on.service.scopes().includes(scope)) {
+        throw new InputError(
+          `This backend cannot read "${scope}" again; it can: ${on.service
+            .scopes()
+            .join(', ')}`,
+        );
+      }
+      if (!config?.refresh.allowedScopes.includes(scope)) {
+        throw new NotAllowedError(
+          `The scope "${scope}" is not in apigeeExplorer.refresh.allowedScopes`,
+        );
+      }
+      return scope;
+    };
+    const accept = async (
+      res: Response,
+      scope: RefreshScope,
+      token?: { id: string; expiresAt: Date },
+    ) => {
+      const answer = await on.service.request(scope, token);
+      if (answer.kind === 'too-soon') {
+        later(res, answer.retryAfterSeconds);
+        return;
+      }
+      if (answer.kind === 'replayed') {
+        refused(res, 'token already used');
+        return;
+      }
+      res.status(202).json(
+        refreshAcceptedSchema.parse({
+          runId: answer.runId,
+          coalesced: answer.coalesced,
+        }),
+      );
+      // Not waited for: the answer says it is asked, the run says how it ended.
+      on.service
+        .tick()
+        .catch(error =>
+          logger.warn(`Refresh not run yet (${(error as Error)?.name})`),
+        );
+    };
+
+    const verify = on.verify;
+    if (verify) {
+      target.post('/v1/refresh/ci', (req: Request, res: Response, next) => {
+        const handle = async () => {
+          // Before anything is read or computed.
+          if (!on.limit(req.ip ?? '')) return later(res, 60);
+          if (hasBody(req)) return refused(res, 'a body');
+          const [scheme, token, more] = (req.headers.authorization ?? '').split(
+            ' ',
+          );
+          const verdict = await verify(
+            scheme.toLowerCase() === 'bearer' && !more ? token : undefined,
+          );
+          if (!verdict.ok) return refused(res, verdict.reason);
+          const scope = scopeOf(req);
+          logger.info(`Refresh of ${scope} asked by a ${verdict.provider} job`);
+          return accept(res, scope, {
+            id: verdict.tokenId,
+            expiresAt: verdict.expiresAt,
+          });
+        };
+        handle().catch(next);
+      });
+    }
+
+    const allowed = async (req: Request) => {
+      const credentials = await httpAuth.credentials(req, { allow: ['user'] });
+      const [decision] = await permissions.authorize(
+        [{ permission: apigeeExplorerRefreshPermission }],
+        { credentials },
+      );
+      if (decision.result !== AuthorizeResult.ALLOW) {
+        throw new NotAllowedError('Not allowed to refresh the Apigee explorer');
+      }
+    };
+    target.post('/v1/refresh', (req: Request, res: Response, next) => {
+      const handle = async () => {
+        await allowed(req);
+        if (hasBody(req)) throw new InputError('No body is accepted');
+        await accept(res, scopeOf(req));
+      };
+      handle().catch(next);
+    });
+    target.get('/v1/runs/:id', (req: Request, res: Response, next) => {
+      const handle = async () => {
+        await allowed(req);
+        const id = input(z.string().uuid(), req.params.id, 'id');
+        const run = await on.service.get(id);
+        if (!run) throw new NotFoundError('Unknown run');
+        res.json(refreshRunSchema.parse(run));
+      };
+      handle().catch(next);
     });
   }
 

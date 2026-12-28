@@ -109,10 +109,22 @@ apigeeExplorer:
       - inventory
       - spaces
       - desired-state
-    # Patterns over the subject of an external caller (your CI). No default: empty means no external caller.
-    # The token trust itself (issuer, audience) is Backstage's backend.auth.externalAccess.
-    # allowedSubjects:
-    #   - <subject-pattern>
+    # Requests per minute and per calling address, checked before anything else.
+    maxRequestsPerMinute: 30
+    # CI jobs that may ask with their own ID token (HOW_TO_INTEGRATE.md). Empty: none, and the route stays closed.
+    # callers:
+    #   - provider: gitlab
+    #     issuer: https://<your-gitlab-host>
+    #     audience: <a value that names this backend only>
+    #     projectId: '<project-id-number>'
+    #     branch: <default-branch>
+    #   - provider: github
+    #     issuer: <the issuer of the tokens, GitHub's documentation>
+    #     audience: <a value that names this backend only>
+    #     repositoryId: '<repository-id>'
+    #     branch: main
+    #     workflows:
+    #       - <owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main
 
   # Dormancy: usage windows, and YOUR rules. With no rule, usage is shown and nothing is classified.
   dormancy:

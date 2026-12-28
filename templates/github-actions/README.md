@@ -58,7 +58,8 @@ runs on the default branch: keep the two the same, or the schedule does nothing.
 
 ## "Refresh now"
 
-Not built yet (issue #30).
+The templates do not call it yet. The backend accepts the job's own ID token, off by default:
+[HOW_TO_INTEGRATE.md](../../HOW_TO_INTEGRATE.md#refresh-now-optional).
 
 ## What was proven
 

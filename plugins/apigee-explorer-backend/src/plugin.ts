@@ -10,10 +10,15 @@ import {
   ConfigSection,
   formatConfigIssue,
   readApigeeExplorerConfig,
+  RefreshScope,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { createApigeeInventoryClient } from './apigee';
+import { createRateLimit } from './refresh/rateLimit';
+import { RefreshService, type Runner } from './refresh/service';
+import { createCiVerifier } from './refresh/verifier';
+import type { Knex } from './store/database';
 import { raceAbort } from './apigee/abort';
-import { scheduleInventory } from './collectors/inventory';
+import { runInventory, scheduleInventory } from './collectors/inventory';
 import { createCatalogAnnotationsSource } from './sources/catalogAnnotations';
 import { createSpacesSource } from './sources/spaces';
 import {
@@ -29,6 +34,7 @@ import { SnapshotStore } from './store/snapshotStore';
 /** How long a collection waits for the first read of `spaces.json`, whose proxy names it takes. */
 const SPACES_WAIT_MS = 60_000;
 const DRIFT_TASK_ID = 'drift';
+const REFRESH_TASK_ID = 'refresh';
 
 /** The plugin, with the Apigee client of the caller: the tests serve recorded answers through it. */
 export function createApigeeExplorerPlugin(
@@ -36,6 +42,8 @@ export function createApigeeExplorerPlugin(
     apigeeClient?: typeof createApigeeInventoryClient;
     /** Instead of the bound on the wait for `spaces.json`: the tests. */
     spacesWaitMs?: number;
+    /** Instead of the network, for the keys of the CI platforms: the tests. */
+    fetch?: typeof fetch;
   } = {},
 ) {
   const apigeeClient = overrides.apigeeClient ?? createApigeeInventoryClient;
@@ -78,6 +86,9 @@ export function createApigeeExplorerPlugin(
           let collectorOff: CollectorOffReason | undefined = 'no-organization';
           let spacesState: RouterOptions['spaces'];
           let desired: DesiredStateSource | undefined;
+          let refresh: RouterOptions['refresh'];
+          let spacesRead: (() => Promise<{ status: string }>) | undefined;
+          let inventoryRead: Runner['run'] | undefined;
           let drift: DriftService | undefined;
           let annotationsState: RouterOptions['annotations'];
 
@@ -110,6 +121,7 @@ export function createApigeeExplorerPlugin(
               scheduler,
             });
             spacesState = spaces.getSpaces;
+            spacesRead = spaces.refresh;
             // Claims are per organisation: without one there is nothing to read them for.
             if (loaded.organizations.length) {
               const annotations = await createCatalogAnnotationsSource({
@@ -190,45 +202,66 @@ export function createApigeeExplorerPlugin(
                     });
                   }
                   if (!collectorOff) {
+                    const inventoryRun: Parameters<typeof scheduleInventory>[2] = {
+                      knex,
+                      store: storage.store,
+                      client: apigeeClient({
+                        baseUrl: loaded.apigee.baseUrl,
+                        managementPerMinute:
+                          loaded.apigee.rateLimits.managementPerMinute,
+                        runTimeoutMs:
+                          loaded.schedules.inventory.timeoutMinutes * 60_000,
+                        logger,
+                      }),
+                      organizations: loaded.organizations,
+                      logger,
+                      apiProducts: loaded.drift.compareApiProducts,
+                      // `spaces.json` names no organisation: with several, the names of one would make the others
+                      // partial, so none is passed.
+                      alsoNamedProxies:
+                        loaded.organizations.length === 1
+                          ? async signal => {
+                              await raceAbort(
+                                spaces.firstAttempt,
+                                AbortSignal.any([
+                                  signal,
+                                  AbortSignal.timeout(spacesWaitMs),
+                                ]),
+                              ).catch(() => undefined);
+                              const { document } = spaces.getSpaces();
+                              return (
+                                document?.spaces.flatMap(
+                                  s => s.proxies?.map(p => p.name) ?? [],
+                                ) ?? []
+                              );
+                            }
+                          : undefined,
+                    };
                     await scheduleInventory(
                       scheduler,
                       loaded.schedules.inventory,
-                      {
-                        knex,
-                        store: storage.store,
-                        client: apigeeClient({
-                          baseUrl: loaded.apigee.baseUrl,
-                          managementPerMinute:
-                            loaded.apigee.rateLimits.managementPerMinute,
-                          runTimeoutMs:
-                            loaded.schedules.inventory.timeoutMinutes * 60_000,
-                          logger,
-                        }),
-                        organizations: loaded.organizations,
-                        logger,
-                        apiProducts: loaded.drift.compareApiProducts,
-                        // `spaces.json` names no organisation: with several, the names of one would make the others
-                        // partial, so none is passed.
-                        alsoNamedProxies:
-                          loaded.organizations.length === 1
-                            ? async signal => {
-                                await raceAbort(
-                                  spaces.firstAttempt,
-                                  AbortSignal.any([
-                                    signal,
-                                    AbortSignal.timeout(spacesWaitMs),
-                                  ]),
-                                ).catch(() => undefined);
-                                const { document } = spaces.getSpaces();
-                                return (
-                                  document?.spaces.flatMap(
-                                    s => s.proxies?.map(p => p.name) ?? [],
-                                  ) ?? []
-                                );
-                              }
-                            : undefined,
-                      },
+                      inventoryRun,
                     );
+                    const snapshots = storage.store;
+                    inventoryRead = async () => {
+                      if (!(await runInventory(inventoryRun))) return 'busy';
+                      // The run records its own failures: what it says of the organisations is what counts.
+                      for (const { name } of loaded.organizations) {
+                        const last = await snapshots.lastRun('inventory', name);
+                        if (last?.status === 'failed') {
+                          return { errorClass: last.errorClass ?? 'failed' };
+                        }
+                      }
+                      return {};
+                    };
+                  }
+                  if (loaded.refresh.enabled) {
+                    refresh = await startRefresh(loaded, knex, {
+                      spaces: spacesRead,
+                      desired: desired?.refresh,
+                      inventory: inventoryRead,
+                      drift,
+                    });
                   }
                 }
               } catch (error) {
@@ -262,8 +295,81 @@ export function createApigeeExplorerPlugin(
             }
           }
 
+          async function startRefresh(
+            loaded: ApigeeExplorerConfig,
+            knex: Knex,
+            reads: {
+              spaces?: () => Promise<{ status: string }>;
+              desired?: () => Promise<string | undefined>;
+              inventory?: Runner['run'];
+              drift?: DriftService;
+            },
+          ): Promise<RouterOptions['refresh']> {
+            // What was read is compared at once, not at the next turn of the drift task.
+            const compared = async (errorClass?: string) => {
+              await reads.drift?.run();
+              return { errorClass };
+            };
+            const runners: Partial<Record<RefreshScope, Runner>> = {};
+            const { spaces, desired: readDesired, inventory } = reads;
+            if (spaces) {
+              runners.spaces = {
+                where: 'local',
+                run: async () => {
+                  const { status } = await spaces();
+                  return compared(status === 'ok' ? undefined : status);
+                },
+              };
+            }
+            if (readDesired) {
+              runners['desired-state'] = {
+                where: 'local',
+                run: async () => compared(await readDesired()),
+              };
+            }
+            if (inventory) {
+              runners.inventory = {
+                where: 'shared',
+                run: async () => {
+                  const outcome = await inventory();
+                  return outcome === 'busy'
+                    ? outcome
+                    : compared(outcome.errorClass);
+                },
+              };
+            }
+            // `usage` joins here with the traffic collection (#34).
+            const service = new RefreshService({
+              knex,
+              runners,
+              minIntervalSeconds: loaded.refresh.minIntervalSeconds,
+              logger,
+            });
+            await scheduler.scheduleTask({
+              id: REFRESH_TASK_ID,
+              // Every instance: the documents it keeps in memory are its own.
+              scope: 'local',
+              frequency: { seconds: 15 },
+              timeout: { minutes: 30 },
+              fn: () => service.tick(),
+            });
+            return {
+              service,
+              limit: createRateLimit(loaded.refresh.maxRequestsPerMinute),
+              ...(loaded.refresh.callers.length
+                ? {
+                    verify: createCiVerifier({
+                      callers: loaded.refresh.callers,
+                      fetch: overrides.fetch,
+                    }),
+                  }
+                : {}),
+            };
+          }
+
           httpRouter.use(
             createRouter({
+              refresh,
               drift,
               config: settings,
               invalidSections,
@@ -281,6 +387,14 @@ export function createApigeeExplorerPlugin(
             path: '/v1/health',
             allow: 'unauthenticated',
           });
+          // Opened only when a CI caller is configured. It opens this one path: every other route keeps the default
+          // policy, and the handler checks the caller itself.
+          if (refresh?.verify) {
+            httpRouter.addAuthPolicy({
+              path: '/v1/refresh/ci',
+              allow: 'unauthenticated',
+            });
+          }
         },
       });
     },

@@ -443,11 +443,13 @@ The release before drift cannot use a database that holds a migration it does no
 database, then install the earlier release:
 
 ```sql
+DROP TABLE apigee_refresh_runs, apigee_refresh_tokens;
+DELETE FROM knex_migrations WHERE name = '20261229000000_refresh.js';
 DROP TABLE apigee_drift_reports;
 DELETE FROM knex_migrations WHERE name = '20261226000000_drift_reports.js';
 ```
 
-The table holds only the last drift report of each organisation and the number of environments of its desired state:
+The refresh tables hold the requests and the digests of used tokens. The drift table holds only the last drift report of each organisation and the number of environments of its desired state:
 both are made again after an upgrade. The inventory is not touched.
 
 #### Sources and answers
@@ -621,6 +623,70 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:7007/api/apigee-explo
 
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.
+
+### Refresh now (optional)
+
+Off by default. A CI job that has just published a file, or a signed-in user, asks the backend to read it at once
+instead of at its next turn. The request carries no data: the backend reads its configured sources again, as it would
+on schedule.
+
+```yaml
+apigeeExplorer:
+  refresh:
+    enabled: true
+    callers:                                    # none: no CI may call, and its route stays closed
+      - provider: gitlab                        # first; github below
+        issuer: https://<your-gitlab-host>      # the `iss` of the job's ID tokens
+        audience: <a value naming this backend only>
+        projectId: '<project-id-number>'
+        branch: <default-branch>                # must be protected
+      - provider: github
+        issuer: <the issuer in GitHub's OIDC reference>
+        audience: <a value naming this backend only>
+        repositoryId: '<repository-id>'
+        branch: main
+        workflows: ['<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main']
+```
+
+The job presents its own ID token: nothing is stored on either side.
+
+```yaml
+# GitLab CI: one call per job, a token is accepted once.
+apigee-explorer-refresh:
+  id_tokens:
+    APIGEE_EXPLORER_TOKEN:
+      aud: <the audience above>
+  script:
+    - >
+      curl --fail --silent --show-error --request POST --header "Authorization: Bearer $APIGEE_EXPLORER_TOKEN"
+      "<backstage-url>/api/apigee-explorer/v1/refresh/ci?scope=desired-state"
+```
+
+On GitHub Actions, a job with `id-token: write` asks for the token at `$ACTIONS_ID_TOKEN_REQUEST_URL&audience=…` with
+`$ACTIONS_ID_TOKEN_REQUEST_TOKEN`
+([OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)), then makes the same call with it.
+
+What is checked, in this order: the request rate (`maxRequestsPerMinute`, 30 per address); no body; an RS256
+signature by the issuer's keys (found through its `/.well-known/openid-configuration`, or `jwksUrl`); issuer; exactly
+this audience; expiry and issue time (60 s of clock difference); then the claims. GitLab
+([claims](https://docs.gitlab.com/ci/secrets/id_token_authentication/)): `project_id`, `ref`, `ref_type` = `branch`,
+`ref_protected` = `true`, `pipeline_source` (`push`, `schedule`, `web` unless `events` says otherwise), and
+`environment` when you set it. GitHub: `repository_id`, `ref`, `ref_type`, `workflow_ref` among `workflows`,
+`event_name` (`push`, `schedule`, `workflow_dispatch`), `environment`. **GitHub documents no claim for a protected
+branch**: protect it, and the workflow and event lists keep a pull request run out. A token is accepted once. Every
+refusal answers the same `401`; the backend's log says why.
+
+Answers: `202` with `runId` (`coalesced: true` when a run of that scope was already waiting or running: it reads once
+more if it had started); `429` with `Retry-After` within `minIntervalSeconds` (300) of the last run of the scope; `403`
+for a scope not in `allowedScopes`; `400` for one this backend cannot read. Scopes: `inventory`, `spaces`,
+`desired-state` (`usage` comes with the traffic collection). Runs are read within 15 seconds; with several instances,
+each reads its own copy of the two files.
+
+A signed-in user calls `POST /api/apigee-explorer/v1/refresh?scope=…` and needs the permission
+`apigee-explorer.refresh`; `GET /v1/runs/{id}` says how a run ended (users only). **With Backstage's permissions off, or
+an allow-all policy, every signed-in user has it.** The CI route is the one route opened in Backstage's authentication
+policy, and only when a caller is configured; the others are unchanged. The backend needs to reach the issuer over
+HTTPS. Not tried with a real GitLab or GitHub.
 
 ## Phase 6. Verify
 

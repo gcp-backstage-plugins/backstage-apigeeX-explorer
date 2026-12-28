@@ -12,6 +12,7 @@ import {
   DormancyRule,
   DriftExclusion,
   OrganizationConfig,
+  RefreshCaller,
   RefreshScope,
   ScheduleConfig,
   SourceConfig,
@@ -170,6 +171,99 @@ class Reader {
     );
     return undefined;
   }
+}
+
+/** An address the backend will call: `https` only. */
+function readHttps(r: Reader, v: unknown, path: string): string | undefined {
+  const text = r.string(v, path);
+  if (text === undefined) return undefined;
+  try {
+    if (new URL(text).protocol === 'https:') return text;
+  } catch {
+    // Said below.
+  }
+  r.add(path, 'must be an https URL');
+  return undefined;
+}
+
+/** A numeric id, written as a string or a number. */
+function readId(r: Reader, v: unknown, path: string): string | undefined {
+  const text = typeof v === 'number' ? String(v) : v;
+  if (typeof text === 'string' && /^[0-9]{1,20}$/.test(text)) return text;
+  r.add(path, `must be the numeric id (got ${describe(v)})`);
+  return undefined;
+}
+
+function readCallers(r: Reader, raw: unknown, path: string): RefreshCaller[] {
+  const out: RefreshCaller[] = [];
+  r.array(raw, path)?.forEach((item, i) => {
+    const p = `${path}[${i}]`;
+    const o = r.object(item, p);
+    if (!o) return;
+    const provider = r.oneOf(
+      o.provider,
+      ['gitlab', 'github'] as const,
+      `${p}.provider`,
+    );
+    if (!provider) return;
+    const own =
+      provider === 'gitlab' ? ['projectId'] : ['repositoryId', 'workflows'];
+    r.keys(
+      o,
+      [
+        'provider',
+        'issuer',
+        'audience',
+        'jwksUrl',
+        'branch',
+        'environment',
+        'events',
+        ...own,
+      ],
+      p,
+    );
+    const issuer = readHttps(r, o.issuer, `${p}.issuer`);
+    const audience = r.string(o.audience, `${p}.audience`);
+    const branch = r.string(o.branch, `${p}.branch`);
+    const workflows =
+      provider === 'github' ? r.stringList(o.workflows, `${p}.workflows`) : [];
+    if (
+      provider === 'github' &&
+      Array.isArray(o.workflows) &&
+      !workflows.length
+    ) {
+      r.add(`${p}.workflows`, 'must name at least one workflow');
+    }
+    const events =
+      o.events === undefined
+        ? [
+            'push',
+            'schedule',
+            provider === 'gitlab' ? 'web' : 'workflow_dispatch',
+          ]
+        : r.stringList(o.events, `${p}.events`);
+    const caller: RefreshCaller = {
+      provider,
+      issuer: issuer!,
+      audience: audience!,
+      branch: branch!,
+      workflows,
+      events,
+      ...(o.jwksUrl === undefined
+        ? {}
+        : { jwksUrl: readHttps(r, o.jwksUrl, `${p}.jwksUrl`) }),
+      ...(o.environment === undefined
+        ? {}
+        : { environment: r.string(o.environment, `${p}.environment`) }),
+      ...(provider === 'gitlab'
+        ? { projectId: readId(r, o.projectId, `${p}.projectId`) }
+        : {
+            repositoryId: readId(r, o.repositoryId, `${p}.repositoryId`),
+          }),
+    };
+    out.push(caller);
+  });
+  return out;
 }
 
 function readOrganizations(
@@ -562,6 +656,8 @@ export function readApigeeExplorerConfig(
       minIntervalSeconds: D.refresh.minIntervalSeconds,
       allowedScopes: [...D.refresh.allowedScopes],
       allowedSubjects: [],
+      maxRequestsPerMinute: D.refresh.maxRequestsPerMinute,
+      callers: [],
     },
     dormancy: { windows: [...D.dormancy.windows], rules: [], exceptions: {} },
     links: {},
@@ -741,7 +837,14 @@ export function readApigeeExplorerConfig(
     if (!o) return out;
     r.keys(
       o,
-      ['enabled', 'minIntervalSeconds', 'allowedScopes', 'allowedSubjects'],
+      [
+        'enabled',
+        'minIntervalSeconds',
+        'allowedScopes',
+        'allowedSubjects',
+        'maxRequestsPerMinute',
+        'callers',
+      ],
       p,
     );
     if (o.enabled !== undefined) {
@@ -767,6 +870,14 @@ export function readApigeeExplorerConfig(
         o.allowedSubjects,
         `${p}.allowedSubjects`,
       );
+    }
+    if (o.maxRequestsPerMinute !== undefined) {
+      out.maxRequestsPerMinute =
+        r.int(o.maxRequestsPerMinute, `${p}.maxRequestsPerMinute`, 1) ??
+        out.maxRequestsPerMinute;
+    }
+    if (o.callers !== undefined) {
+      out.callers = readCallers(r, o.callers, `${p}.callers`);
     }
     return out;
   });

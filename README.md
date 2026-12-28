@@ -91,7 +91,8 @@ Rows marked *planned* are not built yet.
 | Shows the cross-environment matrix of a Space, on its page and on the `System` tab | What each proxy runs where on the entity card |
 | Compares a desired state you publish with Apigee, and shows every difference | The CI templates that export it from your IaC, and a tool that validates it |
 | Compares the service account of a deployment, and API products when you switch it on | Operation groups of API products |
-| Reads with `GET` only and writes nothing to Google Cloud | Dormant endpoints, action links, "refresh now" |
+| Reads with `GET` only and writes nothing to Google Cloud | Dormant endpoints, action links, a "refresh now" button |
+| Reads again when your CI or a user asks, off by default | |
 | Installs from GitHub | Packages on npm, a release, the catalog module (empty) |
 
 None of it has been tried against a real Apigee organization.
@@ -194,7 +195,7 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 | LOT-034 | Annotation source: Spaces and proxy links read from the catalog | 🟢 shipped | #19, PR #147 |
 | LOT-035 | Worked IaC adapters: Terraform and Pulumi examples to `desired-state.json` | 🔴 blocked | #38 |
 | LOT-036 | Genericity guard in CI: no company-specific value in the repository | 🟢 shipped | #13, PR #46 |
-| LOT-037 | Refresh now: trigger endpoint authenticated by short-lived federated tokens (backend) | 🔴 blocked | #30 |
+| LOT-037 | Refresh now: trigger endpoint authenticated by short-lived federated tokens (backend) | 🟠 in review | #30 |
 | LOT-038 | Refresh now: button in the Space tab (frontend) | 🔴 blocked | #31 |
 | LOT-039 | GitLab CI templates and refresh now from GitLab OIDC tokens | 🔴 blocked | #68 |
 | LOT-040 | Native Apigee Spaces as an optional grouping source and default owner | 🔴 blocked | #71 |
