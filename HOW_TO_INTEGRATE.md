@@ -304,7 +304,8 @@ An application that already has `apigeeExplorer.organizations` starts collecting
 
 1. Make the grants of [phase 4](#phase-4-iam) on each configured organisation.
 2. Check that `backend.database` is PostgreSQL.
-3. Not ready? Remove `organizations` until it is. Do not use `demo: true` for that: it shows invented data.
+3. Not ready? To pause the collection, remove `organizations` until it is: there is no other key for that. Do not use
+   `demo: true`: from a clone it shows invented data, and an installed package then serves nothing.
 
 After the upgrade, the backend log says for each organisation what was stored, or why not.
 

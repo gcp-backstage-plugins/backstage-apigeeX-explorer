@@ -9,7 +9,19 @@ export function DemoNotice() {
   const api = useApi(apigeeExplorerApiRef);
   const read = useCallback(() => api.getStatus(), [api]);
   // Nothing to say when the status cannot be read: the screen says so itself.
-  return useLoad(read).data?.demo ? (
+  const status = useLoad(read).data;
+  if (status?.demoProblem) {
+    return (
+      <Alert
+        role="alert"
+        status="warning"
+        icon
+        title="The demo is not available: nothing is shown"
+        description={status.demoProblem}
+      />
+    );
+  }
+  return status?.demo ? (
     <Alert
       role="note"
       status="warning"

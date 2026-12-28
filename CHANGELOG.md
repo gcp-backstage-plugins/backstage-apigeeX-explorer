@@ -18,11 +18,12 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   real organization.
 - The page shows it: a line in each cell of a Space matrix, the proxies a rule names with their figures, what they
   stand on and why some cannot be told, a CSV, and the card of an entity (#35). Nothing changes while usage is off.
-- A demo, from a clone of the repository: `yarn install && yarn dev`, invented data, no Google account (#21). If you set
-  `apigeeExplorer.demo: true` to pause collection, remove `organizations` instead.
+- A demo, from a clone of the repository: `yarn install && yarn dev`, invented data, no Google account (#21).
 
 ### To do when you upgrade
 
+- If you set `apigeeExplorer.demo: true` to pause collection, remove `organizations` instead (there is no other key
+  for that): `demo: true` now serves invented data from a clone, and nothing at all from an installed package (#21).
 - A migration (`20261228000000_usage.js`) adds three tables when the backend starts.
 
 ## 2026-12-26
@@ -58,16 +59,18 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 - The inventory is collected on a schedule and stored (#145); Spaces come from `spaces.json` (#144) and from the
   annotations of the software catalog (#147).
 - Three optional additions of the schemas, **version 1.1** (see the note below):
+
   - `allowedEnvironments` of a Space in `spaces.json`, for example `"allowedEnvironments": ["env-dev", "env-test"]`
     (#140). Shown on the Space: an "Allowed environments" notice and a mark on the cells outside them.
   - `serviceAccount` of a proxy or shared flow deployment in `desired-state.json`, for example
     `{ "name": "orders-api", "revision": "3", "serviceAccount": "<service-account-email>" }` (#141). Shown among the
     differences of the Space as `Changed`, or `Not checked` when Apigee does not report it.
   - `apiProducts` in `desired-state.json`, for example `"apiProducts": [{ "name": "partners", "environments":
-    ["env-prod"] }]`, compared only with `apigeeExplorer.drift.compareApiProducts: true`, off by default (#142, #156).
+["env-prod"] }]`, compared only with `apigeeExplorer.drift.compareApiProducts: true`, off by default (#142, #156).
     Shown among the differences: on a Space under "Shared with other Spaces".
 
   Fields: [`schemas/README.md`](schemas/README.md).
+
 - With `apigeeExplorer.annotations.lifecycleExceptions: true` (off by default), a dormancy exception class can be set
   by catalog annotation (#147); the dormancy engine that would use it is not built.
 

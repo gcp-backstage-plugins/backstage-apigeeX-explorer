@@ -84,6 +84,8 @@ export interface RouterOptions {
   drift?: DriftService;
   /** Why the inventory is not collected; absent: it is. */
   collectorOff?: CollectorOffReason;
+  /** A demo was asked for and is not served: why, in words for the pages. */
+  demoProblem?: string;
   spaces?: () => DocumentState<SpacesDocument>;
   annotations?: () => CatalogAnnotationsState;
   now?: () => Date;
@@ -395,6 +397,7 @@ export function createRouter(options: RouterOptions): Router {
       status,
       configured: Boolean(config),
       demo: config?.demo ?? false,
+      demoProblem: options.demoProblem,
       invalidSections: options.invalidSections,
       invalidKeys: bounded(options.invalidKeys),
       storage: { status: storageStatus, reason: storage.problem },
@@ -761,6 +764,7 @@ export function createRouter(options: RouterOptions): Router {
     );
     const nothing = {
       organization: organization?.name,
+      demo: config?.demo || undefined,
       traffic: TRAFFIC,
       windows: config ? windowsOf(config) : [],
       rules,

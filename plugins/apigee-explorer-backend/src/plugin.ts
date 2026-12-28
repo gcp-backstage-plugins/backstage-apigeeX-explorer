@@ -27,7 +27,7 @@ import {
 import { DriftService } from './service/drift';
 import { DriftStore } from './store/driftStore';
 import { CollectorOffReason, createRouter, RouterOptions } from './router';
-import { prepareDemo } from './demo/demo';
+import { Demo, DemoRefused, prepareDemo, refuseOtherData } from './demo/demo';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
 
@@ -45,6 +45,8 @@ export function createApigeeExplorerPlugin(
     usageSource?: typeof createApigeeUsageSource;
     /** Where the demo data is, instead of looking for it: the tests. */
     demoData?: string;
+    /** Keeps the collector off and serves what is stored: the tests of the answers on seeded data. */
+    collectorOff?: CollectorOffReason;
   } = {},
 ) {
   const apigeeClient = overrides.apigeeClient ?? createApigeeInventoryClient;
@@ -88,6 +90,7 @@ export function createApigeeExplorerPlugin(
           let invalidKeys: string[] = [];
           const storage: RouterOptions['storage'] = {};
           let collectorOff: CollectorOffReason | undefined = 'no-organization';
+          let demoProblem: string | undefined;
           let spacesState: RouterOptions['spaces'];
           let desired: DesiredStateSource | undefined;
           let drift: DriftService | undefined;
@@ -111,12 +114,13 @@ export function createApigeeExplorerPlugin(
             let loaded = result.config;
             let clientFactory = apigeeClient;
             let usageFactory = usageSource;
-            let demoUnavailable = false;
             if (loaded.demo) {
+              const configured = loaded.organizations.map(o => o.name);
+              let demo: Demo | undefined;
               try {
-                const configured = loaded.organizations.map(o => o.name);
-                const demo = prepareDemo(loaded, { data: overrides.demoData });
-                lifecycle.addShutdownHook(() => demo.remove());
+                demo = prepareDemo(loaded, { data: overrides.demoData });
+                await refuseOtherData(database);
+                lifecycle.addShutdownHook(demo.remove);
                 loaded = demo.config;
                 clientFactory = demo.apigeeClient;
                 usageFactory = demo.usageSource;
@@ -130,9 +134,24 @@ export function createApigeeExplorerPlugin(
                   }`,
                 );
               } catch (error) {
-                // An installed package holds no demo data: as before, nothing is collected and what is stored is served.
-                demoUnavailable = true;
-                logger.error((error as Error).message);
+                demo?.remove();
+                const refused = error as DemoRefused;
+                demoProblem =
+                  error instanceof DemoRefused
+                    ? error.message
+                    : 'The demo could not be prepared: see the backend log, or remove apigeeExplorer.demo.';
+                logger.error(
+                  `${demoProblem} Nothing is served. (${
+                    refused.detail ?? refused.message
+                  })`,
+                );
+                // Never the configured data under the name of a demo, and nothing of it touched.
+                loaded = {
+                  ...loaded,
+                  demo: false,
+                  organizations: [],
+                  sources: {},
+                };
               }
             }
             settings = loaded;
@@ -162,11 +181,12 @@ export function createApigeeExplorerPlugin(
               annotationsState = () => annotations.getState();
             }
             // The collector needs the organisations and the API it was told to call. Demo mode calls no API.
-            if (!loaded.organizations.length) collectorOff = 'no-organization';
-            else if (demoUnavailable) collectorOff = 'demo-mode';
-            else if (invalidSections.includes('apigee')) {
+            if (demoProblem) collectorOff = 'demo-mode';
+            else if (!loaded.organizations.length) {
+              collectorOff = 'no-organization';
+            } else if (invalidSections.includes('apigee')) {
               collectorOff = 'invalid-apigee-section';
-            } else collectorOff = undefined;
+            } else collectorOff = overrides.collectorOff;
             // What is stored is served whether or not the collector runs.
             if (loaded.organizations.length) {
               // A database that cannot be reached or migrated stops the collector, not the Backstage backend.
@@ -354,6 +374,7 @@ export function createApigeeExplorerPlugin(
               permissions,
               storage,
               collectorOff,
+              demoProblem,
               spaces: spacesState,
               annotations: annotationsState,
             }),

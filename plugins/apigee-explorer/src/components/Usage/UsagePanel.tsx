@@ -37,13 +37,15 @@ function environmentLine(e: UsageResponse['environments'][number]): string {
     : `${e.environment}: read, but no day can be relied on (no call seen lately).`;
 }
 
-function save(text: string) {
+function save(text: string, demo?: boolean) {
   const url = URL.createObjectURL(
     new Blob([text], { type: 'text/csv;charset=utf-8' }),
   );
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'apigee-proxy-traffic.csv';
+  link.download = demo
+    ? 'apigee-proxy-traffic-demo-invented.csv'
+    : 'apigee-proxy-traffic.csv';
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -218,7 +220,9 @@ function Usage(props: { answer: UsageResponse; complete: boolean }) {
                   answer.windows,
                   answer.rules,
                   answer.inventoryReadAt,
+                  answer.demo,
                 ),
+                answer.demo,
               )
             }
           >

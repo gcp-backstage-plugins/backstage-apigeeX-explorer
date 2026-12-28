@@ -8,7 +8,7 @@
   },
   "scripts": {
     "preinstall": "node scripts/check-node-version.cjs",
-    "dev": "backstage-cli repo start --config ../../dev/app-config.demo.yaml plugins/apigee-explorer-backend plugins/apigee-explorer",
+    "dev": "node scripts/dev.cjs",
     "tsc": "tsc",
     "lint": "backstage-cli repo lint",
     "test": "backstage-cli repo test --no-watch",

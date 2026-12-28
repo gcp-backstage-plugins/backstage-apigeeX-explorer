@@ -426,6 +426,15 @@ describe('the panel of a Space', () => {
     ).toBeInTheDocument();
   });
 
+  it('says in every row of a CSV of the demo, and in its name, that the data is invented', () => {
+    const rows = csv([lull], [30], rules, undefined, true).split('\r\n');
+    expect(rows[0].startsWith('"data","proxy"')).toBe(true);
+    expect(rows.slice(1).every(r => r.startsWith('"invented (demo)",'))).toBe(
+      true,
+    );
+    expect(csv([lull], [30], rules)).not.toContain('invented');
+  });
+
   it('builds the CSV when it is asked for, and not before', async () => {
     const made: Blob[] = [];
     URL.createObjectURL = jest.fn((blob: Blob) => {

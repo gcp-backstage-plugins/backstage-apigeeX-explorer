@@ -222,8 +222,9 @@ yarn dev
 
 Then open <http://localhost:3000/apigee-explorer>: two Spaces of a made-up organisation, their matrix, the differences
 with a desired state, and proxies with and without traffic. Every screen says that the data is invented. It starts a
-throwaway PostgreSQL, which does not run as `root`; the first install downloads it. Node as below; without a `yarn`
-command, see the end of this section.
+throwaway PostgreSQL, which does not run as `root` and is removed when you stop with Ctrl-C; the first install
+downloads it. Node as below; without a `yarn` command, see the end of
+this section.
 
 ### Work on it
 

@@ -123,14 +123,19 @@ describePostgres('the inventory task in the started plugin', () => {
     );
   });
 
+  it('calls nothing and writes nothing with a demo that cannot be served', async () => {
+    const { knex, stub } = await start({
+      demo: true,
+      organizations: [{ name: 'my-org', environments: ['env-dev'] }],
+    });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(stub.requests).toHaveLength(0);
+    await expect(knex.schema.hasTable('apigee_collector_runs')).resolves.toBe(
+      false,
+    );
+  });
+
   it.each([
-    [
-      'demo mode',
-      {
-        demo: true,
-        organizations: [{ name: 'my-org', environments: ['env-dev'] }],
-      },
-    ],
     [
       'an invalid apigee section',
       {
