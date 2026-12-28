@@ -17,6 +17,8 @@ import { UnplacedCount } from './Drift/UnplacedDrift';
 import { minute } from './format';
 import { allFindings, LoadedSpace } from './loadSpace';
 import { useLoad } from './useLoad';
+import { UsagePanel, useSpaceUsage } from './Usage/UsagePanel';
+import { badge } from './Usage/usageModel';
 import {
   driftMarks,
   filterRows,
@@ -64,6 +66,22 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
   const drift = differences.data;
   const matrix = answer.matrix!;
   const space = answer.space!;
+  const usage = useSpaceUsage(space.id, answer.organization);
+  const traffic = useMemo(
+    () =>
+      new Map(
+        (usage.data?.status === 'ok' ? usage.data.proxies : []).flatMap(p =>
+          p.environments.map(
+            v =>
+              [
+                `proxy/${p.name}\n${v.environment}`,
+                badge(p, v, usage.data!.rules),
+              ] as const,
+          ),
+        ),
+      ),
+    [usage.data],
+  );
   const title = space.title ?? space.id;
   const [filter, setFilter] = useState({
     search: '',
@@ -199,6 +217,7 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
                   allowed={allowed}
                   old={old}
                   drift={marks}
+                  traffic={traffic}
                 />
               )}
               {rows.length > PAGE_ROWS ? (
@@ -230,6 +249,7 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
           )}
         </Flex>
       </div>
+      <UsagePanel usage={usage} />
       <Resources environments={matrix.environments} />
     </Flex>
   );

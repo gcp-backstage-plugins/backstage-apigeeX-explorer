@@ -4265,6 +4265,9 @@
                                 "silencedRule": {
                                   "type": "string"
                                 },
+                                "exceptionClass": {
+                                  "type": "string"
+                                },
                                 "lastCallDate": {
                                   "type": [
                                     "string",
@@ -4624,6 +4627,9 @@
                                   ]
                                 },
                                 "silencedRule": {
+                                  "type": "string"
+                                },
+                                "exceptionClass": {
                                   "type": "string"
                                 },
                                 "lastCallDate": {
@@ -5009,6 +5015,9 @@
                                   ]
                                 },
                                 "silencedRule": {
+                                  "type": "string"
+                                },
+                                "exceptionClass": {
                                   "type": "string"
                                 },
                                 "lastCallDate": {

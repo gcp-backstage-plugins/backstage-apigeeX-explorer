@@ -342,6 +342,15 @@ describePostgres('the traffic in the started plugin', () => {
     expect((await get('/v1/usage/candidates')).body.proxies).toEqual([]);
   });
 
+  it('gives the traffic of one proxy, and nothing for a name nobody deployed', async () => {
+    const { get } = await start();
+    const { body } = await get('/v1/usage/proxies/order-api');
+    expect(body.proxies.map((p: any) => p.name)).toEqual(['order-api']);
+    expect((await get('/v1/usage/proxies/no-such-api')).body.proxies).toEqual(
+      [],
+    );
+  });
+
   it('lists as candidates only the proxies a rule names, with every environment they are in', async () => {
     const { get } = await start();
     const { body } = await get('/v1/usage/candidates');

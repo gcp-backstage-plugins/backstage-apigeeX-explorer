@@ -15,6 +15,7 @@ import { useCallback } from 'react';
 import { ApigeeApiError, apigeeExplorerApiRef } from '../api';
 import { CardDrift } from './Drift/CardDrift';
 import { LoadError } from './LoadError';
+import { UsageCard } from './Usage/UsageCard';
 import { useLoad } from './useLoad';
 
 const noDrift = (status: string) =>
@@ -32,24 +33,30 @@ export function ProxyCard(props: {
   const read = useCallback(async () => {
     await api.getStatus();
     return Promise.all(
-      names.split('\n').map(name =>
-        api.getProxy(name, { organization }).then(
+      names.split('\n').map(async name => {
+        // Beside the rest: a traffic that cannot be read hides nothing else.
+        const usage = await api
+          .getProxyUsage(name, { organization })
+          .catch(() => undefined);
+        return api.getProxy(name, { organization }).then(
           answer => ({
             name,
+            usage,
             drift: answer.drift,
             // Why there is no comparison to show: never silent, which would read as "matches".
             why: answer.drift ? undefined : noDrift(answer.status),
           }),
           error => ({
             name,
+            usage,
             drift: undefined,
             why:
               error instanceof ApigeeApiError && error.status === 404
                 ? 'Not in the inventory of Apigee: not checked against the desired state.'
                 : 'Whether it differs from the desired state could not be read.',
           }),
-        ),
-      ),
+        );
+      }),
     );
   }, [api, names, organization]);
   const { loading, data, error, reload } = useLoad(read);
@@ -71,6 +78,9 @@ export function ProxyCard(props: {
                 <li key={name} style={{ overflowWrap: 'anywhere' }}>
                   <Text>{name}</Text>
                   {proxy?.drift ? <CardDrift drift={proxy.drift} /> : null}
+                  {proxy?.usage?.status === 'ok' ? (
+                    <UsageCard name={name} answer={proxy.usage} />
+                  ) : null}
                   {proxy?.why ? (
                     <div>
                       <Text>{proxy.why}</Text>

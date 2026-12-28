@@ -724,6 +724,8 @@ const usageVerdict = z.object({
   severity: z.enum(['info', 'low', 'medium', 'high']).optional(),
   silencedRule: z.string().optional(),
   /** The last day with a call that is known; null when none is. */
+  /** For `exempt`, or an exception applied: its class. */
+  exceptionClass: z.string().optional(),
   lastCallDate: z.string().nullable(),
   /** Days covered, ending at `to`; 0 when nothing can be said. */
   dataCoverageDays: count,

@@ -10,7 +10,12 @@ import type {
 } from '@backstage/backend-plugin-api';
 import { InputError, NotAllowedError, NotFoundError } from '@backstage/errors';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
-import { CandidateCache, TRAFFIC, usageReport } from './service/usage';
+import {
+  CandidateCache,
+  TRAFFIC,
+  usageReport,
+  windowsOf,
+} from './service/usage';
 import type { UsageStore } from './store/usageStore';
 import {
   ApigeeExplorerConfig,
@@ -756,7 +761,7 @@ export function createRouter(options: RouterOptions): Router {
     const nothing = {
       organization: organization?.name,
       traffic: TRAFFIC,
-      windows: config?.dormancy.windows ?? [],
+      windows: config ? windowsOf(config) : [],
       rules,
       environments: [],
       proxies: [],

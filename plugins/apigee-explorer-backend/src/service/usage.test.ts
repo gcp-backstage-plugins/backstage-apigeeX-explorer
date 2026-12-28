@@ -160,7 +160,11 @@ describe('usageReport', () => {
   });
 
   it('passes the exceptions of the catalog', async () => {
-    expect((await prod({ claim: 'batch' })).status).toBe('exempt');
+    expect(await prod({ claim: 'batch' })).toMatchObject({
+      status: 'exempt',
+      exceptionClass: 'batch',
+      silencedRule: 'quiet',
+    });
   });
 
   it('reads the deployments of a stale environment', async () => {
