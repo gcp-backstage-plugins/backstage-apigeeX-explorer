@@ -8,6 +8,14 @@ and `/api/apigee-explorer/v1/health` still answers `ok`, but the plugin cannot u
 (`storage.reason: "setup-failed"`), the log says `The database is not usable`, and nothing is collected. Before you
 return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
+## Next
+
+### Added
+
+- The client of Apigee Analytics, not called yet: nothing changes for a running instance. Its permission,
+  `apigee.environments.getStats`, joins the Terraform example only with `collect_usage`, off by default
+  ([analytics](docs/analytics.md), #32).
+
 ## 2026-12-26
 
 ### Added

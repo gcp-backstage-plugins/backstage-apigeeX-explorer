@@ -16,6 +16,8 @@ locals {
   ]
 
   api_product_permissions = ["apigee.apiproducts.list"]
+
+  usage_permissions = ["apigee.environments.getStats"]
 }
 
 resource "google_project_iam_custom_role" "apigee_explorer" {
@@ -26,6 +28,7 @@ resource "google_project_iam_custom_role" "apigee_explorer" {
   permissions = concat(
     local.read_permissions,
     var.compare_api_products ? local.api_product_permissions : [],
+    var.collect_usage ? local.usage_permissions : [],
   )
 }
 

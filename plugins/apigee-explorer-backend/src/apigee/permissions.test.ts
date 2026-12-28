@@ -15,10 +15,12 @@ const REFERENCE =
   'https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/';
 /** Asked for only with `apigeeExplorer.drift.compareApiProducts`. */
 const PRODUCTS = 'apigee.apiproducts.list';
+/** Asked for only when the traffic of the proxies is read, which nothing does yet. */
+const USAGE = 'apigee.environments.getStats';
 
 const methods = allowListedMethods();
 const permissions = [...new Set(methods.map(m => m.permission))].sort();
-const always = permissions.filter(p => p !== PRODUCTS);
+const always = permissions.filter(p => p !== PRODUCTS && p !== USAGE);
 
 const quoted = (text: string) =>
   [...text.matchAll(/"(apigee\.[\w.]+)"/g)].map(m => m[1]).sort();
@@ -49,7 +51,7 @@ describe('the IAM page', () => {
 
   it('asks for no write and no key value map entry', () => {
     for (const permission of permissions) {
-      expect(permission).toMatch(/\.(list|get|getSharedFlow)$/);
+      expect(permission).toMatch(/\.(list|get|getSharedFlow|getStats)$/);
       expect(permission).not.toContain('keyvaluemapentries');
     }
     expect(page).toContain('apigee.keyvaluemapentries.get');
@@ -58,11 +60,12 @@ describe('the IAM page', () => {
 });
 
 describe('the custom role', () => {
-  it('holds exactly the permissions of the methods, the products apart', () => {
+  it('holds exactly the permissions of the methods, the optional ones apart', () => {
     const yaml = read('templates/iam/apigee-explorer-role.yaml');
     const listed = [...yaml.matchAll(/^- (apigee\.[\w.]+)$/gm)].map(m => m[1]);
     expect(listed.sort()).toEqual(always);
     expect(yaml).toMatch(new RegExp(`^# - ${PRODUCTS}$`, 'm'));
+    expect(yaml).toMatch(new RegExp(`^# - ${USAGE}$`, 'm'));
   });
 });
 
@@ -85,12 +88,12 @@ function refusedResources(terraform: string): string[] {
     .filter(type => !allowed.includes(type));
 }
 
-/** Whether the product permissions join the role only behind their variable. */
+/** Whether an optional list of permissions joins the role only behind its variable. */
+const behindSwitch = (terraform: string, list: string, variable: string) =>
+  terraform.split(`local.${list}`).length === 2 &&
+  terraform.includes(`var.${variable} ? local.${list} : []`);
 const productsBehindSwitch = (terraform: string) =>
-  [...terraform.matchAll(/local\.api_product_permissions/g)].length === 1 &&
-  /var\.compare_api_products \? local\.api_product_permissions : \[\]/.test(
-    terraform,
-  );
+  behindSwitch(terraform, 'api_product_permissions', 'compare_api_products');
 
 describe('what the templates must never do', () => {
   it.each([
@@ -121,6 +124,7 @@ describe('what the templates must never do', () => {
     ).toEqual([]);
     expect(refusedResources(main)).toEqual([]);
     expect(productsBehindSwitch(main)).toBe(true);
+    expect(behindSwitch(main, 'usage_permissions', 'collect_usage')).toBe(true);
   });
 });
 
@@ -134,12 +138,19 @@ describe('the Terraform example', () => {
   it('grants exactly the permissions of the methods', () => {
     expect(list('read_permissions')).toEqual(always);
     expect(list('api_product_permissions')).toEqual([PRODUCTS]);
+    expect(list('usage_permissions')).toEqual([USAGE]);
     expect(quoted(main)).toEqual(permissions);
   });
 
   it('leaves the API products off by default', () => {
     expect(read('templates/terraform/variables.tf')).toMatch(
       /variable "compare_api_products" \{[^}]*default\s+= false/,
+    );
+  });
+
+  it('leaves the traffic of the proxies off by default', () => {
+    expect(read('templates/terraform/variables.tf')).toMatch(
+      /variable "collect_usage" \{[^}]*default\s+= false/,
     );
   });
 

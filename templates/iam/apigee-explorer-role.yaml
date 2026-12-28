@@ -16,3 +16,5 @@ includedPermissions:
 - apigee.targetservers.list
 # Only when apigeeExplorer.drift.compareApiProducts is on:
 # - apigee.apiproducts.list
+# Not yet: nothing reads the traffic of the proxies.
+# - apigee.environments.getStats

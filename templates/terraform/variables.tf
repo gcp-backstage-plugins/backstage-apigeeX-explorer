@@ -20,6 +20,12 @@ variable "compare_api_products" {
   default     = false
 }
 
+variable "collect_usage" {
+  description = "Leave false: nothing reads the traffic of the proxies yet. It adds apigee.environments.getStats."
+  type        = bool
+  default     = false
+}
+
 variable "gke_workload_identity" {
   description = "When Backstage runs on GKE: the Kubernetes service account allowed to act as the runtime service account (Workload Identity Federation for GKE). Leave null when the service account is attached to the runtime itself."
   type = object({

@@ -25,5 +25,6 @@ export type {
   RawDeploymentsList,
   RawFlowHook,
   RawSharedFlowsList,
+  RawStats,
   RawTargetServer,
 } from './rawSchemas';
