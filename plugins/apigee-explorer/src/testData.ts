@@ -363,6 +363,19 @@ export function fakeApi(
 ): jest.Mocked<ApigeeExplorerApi> {
   return {
     getStatus: jest.fn(overrides.getStatus ?? (async () => statusAnswer())),
+    requestRefresh: jest.fn(
+      overrides.requestRefresh ??
+        (async () => ({ runId: 'run', coalesced: false })),
+    ),
+    getRefreshRun: jest.fn(
+      overrides.getRefreshRun ??
+        (async () => ({
+          id: 'run',
+          scope: 'inventory' as const,
+          state: 'succeeded' as const,
+          requestedAt: COLLECTED_AT,
+        })),
+    ),
     listSpaces: jest.fn(overrides.listSpaces ?? (async () => spacesAnswer())),
     getSpaceMatrix: jest.fn(
       overrides.getSpaceMatrix ?? (async () => matrixAnswer()),

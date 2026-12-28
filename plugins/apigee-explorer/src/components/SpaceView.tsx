@@ -6,6 +6,7 @@ import { apigeeExplorerApiRef } from '../api';
 import { LoadError } from './LoadError';
 import { loadSpace } from './loadSpace';
 import { OrganizationChoice, organizationsOf } from './OrganizationChoice';
+import { RefreshAction } from './Refresh/RefreshAction';
 import { SpaceMatrix } from './SpaceMatrix';
 import { StatusNotice } from './StatusNotice';
 import { useLoad } from './useLoad';
@@ -29,7 +30,10 @@ export function SpaceView(props: {
       }),
     [api, spaceId, organization],
   );
-  const { loading, data, error, reload } = useLoad(read);
+  const { loading, data, error, reload, refresh } = useLoad(read);
+  // Whether this user may ask for a refresh; without an answer, it is not offered.
+  const readStatus = useCallback(() => api.getStatus(), [api]);
+  const offered = useLoad(readStatus).data?.refresh;
   const answer = data?.answer;
   const revision = answer?.revision;
   useEffect(() => onRevision?.(revision), [onRevision, revision]);
@@ -43,6 +47,9 @@ export function SpaceView(props: {
             current={chosen}
             onChoose={setChosen}
           />
+        ) : null}
+        {offered?.scopes.length ? (
+          <RefreshAction scopes={offered.scopes} onDone={refresh} />
         ) : null}
         {loading ? (
           <div role="status">

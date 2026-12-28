@@ -74,7 +74,7 @@ export class RefreshService {
   }
 
   /** Milliseconds before a run of this scope may start. */
-  private async wait(trx: Transaction, scope: RefreshScope) {
+  private async wait(trx: Transaction | Knex, scope: RefreshScope) {
     const last = await trx(RUNS)
       .where({ scope })
       .whereNotNull('ended_at')
@@ -158,7 +158,20 @@ export class RefreshService {
       startedAt: at(row.started_at),
       endedAt: at(row.ended_at),
       errorClass: row.error_class ?? undefined,
+      ...(row.state === 'queued' ? await this.waitingFor(row.scope) : {}),
     };
+  }
+
+  /** Why a queued run has not started, when there is a reason. */
+  private async waitingFor(scope: RefreshScope) {
+    const { knex } = this.options;
+    if (await knex(RUNS).where({ scope, state: 'running' }).first()) {
+      return { afterCurrent: true };
+    }
+    const wait = await this.wait(knex, scope);
+    return wait > 0
+      ? { startsAt: new Date(this.now().getTime() + wait).toISOString() }
+      : {};
   }
 
   /** Does what is waiting, each scope on its own. Calls while a scope works share that work. */

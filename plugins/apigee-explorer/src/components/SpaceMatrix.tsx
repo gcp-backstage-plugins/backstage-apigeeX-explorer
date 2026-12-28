@@ -8,7 +8,7 @@ import {
   Select,
   Text,
 } from '@backstage/ui';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import { apigeeExplorerApiRef } from '../api';
 import { caveatsOf, DataWarnings } from './DataWarnings';
@@ -61,7 +61,12 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
     [api, answer],
   );
   const differences = useLoad(readDrift);
-  const drift = differences.data;
+  // While the differences are read again after a refresh, the last ones stay in place.
+  const [last, setLast] = useState(differences.data);
+  useEffect(() => {
+    if (differences.data) setLast(differences.data);
+  }, [differences.data]);
+  const drift = differences.loading ? last : differences.data;
   const matrix = answer.matrix!;
   const space = answer.space!;
   const title = space.title ?? space.id;
@@ -114,7 +119,10 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
           <a href="#apigee-matrix" style={{ textDecoration: 'underline' }}>
             Go to the matrix
           </a>
-          <UnplacedCount organization={answer.organization} />
+          <UnplacedCount
+            key={answer.revision}
+            organization={answer.organization}
+          />
           {differences.loading ? (
             <div role="status">
               <Text>Reading the differences</Text>

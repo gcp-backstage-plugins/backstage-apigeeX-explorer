@@ -22,11 +22,26 @@ export function useLoad<T>(read: () => Promise<T>) {
       current = false;
     };
   }, [read, attempt]);
+  // Read again with what is shown kept in place, so that nothing on it is lost; `false` when it cannot be read.
+  const refresh = useCallback(
+    () =>
+      read().then(
+        data => {
+          setResult(last =>
+            last?.read === read ? { ...last, data, error: undefined } : last,
+          );
+          return true;
+        },
+        () => false,
+      ),
+    [read],
+  );
   const fresh = result?.read === read && result.attempt === attempt;
   return {
     loading: !fresh,
     data: fresh ? result.data : undefined,
     error: fresh ? result.error : undefined,
     reload: useCallback(() => setAttempt(n => n + 1), []),
+    refresh,
   };
 }

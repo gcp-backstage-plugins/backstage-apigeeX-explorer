@@ -19,6 +19,9 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   GitHub), or a user with the new permission `apigee-explorer.refresh`, asks the backend to read the inventory,
   `spaces.json` or the desired state again ([how](HOW_TO_INTEGRATE.md#refresh-now-optional), #30). Two tables are
   added. If your permission policy allows everything, every signed-in user may ask once you switch it on.
+- A **Refresh now** action in the Space tab for users who may ask: it follows the run to its end and reads the page
+  again in place ([who may](plugins/apigee-explorer/README.md#refresh-now), #31). `GET /v1/status` says what the caller
+  may ask for, and a waiting run says what it waits for.
 - The client of Apigee Analytics, not called yet: nothing changes for a running instance. Its permission,
   `apigee.environments.getStats`, joins the Terraform example only with `collect_usage`, off by default
   ([analytics](docs/analytics.md), #32).

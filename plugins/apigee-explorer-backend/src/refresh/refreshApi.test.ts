@@ -310,6 +310,21 @@ describePostgres('refresh now in the started plugin', () => {
     expect((await t.ci(await job())).status).toBe(403);
   });
 
+  it('offers it in the status to a permitted user only, with what it can read', async () => {
+    const status = async (t: Awaited<ReturnType<typeof start>>) =>
+      (await t.http.get(`${BASE}/status`).set(t.user)).body;
+    const on = await start({ allowedScopes: ['spaces', 'usage'] });
+    expect((await status(on)).refresh).toEqual({ scopes: ['spaces'] });
+    const service = await on.http
+      .get(`${BASE}/status`)
+      .set('authorization', mockCredentials.service.header());
+    expect(service.body.refresh).toBeUndefined();
+    const denied = await start({}, AuthorizeResult.DENY);
+    expect((await status(denied)).refresh).toBeUndefined();
+    const off = await start({ enabled: false });
+    expect((await status(off)).refresh).toBeUndefined();
+  });
+
   it('collects the inventory again', async () => {
     const t = await start();
     const asked = await t.ci(await job(), 'inventory');
@@ -331,6 +346,10 @@ describePostgres('refresh now in the started plugin', () => {
     const soon = await t.ci(await job());
     expect(soon.status).toBe(429);
     expect(Number(soon.headers['retry-after'])).toBeGreaterThan(200);
+    // In the body too: a page on another origin cannot read the header.
+    expect(soon.body.error.details).toEqual({
+      retryAfterSeconds: Number(soon.headers['retry-after']),
+    });
   });
 
   it('limits the refusals of an address, never a valid token', async () => {

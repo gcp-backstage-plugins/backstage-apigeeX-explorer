@@ -701,6 +701,11 @@ an allow-all policy, every signed-in user has it.** The CI route is the one rout
 policy, and only when a caller is configured; the others are unchanged. The backend needs to reach the issuer over
 HTTPS. Not tried with a real GitLab or GitHub.
 
+The Space tab offers the same as a **Refresh now** action to a user who may ask
+([who may, and an example of policy](plugins/apigee-explorer/README.md#refresh-now)). It follows the run and, at its
+end, reads the page again in place; it reads nothing while the browser tab is hidden. With several backend instances,
+the page may for a few seconds be answered by one that has not read its copy of the two files yet.
+
 ## Phase 6. Verify
 
 **Inputs**: the PRs of phases 3 and 5, the IAM grants of phase 4.

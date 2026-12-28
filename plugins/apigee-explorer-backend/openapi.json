@@ -185,6 +185,12 @@
                     },
                     "errorClass": {
                       "type": "string"
+                    },
+                    "startsAt": {
+                      "type": "string"
+                    },
+                    "afterCurrent": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -261,6 +267,27 @@
                         "no-spaces",
                         "unavailable"
                       ]
+                    },
+                    "refresh": {
+                      "type": "object",
+                      "properties": {
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "inventory",
+                              "spaces",
+                              "desired-state",
+                              "usage"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "scopes"
+                      ],
+                      "additionalProperties": false
                     },
                     "configured": {
                       "type": "boolean"

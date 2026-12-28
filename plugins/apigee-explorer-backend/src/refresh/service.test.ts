@@ -140,6 +140,30 @@ describePostgres('the refresh runs on PostgreSQL 16', () => {
     });
   });
 
+  it('says what a waiting run waits for', async () => {
+    const t = await open();
+    const long = held();
+    const service = t.instance({ spaces: runner('local', long.run) });
+    const one = await service.request('spaces');
+    expect(await service.get(idOf(one))).not.toHaveProperty('startsAt');
+    const working = service.tick();
+    await long.started;
+    const next = await service.request('spaces');
+    expect(await service.get(idOf(next))).toMatchObject({
+      state: 'queued',
+      afterCurrent: true,
+    });
+    long.release();
+    await working;
+    const waiting = await service.get(idOf(next));
+    expect(waiting).toMatchObject({
+      startsAt: new Date(START + 300_000).toISOString(),
+    });
+    expect(waiting!.afterCurrent).toBeUndefined();
+    t.later(300);
+    expect((await service.get(idOf(next)))!.startsAt).toBeUndefined();
+  });
+
   it('decides one request at a time', async () => {
     const t = await open();
     const service = t.instance({ spaces: runner('local') });

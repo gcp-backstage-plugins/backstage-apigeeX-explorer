@@ -20,3 +20,24 @@ The tab goes on the `System` with `isApigeeSpaceAvailable`, the card on the `Com
 
 The screens are built with `@backstage/ui`: the application imports its style sheet once
 (`import '@backstage/ui/css/styles.css';`), as a new application already does.
+
+## Refresh now
+
+With `apigeeExplorer.refresh.enabled`, the Space tab offers to read the Apigee inventory, `spaces.json` or the desired
+state again. It is offered only to a user your permission policy allows `apigee-explorer.refresh` (the backend's status
+says so, and every request is checked again). **With permissions off or an allow-all policy, that is every signed-in
+user.** To keep it to one group, in your own permission policy:
+
+```ts
+// `userInfo` is `coreServices.userInfo`, given to the policy by its module.
+async handle(request: PolicyQuery, user?: PolicyQueryUser): Promise<PolicyDecision> {
+  if (request.permission.name === 'apigee-explorer.refresh') {
+    const owns = user ? (await this.userInfo.getUserInfo(user.credentials)).ownershipEntityRefs : [];
+    return {
+      result: owns.includes('group:default/<platform-team>') ? AuthorizeResult.ALLOW : AuthorizeResult.DENY,
+    };
+  }
+  return { result: AuthorizeResult.ALLOW };
+}
+```
+
