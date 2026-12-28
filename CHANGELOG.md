@@ -28,8 +28,10 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 - The examples of [the CI identity](docs/iam-permissions.md#the-ci-identity) are tighter: the identity that publishes is
   bound to the templates' workflows or jobs (on GitHub the two workflow files) at the branch that publishes, and to the
   environment `apigee-explorer-publish`. For an existing setup, in this order: protect that branch; copy the new
-  templates, which declare the environment; add the new mappings and conditions to your provider; grant the bucket role
-  to the new principals; run each publication once; remove the previous grant.
+  templates, which declare the environment; create a new workload identity pool and provider with the new mappings and
+  conditions; grant the bucket role to the new principals; point the variable `INVENTORY_WIF_PROVIDER` to the new
+  provider; run each publication once; then remove the previous grant. To go back before that removal, restore the
+  variable. Leave the previous provider as it is for whatever else uses it.
 
 ## 2026-12-26
 
