@@ -127,9 +127,15 @@ bucket only, for example `roles/storage.objectUser`, which lets it replace a fil
 
 For GitHub Actions, use Workload Identity Federation instead of a key
 ([deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)),
-with an attribute condition on the **numeric** ids of the owner and of the repository, and on the branch. The guide
-says why: a name can be taken again by someone else after a deletion, an id cannot. GitHub's REST API gives both ids
-(`GET /repos/<owner>/<repository>`: `id` and `owner.id`).
+with an attribute condition on the **numeric** ids of the owner and of the repository, on the branch and on the
+workflow. The guide says why ids: a name can be taken again by someone else after a deletion, an id cannot. GitHub's
+REST API gives both ids (`GET /repos/<owner>/<repository>`: `id` and `owner.id`). Bind the identity to the workflow
+that needs it, at the branch that publishes, and protect that branch.
+
+The workflow is the `workflow_ref` claim, "the ref path to the workflow"
+([GitHub's OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)): the workflow file and its
+ref, as `<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main`. It holds names: update it after a
+rename of the owner, the repository, the file or the branch.
 
 ```sh
 gcloud iam workload-identity-pools create <pool-id> --location="global"
@@ -137,12 +143,12 @@ gcloud iam workload-identity-pools create <pool-id> --location="global"
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://token.actions.githubusercontent.com/" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main'"
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref" \
+  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main' && assertion.workflow_ref=='<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main'"
 ```
 
 Then grant the bucket role to
-`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.repository_id/<repository-id>`.
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main`.
 
 The guide asks for "an attribute mapping for all attribute condition fields": the command maps each claim its
 condition names.
