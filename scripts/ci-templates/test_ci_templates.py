@@ -139,7 +139,7 @@ class Bucket(Temporary):
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         shutil.copy(FAKE_GCLOUD, bin_dir / "gcloud")
-        os.chmod(bin_dir / "gcloud", 0o755)
+        os.chmod(bin_dir / "gcloud", 0o500)
         self.store = self.tmp / "store"
         self.store.mkdir()
         self.work = self.tmp / "work"
@@ -233,10 +233,10 @@ class Bucket(Temporary):
             (only / tool).symlink_to(shutil.which(tool))
         # The script tidies its own temporary directory: here it stays under self.tmp, which the test removes.
         (only / "rm").write_text(f"#!{shutil.which('bash')}\nexit 0\n")
-        (only / "rm").chmod(0o755)
+        (only / "rm").chmod(0o500)
         fake = only / "gcloud"
         fake.write_text(FAKE_GCLOUD.read_text().replace("#!/usr/bin/env python3", f"#!{sys.executable}"))
-        fake.chmod(0o755)
+        fake.chmod(0o500)
         done = self.publish(
             "spaces", spaces("a"), PATH=str(only), FAKE_PYTHON=sys.executable, TMPDIR=str(self.tmp)
         )
@@ -283,7 +283,7 @@ class Git(Temporary):
     def test_fails_without_a_force_when_the_push_is_refused(self):
         hook = self.remote / "hooks" / "pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n")
-        hook.chmod(0o755)
+        hook.chmod(0o500)
         done = self.publish(spaces("a"))
         self.assertEqual(done.returncode, 1)
         self.assertIn("could not be pushed", done.stderr)
@@ -336,7 +336,7 @@ class Git(Temporary):
             f'git -C "{other}" -c user.name=t -c user.email=t@example.com commit --quiet -m racer\n'
             f'git -C "{other}" push --quiet --no-verify origin HEAD:main\n'
         )
-        hook.chmod(0o755)
+        hook.chmod(0o500)
         self.env["PUBLISHED_PATHS"] = "inventory/spaces.json inventory/state.json"
         done = self.publish(spaces("a"))
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -459,7 +459,7 @@ class GitLab(Temporary):
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         shutil.copy(FAKE_GCLOUD, bin_dir / "gcloud")
-        os.chmod(bin_dir / "gcloud", 0o755)
+        os.chmod(bin_dir / "gcloud", 0o500)
         (self.tmp / "store").mkdir()
         (self.tmp / "builds").mkdir()
         self.env = {
