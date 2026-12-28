@@ -36,6 +36,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ### Fixed
 
+- Catalog module: only `catalogProvider.enabled: false` unregisters the providers; a section without `enabled` or
+  misspelt leaves them idle, with an error, and the catalog keeps the entities (#196).
 - The collector no longer slows down on a very long queue of calls (#193).
 
 ## 2026-12-26
