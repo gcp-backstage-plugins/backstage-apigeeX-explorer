@@ -30,6 +30,7 @@ const SECTIONS: ConfigSection[] = [
   'dormancy',
   'links',
   'annotations',
+  'catalogProvider',
 ];
 const REFRESH_SCOPES: RefreshScope[] = [
   'inventory',
@@ -566,6 +567,7 @@ export function readApigeeExplorerConfig(
     dormancy: { windows: [...D.dormancy.windows], rules: [], exceptions: {} },
     links: {},
     annotations: { ...D.annotations },
+    catalogProvider: { ...D.catalogProvider },
   };
 
   const root = r.object(raw, ROOT);
@@ -828,6 +830,58 @@ export function readApigeeExplorerConfig(
     }
     return out;
   });
+
+  config.catalogProvider = r.run(
+    'catalogProvider',
+    config.catalogProvider,
+    () => {
+      const out: ApigeeExplorerConfig['catalogProvider'] = {
+        ...config.catalogProvider,
+      };
+      if (root.catalogProvider === undefined) return out;
+      const p = `${ROOT}.catalogProvider`;
+      const o = r.object(root.catalogProvider, p);
+      if (!o) return out;
+      r.keys(
+        o,
+        [
+          'enabled',
+          'frequencyMinutes',
+          'emitUnassigned',
+          'maxRemovalPercent',
+          'defaultOwner',
+        ],
+        p,
+      );
+      for (const k of ['enabled', 'emitUnassigned'] as const) {
+        const v = o[k];
+        if (typeof v === 'boolean') out[k] = v;
+        else if (v !== undefined) {
+          r.add(`${p}.${k}`, `must be a boolean (got ${describe(v)})`);
+        }
+      }
+      if (o.frequencyMinutes !== undefined) {
+        out.frequencyMinutes =
+          r.int(o.frequencyMinutes, `${p}.frequencyMinutes`, 1) ??
+          out.frequencyMinutes;
+      }
+      if (o.maxRemovalPercent !== undefined) {
+        out.maxRemovalPercent =
+          r.int(o.maxRemovalPercent, `${p}.maxRemovalPercent`, 0, 100) ??
+          out.maxRemovalPercent;
+      }
+      if (o.defaultOwner !== undefined) {
+        out.defaultOwner = r.string(o.defaultOwner, `${p}.defaultOwner`);
+      }
+      if (out.emitUnassigned && o.defaultOwner === undefined) {
+        r.add(
+          `${p}.defaultOwner`,
+          'is required with emitUnassigned: an entity has an owner',
+        );
+      }
+      return out;
+    },
+  );
 
   const invalidSections = [
     ...new Set(r.issues.map(i => i.section).filter(s => s !== 'root')),

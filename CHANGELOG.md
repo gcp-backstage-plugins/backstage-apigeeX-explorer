@@ -19,6 +19,11 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   `apigee.environments.getStats`, joins the Terraform example only with `collect_usage`, off by default
   ([analytics](docs/analytics.md), #32).
 
+- The catalog module, **off by default** (`apigeeExplorer.catalogProvider.enabled`), now emits a `System` per Space of
+  `spaces.json` and a `Resource` per proxy of it ([what it emits](plugins/catalog-backend-module-apigee-explorer/README.md),
+  #25). Only a complete, recent reading removes an entity, never most of them at once, and a mistake in its settings
+  removes none.
+
 ### Changed
 
 - The examples of [the CI identity](docs/iam-permissions.md#the-ci-identity) are tighter: the identity that publishes is
