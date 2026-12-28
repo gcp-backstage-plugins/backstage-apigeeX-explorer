@@ -5,7 +5,9 @@
  */
 export class Pool {
   private active = 0;
-  private readonly waiting: Array<() => void> = [];
+  /** Those before `next` have been started: read by place, a long queue is not moved at each start. */
+  private readonly waiting: Array<(() => void) | undefined> = [];
+  private next = 0;
   private failure: { error: unknown } | undefined;
 
   constructor(private readonly limit: number) {
@@ -14,6 +16,17 @@ export class Pool {
         `The concurrency must be an integer of at least 1, got ${limit}`,
       );
     }
+  }
+
+  private take() {
+    const waiter = this.waiting[this.next];
+    if (!waiter) return undefined;
+    this.waiting[this.next++] = undefined;
+    if (this.next === this.waiting.length) {
+      this.waiting.length = 0;
+      this.next = 0;
+    }
+    return waiter;
   }
 
   run<T>(task: () => Promise<T>): Promise<T> {
@@ -28,9 +41,9 @@ export class Pool {
         } finally {
           // The slot goes to the next waiter, started from a fresh microtask: a failed run would otherwise start
           // every queued task from the one before it, one stack frame chain per task.
-          const next = this.waiting.shift();
+          const waiter = this.take();
           // (a promise job, not `queueMicrotask`: Jest's fake timers replace that one and would stall the pool)
-          if (next) void Promise.resolve().then(next);
+          if (waiter) void Promise.resolve().then(waiter);
           else this.active--;
         }
       };
