@@ -85,3 +85,19 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
 - `drift.no-previous-export` (2026-12-25, #26): what `drift.unusable-export` does not say: with no good document before
   it, an export dated more than five minutes ahead is kept nowhere and the desired state is invalid; a first export
   that lists no environment is accepted, with a warning that every deployment will count as `unmanaged`.
+- `dormancy.too-recent` (2026-12-28, #33): a proxy deployed after the start of a rule's period is `unknown`
+  (`too-recent`), not `active`: a "no call" rule wants the proxy deployed for its whole window, even where
+  `minDeployedDays` is shorter. A later rule whose period it has lived through still holds.
+- `dormancy.read-date` (2026-12-28, #33): windows are counted back from the day the environment was read, not from the
+  day the page is looked at; a read in part gives no rule.
+- `dormancy.traffic` (2026-12-28, #33): every call Apigee counts is traffic (`message_count`): errors, health checks
+  and robots included. Nothing is filtered, so that no proxy is called unused while something calls it; the errors are
+  shown beside the calls.
+- `usage.total-check` (2026-12-28, #32): each read is compared, day by day, with the total of the environment asked
+  without a dimension. A difference is "not read whole". A listing that reaches the page limit, or is cut below it, is
+  concluded from only when the total proves it, and then for the days that were over; this is what lets an environment
+  with 1,000 proxies or more be concluded from before #175 is answered.
+- `dormancy.every-source` (2026-12-28, #33): a "no call" rule needs every source to agree. A trace of a call from any
+  of them prevents it: a day of the read, today's figures even though the day is not over, a remembered last call, an
+  error. Sums and a remembered call that disagree, or a date that cannot be read or is of the future, give `unknown`.
+  A partial day proves a use, never an absence.

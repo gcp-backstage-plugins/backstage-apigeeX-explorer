@@ -38,6 +38,8 @@ export interface SimulatedFaults {
   offsetCountsDays?: boolean;
   /** Changes the rows of an answer: reorder, drop or spoil them. */
   rows?: (rows: Row[]) => unknown[];
+  /** Changes the answer of the total of the environment. */
+  total?: (body: Record<string, unknown>) => unknown;
   /** Changes the whole answer. */
   body?: (body: Record<string, unknown>) => unknown;
   /** The add-on is off: the documented "unable to access this API". */
@@ -56,6 +58,14 @@ function instant(stamp: string): number {
   return Date.parse(`${year}-${month}-${day}T${time}:00Z`);
 }
 
+/** The values of one metric, one per day, as the recorded answers write them. */
+const metric = (days: SimulatedDay[], name: Metric) => ({
+  name,
+  values: days.map(d => ({
+    timestamp: Date.parse(`${d.date}T00:00:00Z`),
+    value: `${name === 'sum(message_count)' ? d.requests : d.errors}.0`,
+  })),
+});
 export function simulatedAnalyticsTransport(
   traffic: SimulatedTraffic,
   faults: SimulatedFaults = {},
@@ -78,6 +88,33 @@ export function simulatedAnalyticsTransport(
         }),
       }))
       .filter(r => r.days.length);
+    // The total of the environment: every row of the model, whatever is cut from the listing.
+    if (url.pathname.endsWith('/stats/')) {
+      const days = new Map<string, SimulatedDay>();
+      for (const d of all.flatMap(r => r.days)) {
+        const sum = days.get(d.date) ?? {
+          date: d.date,
+          requests: 0,
+          errors: 0,
+        };
+        sum.requests += d.requests;
+        sum.errors += d.errors;
+        days.set(d.date, sum);
+      }
+      const total = {
+        environments: [
+          {
+            name: environment,
+            metrics: [
+              metric([...days.values()], 'sum(message_count)'),
+              metric([...days.values()], 'sum(is_error)'),
+            ],
+          },
+        ],
+        metaData: { notices: [SIMULATED_NOTICE] },
+      };
+      return json(200, faults.total ? faults.total(total) : total);
+    }
     let kept = all;
     if (faults.offsetCountsDays) {
       let skip = offset;
@@ -98,13 +135,6 @@ export function simulatedAnalyticsTransport(
         return days.length ? [{ proxy: r.proxy, days }] : [];
       });
     }
-    const metric = (days: SimulatedDay[], name: Metric) => ({
-      name,
-      values: days.map(d => ({
-        timestamp: Date.parse(`${d.date}T00:00:00Z`),
-        value: `${name === 'sum(message_count)' ? d.requests : d.errors}.0`,
-      })),
-    });
     const rows: Row[] = kept.map(r => ({
       name: r.proxy,
       individualNames: [r.proxy],

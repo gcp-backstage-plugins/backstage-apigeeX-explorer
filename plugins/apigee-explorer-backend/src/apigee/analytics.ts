@@ -46,6 +46,8 @@ export interface UsageRead {
   series: UsageSeries[];
   /** False when a proxy or a day may be missing from `series`: nothing may then be concluded from an absence. */
   complete: boolean;
+  /** With `complete: false`: why, for an operator. */
+  because?: string[];
   /** The first day asked for, and the instant the range ends at. */
   from: string;
   to: string;
@@ -175,7 +177,74 @@ interface Page {
   /** Days received, over all rows. */
   points: number;
   proxies: Array<[string, Map<number, { requests: number; errors: number }>]>;
+  /** Calls and errors of every row per day, those of no proxy included: what the total is compared with. */
+  sums: Map<number, { requests: number; errors: number }>;
   other: boolean;
+}
+
+/** The total of an environment: one figure per day, or one over the range; a string says why it is neither. */
+type Total =
+  | { days: Map<number, { requests: number; errors: number }> }
+  | { range: { requests: number; errors: number } }
+  | string;
+
+function readTotal(body: RawStats, environment: string, slice: Slice): Total {
+  if (body.metaData?.errors?.length) return 'the answer reports errors';
+  const env = body.environments?.find(
+    e => e.name === undefined || e.name === environment,
+  );
+  if (!env?.metrics?.length) return 'the answer holds no figure';
+  const values = METRICS.map(
+    name => env.metrics!.find(m => m.name === name)?.values ?? [],
+  );
+  if (values.every(v => v.length === 1 && typeof v[0] === 'string')) {
+    const [requests, errors] = values.map(v => count(v[0]));
+    return requests === undefined || errors === undefined
+      ? 'a value is not a count'
+      : { range: { requests, errors } };
+  }
+  const days = rowDays(env.metrics, slice);
+  return typeof days === 'string' ? days : { days };
+}
+
+/** Where the total and the sum of the rows differ, over the days that were over; undefined when they do not. */
+function difference(
+  total: Exclude<Total, string>,
+  sums: Page['sums'],
+  first: number,
+  last: number,
+): string | undefined {
+  const at = (day: number) => sums.get(day) ?? { requests: 0, errors: 0 };
+  const said = (
+    when: string,
+    whole: { requests: number; errors: number },
+    rows: { requests: number; errors: number },
+  ) => {
+    const what = whole.requests === rows.requests ? 'errors' : 'calls';
+    const key = what === 'calls' ? 'requests' : 'errors';
+    return whole[key] === rows[key]
+      ? undefined
+      : `${when} the environment counts ${whole[key]} ${what} and the proxies ${rows[key]}: the listing is not whole, or changed while it was read; run again (issue #175)`;
+  };
+  if ('range' in total) {
+    const rows = { requests: 0, errors: 0 };
+    for (let day = first; day <= last; day++) {
+      rows.requests += at(day).requests;
+      rows.errors += at(day).errors;
+    }
+    return said(`from ${isoDay(first)} to ${isoDay(last)}`, total.range, rows);
+  }
+  for (let day = first; day <= last; day++) {
+    const whole = total.days.get(day);
+    if (!whole && sums.has(day)) {
+      return `on ${isoDay(
+        day,
+      )} the proxies have calls and the total of the environment has no figure; run again`;
+    }
+    const why = whole && said(`on ${isoDay(day)}`, whole, at(day));
+    if (why) return why;
+  }
+  return undefined;
 }
 
 /** An answer read whole, or why it cannot be. */
@@ -185,7 +254,13 @@ function readPage(
   slice: Slice,
 ): Page | string {
   if (body.metaData?.errors?.length) return 'the answer reports errors';
-  const page: Page = { rows: 0, points: 0, proxies: [], other: false };
+  const page: Page = {
+    rows: 0,
+    points: 0,
+    proxies: [],
+    sums: new Map(),
+    other: false,
+  };
   for (const env of body.environments ?? []) {
     if (env.name !== undefined && env.name !== environment) {
       return 'the answer is about another environment';
@@ -197,6 +272,13 @@ function readPage(
       if (typeof days === 'string') return days;
       page.rows++;
       page.points += days.size;
+      for (const [day, figures] of days) {
+        const sum = page.sums.get(day) ?? { requests: 0, errors: 0 };
+        page.sums.set(day, {
+          requests: sum.requests + figures.requests,
+          errors: sum.errors + figures.errors,
+        });
+      }
       if (proxy === OTHER) page.other = true;
       else if (proxy !== NOT_SET) page.proxies.push([proxy, days]);
     }
@@ -233,23 +315,13 @@ export function createApigeeUsageSource(
 
   const pageSize = options.pageSize ?? STATS_PAGE;
 
-  const page = async (
-    organization: string,
+  /** An answer, or why the Analytics of the environment is not to be had. */
+  const asked = async (
     environment: string,
-    slice: Slice,
-    offset: number,
-    signal: AbortSignal | undefined,
-  ): Promise<Page> => {
-    let body: RawStats;
+    request: () => Promise<RawStats>,
+  ): Promise<RawStats> => {
     try {
-      body = await reads.proxyStats(
-        organization,
-        environment,
-        slice.timeRange,
-        offset,
-        { signal, onAttempt: options.onRequest },
-        pageSize,
-      );
+      return await request();
     } catch (error) {
       if (error instanceof ApigeeAuthError) {
         throw new AnalyticsUnavailable(environment, 'refused', error.message);
@@ -277,6 +349,25 @@ export function createApigeeUsageSource(
       }
       throw error;
     }
+  };
+
+  const page = async (
+    organization: string,
+    environment: string,
+    slice: Slice,
+    offset: number,
+    signal: AbortSignal | undefined,
+  ): Promise<Page> => {
+    const body = await asked(environment, () =>
+      reads.proxyStats(
+        organization,
+        environment,
+        slice.timeRange,
+        offset,
+        { signal, onAttempt: options.onRequest },
+        pageSize,
+      ),
+    );
     const read = readPage(body, environment, slice);
     if (typeof read === 'string') {
       throw new AnalyticsUnavailable(environment, 'unreadable', read);
@@ -295,10 +386,25 @@ export function createApigeeUsageSource(
       if (!(start <= end)) throw nothing('the range asked for is empty');
 
       const byProxy = new Map<string, Map<number, UsageDay>>();
-      let complete = true;
+      const because: string[] = [];
+      const sums: Page['sums'] = new Map();
       let said = false;
+      /** Proved whole for the days that were over only: nothing is concluded from the absence of a call today. */
+      let closedOnly = false;
+      const closed = (day: number) => (day + 1) * DAY_MS - 60_000 <= end;
       const keep = (read: Page) => {
-        if (read.other) complete = false;
+        if (read.other) {
+          because.push(
+            'a row is named (other): calls of proxies that the API does not list by name',
+          );
+        }
+        for (const [day, figures] of read.sums) {
+          const sum = sums.get(day) ?? { requests: 0, errors: 0 };
+          sums.set(day, {
+            requests: sum.requests + figures.requests,
+            errors: sum.errors + figures.errors,
+          });
+        }
         for (const [proxy, days] of read.proxies) {
           const kept = byProxy.get(proxy) ?? new Map<number, UsageDay>();
           byProxy.set(proxy, kept);
@@ -307,22 +413,25 @@ export function createApigeeUsageSource(
               throw new AnalyticsUnavailable(
                 environment,
                 'unreadable',
-                'a day is given twice',
+                `the day ${isoDay(day)} of "${proxy}" is given twice`,
               );
             }
-            const over = (day + 1) * DAY_MS - 60_000 <= end;
             kept.set(day, {
               date: isoDay(day),
               ...figures,
-              ...(over ? {} : { partial: true }),
+              ...(closed(day) ? {} : { partial: true }),
             });
           }
         }
       };
 
       for (const slice of slices(start, end)) {
+        const range = `from ${isoDay(slice.first)} to ${isoDay(slice.last)}`;
+        /** Signs that the listing was cut: the total of the environment may still prove it whole. */
+        const cuts = new Set<string>();
         let offset = 0;
         let ended = false;
+        let rows = 0;
         for (let at = 0; at < MAX_PAGES && !ended; at++) {
           const read = await page(
             organization,
@@ -332,37 +441,84 @@ export function createApigeeUsageSource(
             signal,
           );
           keep(read);
-          // Nobody knows what `limit` counts: a limit reached, by rows or by days, is not a read to conclude from.
-          // Rows after a short page say that something cut it.
+          // Nobody knows what `limit` counts: a limit reached, by rows or by days, is a sign of a cut.
           if (
             read.rows >= pageSize ||
             read.points === pageSize ||
-            read.points * METRICS.length === pageSize ||
-            (at > 0 && read.rows > 0)
+            read.points * METRICS.length === pageSize
           ) {
-            complete = false;
+            cuts.add(
+              `the listing ${range} reached the limit of ${pageSize} (rows or days)`,
+            );
+          }
+          // Rows after a short page say that something cut it.
+          if (at > 0 && read.rows > 0 && rows < pageSize) {
+            cuts.add(
+              `rows came after a short page ${range}: the API cuts its answers below the limit asked`,
+            );
           }
           ended = read.rows === 0;
           offset += read.rows;
-          // Nothing at all in this slice: what it holds is not known.
-          if (at === 0 && !read.rows) complete = false;
-          else said = true;
+          rows += read.rows;
         }
-        if (!ended) complete = false;
+        if (!ended) {
+          cuts.add(`the listing ${range} did not end after ${MAX_PAGES} pages`);
+        }
+        // Nothing at all in this slice: what it holds is not known.
+        if (!rows) {
+          because.push(
+            `no row ${range}: nothing says whether there was traffic; check the retention of the organization and the Analytics add-on`,
+          );
+          continue;
+        }
+        said = true;
+
+        // The total of the environment over the days that were over: what no silent cut passes.
+        let last = slice.last;
+        while (last >= slice.first && !closed(last)) last--;
+        let unproven: string | undefined;
+        if (last < slice.first) {
+          unproven = `no day ${range} was over: there is no total to check against`;
+        } else {
+          const total = readTotal(
+            await asked(environment, () =>
+              reads.environmentStats(
+                organization,
+                environment,
+                `${stamp(new Date(slice.first * DAY_MS))}~${stamp(
+                  new Date((last + 1) * DAY_MS - 60_000),
+                )}`,
+                { signal, onAttempt: options.onRequest },
+              ),
+            ),
+            environment,
+            { ...slice, last },
+          );
+          unproven =
+            typeof total === 'string'
+              ? `the total of the environment could not be read (${total}): run again`
+              : difference(total, sums, slice.first, last);
+        }
+        if (unproven) because.push(...cuts, unproven);
+        else if (cuts.size && last < slice.last) closedOnly = true;
       }
       if (!said) throw nothing('the answer holds no row');
       const series = [...byProxy.entries()].map(([proxy, days]) => ({
         environment,
         proxy,
+        // Today's calls stay even when `to` says yesterday: a day that is not over proves a use, never an absence.
         days: [...days.entries()]
           .sort(([a], [b]) => b - a)
           .map(([, day]) => day),
       }));
       return {
         series,
-        complete,
+        complete: !because.length,
+        ...(because.length ? { because } : {}),
         from: isoDay(dayNumber(start)),
-        to: new Date(end).toISOString(),
+        to: new Date(
+          closedOnly ? dayNumber(end) * DAY_MS - 60_000 : end,
+        ).toISOString(),
       };
     },
   };
