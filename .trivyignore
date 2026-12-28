@@ -24,3 +24,8 @@ CVE-2026-140249
 CVE-2026-140250
 CVE-2026-140251
 CVE-2026-140252
+
+# domutils 2: fixed only in 4.1.0, an ES module; build tooling only. Accepted on 2026-12-25 until 2027-01-31 or the
+# next Backstage bump, whichever comes first.
+CVE-2026-145164 exp:2027-01-31
+CVE-2026-145165 exp:2027-01-31
