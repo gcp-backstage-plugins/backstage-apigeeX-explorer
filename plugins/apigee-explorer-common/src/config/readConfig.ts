@@ -27,6 +27,7 @@ const SECTIONS: ConfigSection[] = [
   'schedules',
   'drift',
   'refresh',
+  'usage',
   'dormancy',
   'links',
   'annotations',
@@ -563,6 +564,7 @@ export function readApigeeExplorerConfig(
       allowedScopes: [...D.refresh.allowedScopes],
       allowedSubjects: [],
     },
+    usage: { ...D.usage },
     dormancy: { windows: [...D.dormancy.windows], rules: [], exceptions: {} },
     links: {},
     annotations: { ...D.annotations },
@@ -767,6 +769,25 @@ export function readApigeeExplorerConfig(
         o.allowedSubjects,
         `${p}.allowedSubjects`,
       );
+    }
+    return out;
+  });
+
+  config.usage = r.run('usage', config.usage, () => {
+    const out = { ...config.usage };
+    if (root.usage === undefined) return out;
+    const p = `${ROOT}.usage`;
+    const o = r.object(root.usage, p);
+    if (!o) return out;
+    r.keys(o, ['enabled', 'toleranceHours'], p);
+    if (o.enabled !== undefined) {
+      if (typeof o.enabled === 'boolean') out.enabled = o.enabled;
+      else
+        r.add(`${p}.enabled`, `must be a boolean (got ${describe(o.enabled)})`);
+    }
+    if (o.toleranceHours !== undefined) {
+      out.toleranceHours =
+        r.int(o.toleranceHours, `${p}.toleranceHours`, 1) ?? out.toleranceHours;
     }
     return out;
   });

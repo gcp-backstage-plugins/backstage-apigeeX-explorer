@@ -114,6 +114,13 @@ apigeeExplorer:
     # allowedSubjects:
     #   - <subject-pattern>
 
+  # The traffic of the proxies, read from Apigee Analytics. Off: nothing is read. On, the role needs
+  # `apigee.environments.getStats`, and on Pay-as-you-go the Analytics add-on per environment.
+  usage:
+    enabled: false
+    # Hours after which a reading says nothing anymore.
+    toleranceHours: 24
+
   # Dormancy: usage windows, and YOUR rules. With no rule, usage is shown and nothing is classified.
   dormancy:
     # Days, each from 1 to 90.

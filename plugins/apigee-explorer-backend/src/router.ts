@@ -10,6 +10,8 @@ import type {
 } from '@backstage/backend-plugin-api';
 import { InputError, NotAllowedError, NotFoundError } from '@backstage/errors';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
+import { candidates, TRAFFIC, usageReport } from './service/usage';
+import type { UsageStore } from './store/usageStore';
 import {
   ApigeeExplorerConfig,
   apigeeExplorerReadPermission,
@@ -26,6 +28,8 @@ import {
   proxyResponseSchema,
   Sources,
   spaceDriftResponseSchema,
+  usageResponseSchema,
+  UsageProxy,
   spaceMatrixResponseSchema,
   spacesResponseSchema,
   SpacesDocument,
@@ -65,7 +69,12 @@ export interface RouterOptions {
   logger: LoggerService;
   httpAuth: HttpAuthService;
   permissions: PermissionsService;
-  storage: { store?: SnapshotStore; problem?: StorageProblem };
+  storage: {
+    store?: SnapshotStore;
+    /** Where the traffic is kept; absent with no database. */
+    usage?: UsageStore;
+    problem?: StorageProblem;
+  };
   /** Absent: no storage, or no organisation. */
   drift?: DriftService;
   /** Why the inventory is not collected; absent: it is. */
@@ -702,6 +711,81 @@ export function createRouter(options: RouterOptions): Router {
         ...findingReasons(countsOf(own), countsOf(shared)),
       ]),
     };
+  });
+
+  const usageQuery = listQuery.extend({
+    severity: z.enum(['info', 'low', 'medium', 'high']).optional(),
+  });
+
+  /** The traffic of the proxies `names` picks, or why there is none. */
+  async function usage(
+    query: z.infer<typeof listQuery>,
+    pick: (view: OrganizationView) => ReadonlySet<string>,
+    list: (proxies: UsageProxy[]) => UsageProxy[] = proxies => proxies,
+  ) {
+    const organization = selectOrganization(query.organization);
+    const seen = capture();
+    const loaded = await load(seen, organization, 'matrix');
+    const rules = (config?.dormancy.rules ?? []).map(
+      ({ id, windowDays, severity }) => ({ id, windowDays, severity }),
+    );
+    const nothing = {
+      organization: organization?.name,
+      traffic: TRAFFIC,
+      windows: config?.dormancy.windows ?? [],
+      rules,
+      environments: [],
+      proxies: [],
+      inventory: 'partial' as const,
+      undefinedExceptionClasses: [],
+      page: pageOf([], query).page,
+    };
+    if (!config?.usage.enabled) {
+      return { status: 'disabled' as const, ...nothing };
+    }
+    if (!organization) return { status: 'not-configured' as const, ...nothing };
+    if (!storage.usage) return { status: 'unavailable' as const, ...nothing };
+    const { view } = loaded;
+    if (!view) return { status: 'collecting' as const, ...nothing };
+    const report = await usageReport({
+      config,
+      organization: organization.name,
+      view,
+      store: storage.usage,
+      names: pick(view),
+      now: now(),
+    });
+    const { items, page } = pageOf(list(report.proxies), query);
+    return {
+      ...nothing,
+      status: 'ok' as const,
+      environments: report.environments,
+      proxies: items,
+      inventory: loaded.freshness?.coverage ?? 'partial',
+      undefinedExceptionClasses: report.undefinedExceptionClasses,
+      page,
+    };
+  }
+
+  get('/v1/spaces/:id/usage', usageResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
+    return usage(query, view => {
+      const space = view.spaces.get(id);
+      if (!space) throw new NotFoundError('Unknown Space');
+      return new Set(
+        space.rows.filter(r => r.kind === 'proxy').map(r => r.name),
+      );
+    });
+  });
+
+  get('/v1/usage/candidates', usageResponseSchema, async req => {
+    const { severity, ...query } = input(usageQuery, req.query);
+    return usage(
+      query,
+      view => new Set(view.proxyRows.keys()),
+      proxies => candidates(proxies, severity ?? 'info'),
+    );
   });
 
   get('/v1/drift/unplaced', driftUnplacedResponseSchema, async req => {

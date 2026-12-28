@@ -241,6 +241,18 @@ export class SnapshotStore {
     return row.id;
   }
 
+  /** The end of a run that stores what it read by itself. */
+  async finishRun(
+    runId: number,
+    result: { apiCalls: number; endedAt: Date },
+  ): Promise<void> {
+    await this.knex('apigee_collector_runs').where({ id: runId }).update({
+      status: 'succeeded',
+      api_calls: result.apiCalls,
+      ended_at: result.endedAt,
+    });
+  }
+
   async failRun(
     runId: number,
     failure: { errorClass: string; apiCalls: number; endedAt: Date },

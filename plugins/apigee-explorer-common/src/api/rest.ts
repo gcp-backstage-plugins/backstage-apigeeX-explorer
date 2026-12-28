@@ -713,3 +713,74 @@ export const errorResponseSchema = z.object({
 });
 /** @public */
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
+
+const usageWindow = z.object({ requests: count, errors: count });
+
+const usageVerdict = z.object({
+  environment: z.string(),
+  /** A rule id of the configuration, or `active` (no rule matches), `exempt` or `unknown`. */
+  status: z.string(),
+  reason: z.string().optional(),
+  severity: z.enum(['info', 'low', 'medium', 'high']).optional(),
+  silencedRule: z.string().optional(),
+  /** The last day with a call that is known; null when none is. */
+  lastCallDate: z.string().nullable(),
+  /** Days covered, ending at `to`; 0 when nothing can be said. */
+  dataCoverageDays: count,
+  windows: z.record(z.string(), usageWindow),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  readAt: z.string().optional(),
+});
+
+const usageEnvironment = z.object({
+  environment: z.string(),
+  status: z.enum(['ok', 'partial', 'failed', 'not-read']),
+  readAt: z.string().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  days: count,
+  /** Why it was not read, or not whole. */
+  because: z.array(z.string()).optional(),
+});
+
+/**
+ * `GET /v1/spaces/{id}/usage` and `GET /v1/usage/candidates`: per proxy, one verdict for every environment it is
+ * deployed in. A candidate is a proxy that a rule names somewhere; the other environments are beside it.
+ *
+ * @public
+ */
+export const usageResponseSchema = z.object({
+  status: z.enum([
+    'ok',
+    'disabled',
+    'not-configured',
+    'unavailable',
+    'collecting',
+  ]),
+  organization: z.string().optional(),
+  /** What counts as a call. */
+  traffic: z.string(),
+  windows: z.array(count),
+  rules: z.array(
+    z.object({
+      id: z.string(),
+      windowDays: count,
+      severity: z.enum(['info', 'low', 'medium', 'high']),
+    }),
+  ),
+  environments: z.array(usageEnvironment),
+  proxies: z.array(
+    z.object({ name: z.string(), environments: z.array(usageVerdict) }),
+  ),
+  /** `partial`: proxies may be missing from the inventory. */
+  inventory: z.enum(['complete', 'partial']),
+  undefinedExceptionClasses: z.array(
+    z.object({ proxy: z.string(), class: z.string() }),
+  ),
+  page: page,
+});
+/** @public */
+export type UsageResponse = z.infer<typeof usageResponseSchema>;
+/** @public */
+export type UsageProxy = UsageResponse['proxies'][number];

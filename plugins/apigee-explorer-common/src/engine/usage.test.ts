@@ -181,6 +181,17 @@ describe('classifyUsage', () => {
     expect(verdict(input).windows['7']).toEqual({ requests: 3, errors: 0 });
   });
 
+  it('ends its windows where the data ends, and its staleness at the read', () => {
+    // Read now, proved through yesterday only.
+    const input = one({
+      covered: 7,
+      days: [{ date: isoDay(7), requests: 3, errors: 0 }],
+    });
+    input.runs[0].dataThrough = ago(1).toISOString();
+    expect(verdict(input).windows['7']).toEqual({ requests: 3, errors: 0 });
+    expect(verdict(input).reason).not.toBe('usage-run-stale');
+  });
+
   it('gives no rule to any proxy without usage data, whatever the rules', () => {
     for (let covered = 0; covered < 7; covered++) {
       expect(RULE_IDS).not.toContain(verdict(one({ covered })).status);

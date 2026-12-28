@@ -1,3 +1,7 @@
+import { createApigeeUsageSource } from './apigee';
+import { scheduleUsage } from './collectors/usage';
+import { windowsOf } from './service/usage';
+import { UsageStore } from './store/usageStore';
 import {
   coreServices,
   createBackendPlugin,
@@ -36,10 +40,13 @@ export function createApigeeExplorerPlugin(
     apigeeClient?: typeof createApigeeInventoryClient;
     /** Instead of the bound on the wait for `spaces.json`: the tests. */
     spacesWaitMs?: number;
+    /** Instead of the Analytics API: the tests and the demo. */
+    usageSource?: typeof createApigeeUsageSource;
   } = {},
 ) {
   const apigeeClient = overrides.apigeeClient ?? createApigeeInventoryClient;
   const spacesWaitMs = overrides.spacesWaitMs ?? SPACES_WAIT_MS;
+  const usageSource = overrides.usageSource ?? createApigeeUsageSource;
   return createBackendPlugin({
     pluginId: APIGEE_EXPLORER_PLUGIN_ID,
     register(env) {
@@ -139,6 +146,7 @@ export function createApigeeExplorerPlugin(
                 if (!knex) collectorOff ??= 'storage-unavailable';
                 else {
                   storage.store = new SnapshotStore(knex);
+                  storage.usage = new UsageStore(knex);
                   const reports = new DriftStore(knex);
                   desired = await createDesiredStateSource({
                     config: loaded,
@@ -187,6 +195,33 @@ export function createApigeeExplorerPlugin(
                       frequency: { minutes: 1 },
                       timeout: { minutes: 5 },
                       fn: () => service.run(),
+                    });
+                  }
+                  if (!collectorOff && loaded.usage.enabled) {
+                    const snapshots = storage.store;
+                    await scheduleUsage(scheduler, loaded.schedules.usage, {
+                      knex,
+                      store: storage.usage,
+                      source: usageSource({
+                        baseUrl: loaded.apigee.baseUrl,
+                        analyticsPerMinute:
+                          loaded.apigee.rateLimits.analyticsPerMinute,
+                        logger,
+                      }),
+                      organizations: loaded.organizations,
+                      environmentsOf: async organization => {
+                        if (organization.environments !== 'all') {
+                          return organization.environments;
+                        }
+                        const { snapshot } = await snapshots.getStored(
+                          organization.name,
+                        );
+                        return (
+                          snapshot?.environments.map(e => e.environment) ?? []
+                        );
+                      },
+                      windowDays: Math.max(...windowsOf(loaded)),
+                      logger,
                     });
                   }
                   if (!collectorOff) {

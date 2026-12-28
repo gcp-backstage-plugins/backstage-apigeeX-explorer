@@ -20,6 +20,7 @@ export type ConfigSection =
   | 'drift'
   | 'refresh'
   | 'dormancy'
+  | 'usage'
   | 'links'
   | 'annotations';
 
@@ -164,6 +165,8 @@ export interface ApigeeExplorerConfig {
     allowedScopes: RefreshScope[];
     allowedSubjects: string[];
   };
+  /** The traffic of the proxies (Apigee Analytics). Off unless `enabled`: it needs a permission of its own. */
+  usage: { enabled: boolean; toleranceHours: number };
   dormancy: {
     windows: number[];
     rules: DormancyRule[];

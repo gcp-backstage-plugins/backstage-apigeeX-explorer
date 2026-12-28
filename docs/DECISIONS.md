@@ -101,3 +101,8 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   of them prevents it: a day of the read, today's figures even though the day is not over, a remembered last call, an
   error. Sums and a remembered call that disagree, or a date that cannot be read or is of the future, give `unknown`.
   A partial day proves a use, never an absence.
+- `usage.coverage` (2026-12-28, #34): an environment's traffic is covered from the first day it shows a call; more than
+  7 days without any call in the environment breaks the coverage. An environment nobody calls for a week is therefore
+  `unknown`, not unused.
+- `usage.last-attempt` (2026-12-28, #34): when the last read of an environment failed or was not whole, its verdicts
+  are `unknown` at once, not after the tolerance; a run that fails as a whole (quota, outage) leaves them until it.

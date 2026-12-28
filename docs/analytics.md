@@ -38,6 +38,22 @@ The [observability page](https://docs.cloud.google.com/apigee/docs/api-platform/
 gives 60 days, 90 days and 14 months for the three plans: the pages do not agree. **The retention of an organisation is
 therefore never assumed**: the plugin concludes nothing about a day for which the environment shows no data at all.
 
+## What is kept, and from which day it counts
+
+With `apigeeExplorer.usage.enabled` (off by default), each environment is read on the `usage` schedule: the longest
+window the first time, then from the day before the last one. One row per proxy and day with calls is kept, for 100
+days, and the last call of each proxy for as long as the database.
+
+An API with no data for a day, for lack of retention or of the add-on, answers like a day without calls. So
+(proposed, `docs/DECISIONS.md` › `usage.coverage`):
+
+- an environment is covered from the first day it shows a call, never before;
+- after more than 7 days without any call in the whole environment, what is before is not covered; with no call in the
+  last 7 days, nothing is;
+- a read that failed or is not whole adds no day and removes none; the days it skips are never covered.
+
+A verdict is given with the first and last covered day, the environment and the time of the reading.
+
 ## A number only when one was read
 
 - A row is read only when every day of it has both a count of calls and a count of errors, each a whole number written

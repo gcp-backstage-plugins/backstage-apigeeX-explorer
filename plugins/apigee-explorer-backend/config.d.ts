@@ -155,6 +155,22 @@ export interface Config {
       allowedSubjects?: string[];
     };
 
+    /** The traffic of the proxies, read from Apigee Analytics. */
+    usage?: {
+      /**
+       * Read it. Off by default: the identity of the backend needs `apigee.environments.getStats`.
+       * @visibility backend
+       * @default false
+       */
+      enabled?: boolean;
+      /**
+       * Hours after which a reading says nothing anymore.
+       * @visibility backend
+       * @default 24
+       */
+      toleranceHours?: number;
+    };
+
     /** Dormancy classification. No rule and no exception class is built in. */
     dormancy?: {
       /**
