@@ -1346,7 +1346,7 @@
           "timeRange": "11/11/2026 00:00~11/30/2026 12:00",
           "sortby": "sum(message_count)",
           "limit": "1000",
-          "offset": "1000"
+          "offset": "31"
         }
       },
       "environment": "env-dev",
@@ -1382,7 +1382,7 @@
           "timeRange": "08/31/2026 00:00~11/30/2026 12:00",
           "sortby": "sum(message_count)",
           "limit": "1000",
-          "offset": "1000"
+          "offset": "32"
         }
       },
       "environment": "env-prod",

@@ -60,14 +60,15 @@ export class ApigeeCredentialsError extends ApigeeClientError {
 /**
  * The Analytics of one environment could not be read: what it says of its traffic is unknown, never "no calls".
  * `refused` is a permission; `unavailable` covers an environment without Analytics (the reference does not say which
- * status that gives); `unreadable` is an answer this client cannot tell the whole of.
+ * status that gives); `unreadable` is an answer this client cannot tell the whole of; `nothing-said` is an empty
+ * answer or an empty range, which is never "no traffic".
  *
  * @public
  */
 export class AnalyticsUnavailable extends ApigeeClientError {
   constructor(
     readonly environment: string,
-    readonly reason: 'refused' | 'unavailable' | 'unreadable',
+    readonly reason: 'refused' | 'unavailable' | 'unreadable' | 'nothing-said',
     detail: string,
   ) {
     super(

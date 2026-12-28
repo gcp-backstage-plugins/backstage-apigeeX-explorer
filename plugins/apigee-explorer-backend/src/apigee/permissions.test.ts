@@ -15,7 +15,7 @@ const REFERENCE =
   'https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/';
 /** Asked for only with `apigeeExplorer.drift.compareApiProducts`. */
 const PRODUCTS = 'apigee.apiproducts.list';
-/** Asked for only with `apigeeExplorer.usage.enabled`. */
+/** Asked for only when the traffic of the proxies is read, which nothing does yet. */
 const USAGE = 'apigee.environments.getStats';
 
 const methods = allowListedMethods();

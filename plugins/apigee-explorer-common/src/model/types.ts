@@ -143,6 +143,8 @@ export interface UsageDay {
   date: string;
   requests: number;
   errors: number;
+  /** The day was not over when it was read. */
+  partial?: boolean;
 }
 
 /** Daily usage of one proxy in one environment, newest day first; a day with no bucket is absent. */

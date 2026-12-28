@@ -37,21 +37,11 @@ const bucket = (date: string, value: string) => ({
 const proxy = (name: string, values: unknown[]) => ({
   name,
   individualNames: [name],
-  metrics: [{ name: 'sum(message_count)', values }],
+  metrics: ['sum(message_count)', 'sum(is_error)'].map(metric => ({
+    name: metric,
+    values,
+  })),
 });
-/** A source that answers `pages[offset / limit]`, then an empty environment. */
-const paged = (...pages: unknown[][]) =>
-  source({
-    respond: request => {
-      const url = new URL(request.url);
-      const at =
-        Number(url.searchParams.get('offset')) /
-        Number(url.searchParams.get('limit'));
-      return json(200, {
-        environments: [{ name: 'env-prod', dimensions: pages[at] ?? [] }],
-      });
-    },
-  });
 const range = { from: day(29), to: NOW };
 
 describe('the Apigee usage source', () => {
@@ -62,7 +52,12 @@ describe('the Apigee usage source', () => {
       to: NOW,
     });
     expect(read.complete).toBe(true);
-    expect(read.series).toEqual(
+    // The day of the read is not over: the recorded series do not say it.
+    const figures = read.series.map(s => ({
+      ...s,
+      days: s.days.map(({ partial: _partial, ...d }) => d),
+    }));
+    expect(figures).toEqual(
       expect.arrayContaining(
         series.filter((s: any) => s.environment === 'env-prod'),
       ),
@@ -85,31 +80,57 @@ describe('the Apigee usage source', () => {
     expect(stub.unknown).toEqual([]);
   });
 
+  const oneRow = (date: string) => [proxy(`p${date}`, [bucket(date, '1.0')])];
+
   it('splits a longer range into requests of 92 days at most', async () => {
-    const { api, stub } = paged();
-    await api.collectUsage('my-org', 'env-prod', { from: day(199), to: NOW });
+    const { api, stub } = source({
+      respond: request => {
+        const url = new URL(request.url);
+        const [start] = url.searchParams.get('timeRange')!.split(' ');
+        const [month, date, year] = start.split('/');
+        return json(200, {
+          environments: [
+            {
+              name: 'env-prod',
+              dimensions:
+                url.searchParams.get('offset') === '0'
+                  ? oneRow(`${year}-${month}-${date}`)
+                  : [],
+            },
+          ],
+        });
+      },
+    });
+    const read = await api.collectUsage('my-org', 'env-prod', {
+      from: day(199),
+      to: NOW,
+    });
+    expect(read.complete).toBe(true);
     expect(queries(stub).map(q => q.timeRange)).toEqual([
       '05/15/2026 00:00~08/14/2026 23:59',
+      '05/15/2026 00:00~08/14/2026 23:59',
       '08/15/2026 00:00~11/14/2026 23:59',
+      '08/15/2026 00:00~11/14/2026 23:59',
+      '11/15/2026 00:00~11/30/2026 12:00',
       '11/15/2026 00:00~11/30/2026 12:00',
     ]);
   });
 
-  it('asks once more after a short page, and reads what comes with it', async () => {
-    const { api, stub } = paged(
+  it('asks once more from the rows it received, and calls rows there partial', async () => {
+    let at = 0;
+    const pages = [
       [proxy('a', [bucket('2026-11-29', '1.0')])],
       [proxy('b', [bucket('2026-11-28', '2.0')])],
-    );
+    ];
+    const { api, stub } = source({
+      respond: () =>
+        json(200, {
+          environments: [{ name: 'env-prod', dimensions: pages[at++] ?? [] }],
+        }),
+    });
     const read = await api.collectUsage('my-org', 'env-prod', range);
     expect(read.series.map(s => s.proxy)).toEqual(['a', 'b']);
-    expect(queries(stub).map(q => q.offset)).toEqual(['0', '1000', '2000']);
-    expect(read.complete).toBe(true);
-  });
-
-  it('says partial when pages overlap: a proxy may have been skipped', async () => {
-    const a = proxy('a', [bucket('2026-11-29', '1.0')]);
-    const { api } = paged([a], [a, proxy('b', [bucket('2026-11-28', '2.0')])]);
-    const read = await api.collectUsage('my-org', 'env-prod', range);
+    expect(queries(stub).map(q => q.offset)).toEqual(['0', '1', '2']);
     expect(read.complete).toBe(false);
   });
 
@@ -220,7 +241,9 @@ describe('the Apigee usage source', () => {
   it('spends no more requests a minute than configured', async () => {
     const waits: number[] = [];
     let now = 0;
-    const stub = fixtureTransport({ respond: () => json(200, {}) });
+    const stub = fixtureTransport({
+      respond: () => json(403, { error: { status: 'PERMISSION_DENIED' } }),
+    });
     const api = createApigeeUsageSource({
       baseUrl: STUB_BASE_URL,
       transport: stub.transport,
@@ -235,7 +258,9 @@ describe('the Apigee usage source', () => {
       },
     });
     for (let i = 0; i < 3; i++) {
-      await api.collectUsage('my-org', 'env-prod', range);
+      await expect(
+        api.collectUsage('my-org', 'env-prod', range),
+      ).rejects.toMatchObject({ reason: 'refused' });
     }
     expect(waits.length).toBeGreaterThan(0);
   });

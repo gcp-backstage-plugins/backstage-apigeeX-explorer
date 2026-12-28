@@ -225,8 +225,6 @@ const METRIC_FIELDS: Record<string, 'requests' | 'errors' | undefined> = {
  * Normalises one `stats` response (dimension `apiproxy`, `timeUnit=day`, `select=sum(message_count),sum(is_error)`)
  * into one daily series per proxy, newest day first. Values arrive as strings ("39.0"); a day with no bucket is
  * absent, never zero-filled.
- *
- * @public
  */
 export function normalizeUsage(
   environment: string,

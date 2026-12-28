@@ -315,6 +315,7 @@ export const apigeeRequest = {
     env: string,
     timeRange: string,
     offset: number,
+    limit: number = STATS_PAGE,
   ): ApigeeRequest => ({
     method: 'organizations.environments.stats.get',
     path: `${envPath(organization, env)}/stats/apiproxy`,
@@ -323,7 +324,7 @@ export const apigeeRequest = {
       timeUnit: 'day',
       timeRange,
       sortby: 'sum(message_count)',
-      limit: String(STATS_PAGE),
+      limit: String(limit),
       offset: String(offset),
     },
     organization,

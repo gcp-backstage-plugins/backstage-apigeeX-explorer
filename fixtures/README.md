@@ -136,7 +136,7 @@ the source, named "definition" below. "ADR" is a measurement recorded in ADR 000
 | `flowhooks.get` | `organizations.environments.flowhooks.get` | `flowHookPoint`, `continueOnError`, `sharedFlow` (absent when nothing is attached) | `organizations.environments.flowhooks` (`FlowHook`); ADR 0003, M7 |
 | `stats.get` | `organizations.environments.stats.get`, dimension `apiproxy` | `environments[].name`, `dimensions[].name`, `dimensions[].individualNames[]`, `dimensions[].metrics[]` with `name` and `values[]` of `{ timestamp, value }` | `organizations.environments.stats` (`Stats`, `EnvironmentStats`, `DimensionMetric`, `Metric`) and `organizations.environments.stats/get` (query parameters, `timeRange` example `04/15/2017 00:00~05/15/2017 23:59`); `Metric` value formats and the example bucket `{ "timestamp": 1548997200000, "value": "0.0" }`: the `Metric` description of the definition, also shown on the stats resource page |
 
-The `apiproxy.end.json` files answer the one request the client sends after a short page (`offset` = `limit`): an
+The `apiproxy.end.json` files answer the one request the client sends after a page (`offset` = the rows received): an
 environment with no dimension. What an empty page looks like is not documented (Unverified, item 5).
 
 Metric names `sum(message_count)` and `sum(is_error)` are those of ADR 0003 section 3; the Analytics reference is

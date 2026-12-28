@@ -207,9 +207,10 @@ export function createReads(http: ApigeeHttp) {
       timeRange: string,
       offset: number,
       ctx: RequestContext,
+      limit?: number,
     ) =>
       read<RawStats>(
-        apigeeRequest.proxyStats(org, env, timeRange, offset),
+        apigeeRequest.proxyStats(org, env, timeRange, offset, limit),
         ctx,
       ),
 
