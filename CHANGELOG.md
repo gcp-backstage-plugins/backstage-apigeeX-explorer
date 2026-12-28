@@ -16,6 +16,12 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   `apigee.environments.getStats`, joins the Terraform example only with `collect_usage`, off by default
   ([analytics](docs/analytics.md), #32).
 
+### Changed
+
+- The GitHub Actions example of [the CI identity](docs/iam-permissions.md#the-ci-identity) is tighter: the identity is
+  bound to one workflow file at the branch that publishes. To adopt it, add the `workflow_ref` mapping and condition to
+  your provider, grant the role to the new principal, then remove the previous grant.
+
 ## 2026-12-26
 
 ### Added
