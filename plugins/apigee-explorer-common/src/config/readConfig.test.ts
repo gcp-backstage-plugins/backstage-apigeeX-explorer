@@ -64,6 +64,12 @@ describe('readApigeeExplorerConfig', () => {
       },
       dormancy: { windows: [7, 30, 90], rules: [], exceptions: {} },
       links: {},
+      catalogProvider: {
+        enabled: false,
+        frequencyMinutes: 30,
+        emitUnassigned: false,
+        maxRemovalPercent: 20,
+      },
       annotations: { lifecycleExceptions: false },
     });
   });
@@ -858,5 +864,52 @@ describe('organizations[].desiredState', () => {
     expect(result.issues[0].path).toContain(
       'apigeeExplorer.organizations[0].desiredState',
     );
+  });
+});
+
+describe('the catalog provider settings', () => {
+  const readProvider = (catalogProvider?: unknown) =>
+    readApigeeExplorerConfig({
+      organizations: [{ name: 'my-org', environments: ['env-a'] }],
+      ...(catalogProvider === undefined ? {} : { catalogProvider }),
+    }) as Extract<
+      ReturnType<typeof readApigeeExplorerConfig>,
+      { configured: true }
+    >;
+
+  it('are off by default', () => {
+    expect(readProvider().config.catalogProvider).toEqual({
+      enabled: false,
+      frequencyMinutes: 30,
+      emitUnassigned: false,
+      maxRemovalPercent: 20,
+    });
+  });
+
+  it('are read', () => {
+    const settings = {
+      enabled: true,
+      frequencyMinutes: 5,
+      emitUnassigned: true,
+      defaultOwner: 'group:default/platform',
+      maxRemovalPercent: 100,
+    };
+    expect(readProvider(settings).config.catalogProvider).toEqual(settings);
+    expect(readProvider(settings).issues).toEqual([]);
+  });
+
+  it.each([
+    [{ enabled: 'yes' }, 'enabled'],
+    [{ enabled: true, frequencyMinutes: 0 }, 'frequencyMinutes'],
+    [{ enabled: true, emitUnassigned: true }, 'defaultOwner'],
+    [{ enabled: true, other: 1 }, 'other'],
+    [{ enabled: true, maxRemovalPercent: 101 }, 'maxRemovalPercent'],
+  ])('refuses %o, and stays off', (settings, key) => {
+    const result = readProvider(settings);
+    expect(result.issues.map(i => i.path)).toContain(
+      `apigeeExplorer.catalogProvider.${key}`,
+    );
+    expect(result.invalidSections).toEqual(['catalogProvider']);
+    expect(result.config.catalogProvider.enabled).toBe(false);
   });
 });

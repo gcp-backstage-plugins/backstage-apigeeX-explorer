@@ -58,6 +58,26 @@ export class ApigeeCredentialsError extends ApigeeClientError {
 }
 
 /**
+ * The Analytics of one environment could not be read: what it says of its traffic is unknown, never "no calls".
+ * `refused` is a permission; `unavailable` covers an environment without Analytics (the reference does not say which
+ * status that gives); `unreadable` is an answer this client cannot tell the whole of; `nothing-said` is an empty
+ * answer or an empty range, which is never "no traffic".
+ *
+ * @public
+ */
+export class AnalyticsUnavailable extends ApigeeClientError {
+  constructor(
+    readonly environment: string,
+    readonly reason: 'refused' | 'unavailable' | 'unreadable' | 'nothing-said',
+    detail: string,
+  ) {
+    super(
+      `The Analytics of environment "${environment}" could not be read (${detail})`,
+    );
+  }
+}
+
+/**
  * HTTP 404 on an organisation, an environment or a proxy named by the configuration or by an earlier response.
  * `environment` and `proxy` are set when the request was scoped to one, so the message names what was not found.
  *

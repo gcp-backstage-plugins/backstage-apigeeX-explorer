@@ -1,0 +1,8 @@
+{
+  "environments": [
+    {
+      "name": "env-prod",
+      "dimensions": []
+    }
+  ]
+}

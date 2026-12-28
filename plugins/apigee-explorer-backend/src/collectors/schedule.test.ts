@@ -100,6 +100,9 @@ describePostgres('the inventory task in the started plugin', () => {
           ),
         ),
       ).toBe(compareApiProducts);
+      expect(
+        logger.info.mock.calls.map(c => String(c[0])).join(),
+      ).not.toContain('nothing compares them');
     },
   );
 

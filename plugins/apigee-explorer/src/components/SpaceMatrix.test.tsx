@@ -22,6 +22,8 @@ async function render(
 
 const table = () => screen.findByRole('grid', { name: /Payments/ });
 const rowOf = (name: string) =>
+  // test: name is a literal of the test
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   screen.getByRole('rowheader', { name: new RegExp(name) }).closest('tr')!;
 /** The cells of a row, in the order of the columns. */
 const cells = (name: string) =>

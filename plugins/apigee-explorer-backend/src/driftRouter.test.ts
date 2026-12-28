@@ -49,6 +49,9 @@ describePostgres('the router and "all clear"', () => {
       annotations?: object;
       invalidSections?: string[];
       later?: number;
+      report?: object;
+      coverage?: 'partial';
+      evaluate?: () => Promise<any>;
     } = {},
   ) {
     const knex = await database();
@@ -63,7 +66,7 @@ describePostgres('the router and "all clear"', () => {
       snapshot: {
         organization: 'my-org',
         collectedAt: at.toISOString(),
-        coverage: 'complete',
+        coverage: changes.coverage ?? 'complete',
         unlisted: [],
         proxies: [],
         sharedFlows: [],
@@ -121,15 +124,17 @@ describePostgres('the router and "all clear"', () => {
           fetchedAt,
           errors: [],
         }),
-        evaluate: async () => ({
-          outdated: false,
-          evaluation: {
-            report,
-            evaluatedAt: fetchedAt,
-            observedAt: fetchedAt,
-          },
-          ...changes.result,
-        }),
+        evaluate:
+          changes.evaluate ??
+          (async () => ({
+            outdated: false,
+            evaluation: {
+              report: { ...report, ...changes.report },
+              evaluatedAt: fetchedAt,
+              observedAt: fetchedAt,
+            },
+            ...changes.result,
+          })),
       } as any,
       now: () => new Date(at.getTime() + (changes.later ?? 0) * 60_000),
     };
@@ -156,5 +161,53 @@ describePostgres('the router and "all clear"', () => {
       false,
       expect.arrayContaining([reason]),
     ]);
+  });
+
+  it('waits five seconds at most for a comparison that never ends', async () => {
+    // The limit is caught as it is set and ended by hand: no clock is read.
+    const real = global.setTimeout;
+    let comparing = false;
+    let limit: { ms?: number; end: () => void } | undefined;
+    const timers = jest.spyOn(global, 'setTimeout').mockImplementation(((
+      end: () => void,
+      ms?: number,
+    ) => {
+      if (comparing && !limit) {
+        limit = { ms, end };
+        return real(() => {}, 0);
+      }
+      return real(end, ms);
+    }) as typeof setTimeout);
+    try {
+      let answered = false;
+      const answer = ask({
+        evaluate: () => {
+          comparing = true;
+          return new Promise(() => {});
+        },
+      }).then(body => {
+        answered = true;
+        return body;
+      });
+      while (!limit) await new Promise(resolve => real(resolve, 10));
+      expect(limit.ms).toBe(5_000);
+      expect(answered).toBe(false);
+      limit.end();
+      expect((await answer).reasons).toContain('drift-unavailable');
+    } finally {
+      timers.mockRestore();
+    }
+  }, 60_000);
+
+  it.each([
+    ['all was compared', {}, 'complete'],
+    [
+      'an environment was not',
+      { report: { notCheckedEnvironments: ['env-x'] } },
+      'partial',
+    ],
+    ['the inventory is partial', { coverage: 'partial' as const }, 'partial'],
+  ])('says the coverage when %s', async (_case, changes, coverage) => {
+    expect((await ask(changes)).coverage).toBe(coverage);
   });
 });

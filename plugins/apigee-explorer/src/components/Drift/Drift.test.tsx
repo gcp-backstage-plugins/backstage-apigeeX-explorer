@@ -25,6 +25,7 @@ import { ProxyCard } from '../ProxyCard';
 import { ExplorerPage } from '../ExplorerPage';
 import { SpaceView } from '../SpaceView';
 import { driftMarks, filterRows } from '../matrixModel';
+import { PagePath } from '../pagePath';
 import { REASON_TEXT } from './labels';
 
 const configured = (
@@ -807,17 +808,13 @@ describe('the differences that belong to no Space', () => {
     ).toBeNull();
   });
 
-  it('are counted on the page of a Space, with a link to them', async () => {
+  it('are counted on the page of a Space, the number of them', async () => {
     await render({
       getUnplacedDrift: async () => unplacedAnswer({}, findings()),
     });
     expect(
       await screen.findByText(/3 deviations belong to no Space/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'See them' })).toHaveAttribute(
-      'href',
-      '/apigee-explorer?organization=example-org',
-    );
   });
 
   it('are not said to be none when they were not checked', async () => {
@@ -976,5 +973,141 @@ describe('the card of a proxy that was not checked', () => {
     );
     expect(await screen.findByText('dev: Not checked')).toBeVisible();
     expect(screen.queryByRole('link', { name: /IaC source/ })).toBeNull();
+  });
+});
+
+describe('the cells and rows of the matrix', () => {
+  const marked = (kind: 'missing' | 'unknown' | 'in-sync') => ({
+    getSpaceMatrix: async () => {
+      const drift = matrixDrift([]);
+      // refunds-api is absent in test and prod.
+      drift.cells = [
+        {
+          kind: 'proxy',
+          name: 'refunds-api',
+          environment: 'test',
+          finding: kind,
+        },
+      ];
+      return matrixAnswer({}, { drift });
+    },
+  });
+  const rowOf = async (kind: 'missing' | 'unknown' | 'in-sync') => {
+    await render(marked(kind));
+    await section();
+    return screen
+      .getByRole('rowheader', { name: /refunds-api/ })
+      .closest('tr')!;
+  };
+
+  it('badges an absent cell that the drift speaks of', async () => {
+    const row = await rowOf('missing');
+    const cell = within(row).getAllByRole('gridcell')[1];
+    expect(cell.textContent).toBe('MissingAbsent');
+    expect(cell.querySelector('path')!.closest('svg')).toHaveAttribute(
+      'fill',
+      '#d0312d',
+    );
+  });
+
+  it('says of a row that it was not checked', async () => {
+    const row = await rowOf('unknown');
+    expect(within(row).getByRole('rowheader').textContent).toContain(
+      'Not checked',
+    );
+  });
+
+  it('keeps the red for a deviation', async () => {
+    const row = await rowOf('in-sync');
+    const cell = within(row).getAllByRole('gridcell')[1];
+    expect(cell.querySelector('svg')).toHaveAttribute('fill', 'currentColor');
+  });
+
+  it('are not marked when the drift is not available', () => {
+    const { drift } = matrixAnswer({}, { drift: matrixDrift() });
+    const marks = driftMarks({ ...drift!, status: 'unavailable' }, []);
+    expect(marks.cells.size).toBe(0);
+    expect(marks.deviating.size).toBe(0);
+  });
+});
+
+describe('the pages of the differences of no Space', () => {
+  it('keep their buttons, and the focus, while a page is read', async () => {
+    const many = Array.from({ length: 120 }, (_, i) => ({
+      ...one('missing'),
+      name: `g-${i}`,
+    }));
+    let release: () => void = () => {};
+    await renderInTestApp(
+      <TestApiProvider
+        apis={[
+          [
+            apigeeExplorerApiRef,
+            fakeApi({
+              getUnplacedDrift: async q => {
+                if (q.offset) {
+                  await new Promise<void>(resolve => {
+                    release = resolve;
+                  });
+                }
+                return unplacedAnswer(
+                  {
+                    page: { limit: 50, offset: q.offset ?? 0, total: 120 },
+                  },
+                  many,
+                );
+              },
+            }),
+          ],
+        ]}
+      >
+        <ExplorerPage />
+      </TestApiProvider>,
+    );
+    const next = await screen.findByRole('button', {
+      name: 'Next differences',
+    });
+    next.focus();
+    fireEvent.click(next);
+    expect(
+      screen.getByText('Reading the differences of no Space'),
+    ).toBeTruthy();
+    expect(next).toBeInTheDocument();
+    expect(next).toHaveFocus();
+    release();
+    expect(await screen.findByText('51–100 of 120')).toBeInTheDocument();
+  });
+});
+
+describe('the link to the differences of no Space', () => {
+  it('goes to where the page is mounted', async () => {
+    await renderInTestApp(
+      <TestApiProvider
+        apis={[
+          [
+            apigeeExplorerApiRef,
+            fakeApi({
+              getSpaceMatrix: async () => configured(),
+              getUnplacedDrift: async () => unplacedAnswer({}, []),
+            }),
+          ],
+        ]}
+      >
+        <PagePath.Provider value="/somewhere/apigee">
+          <SpaceView spaceId="payments" />
+        </PagePath.Provider>
+      </TestApiProvider>,
+    );
+    expect(
+      await screen.findByRole('link', { name: 'See them' }),
+    ).toHaveAttribute('href', '/somewhere/apigee?organization=example-org');
+  });
+
+  it('is not offered when the page is mounted nowhere', async () => {
+    await render({
+      getUnplacedDrift: async () => unplacedAnswer({}, []),
+    });
+    await screen.findByText(/belong to no Space/);
+    expect(screen.queryByRole('link', { name: 'See them' })).toBeNull();
   });
 });
