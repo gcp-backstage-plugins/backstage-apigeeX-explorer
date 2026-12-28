@@ -303,5 +303,103 @@ class GitLab(Temporary):
                     self.assertEqual("id_tokens" in job, name.startswith("publish") and "bucket" in publisher)
 
 
+def workflow(name):
+    return YAML(typ="safe").load((ROOT / "templates" / "github-actions" / name).read_text())
+
+
+WORKFLOWS = {"sync-spaces.yml": "spaces", "export-iac-state.yml": "desired-state"}
+
+
+class GitHubLint(unittest.TestCase):
+    def test_pins_actions_and_grants_each_job_only_what_it_needs(self):
+        for name in WORKFLOWS:
+            flow = workflow(name)
+            self.assertEqual(flow["permissions"], {})
+            jobs = flow["jobs"]
+            self.assertEqual(jobs["export"]["permissions"], {"contents": "read"})
+            self.assertEqual(jobs["publish-bucket"]["permissions"], {"contents": "read", "id-token": "write"})
+            self.assertEqual(jobs["publish-commit"]["permissions"], {"contents": "write"})
+            for job_name, job in jobs.items():
+                with self.subTest(f"{name} {job_name}"):
+                    self.assertIn("timeout-minutes", job)
+                    if job_name != "export":
+                        self.assertEqual(job["needs"], "export")
+                    for step in job["steps"]:
+                        if "uses" in step:
+                            self.assertRegex(step["uses"], "@[0-9a-f]{40}$")
+                        # Nothing of the event or of a variable is pasted into a script.
+                        self.assertNotIn("${{", step.get("run", ""))
+
+    def test_passes_zizmor(self):
+        files = sorted((ROOT / "templates" / "github-actions").glob("*.yml"))
+        self.assertEqual(len(files), 2)
+        zizmor = pathlib.Path(sys.executable).with_name("zizmor")
+        done = run([zizmor, "--offline", *files])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+class GitHub(Temporary):
+    """Every `run` script of the jobs, on a copy of the kit, with the variables a repository would set."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.tmp / "repository"
+        kit = self.work / "apigee-explorer"
+        shutil.copytree(CI, kit / "ci")
+        shutil.copytree(ROOT / "schemas", kit / "schemas")
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        shutil.copy(FAKE_GCLOUD, bin_dir / "gcloud")
+        os.chmod(bin_dir / "gcloud", 0o755)
+        (self.tmp / "store").mkdir()
+        self.env = {
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_GCS": str(self.tmp / "store"),
+            "RUNNER_TEMP": str(self.tmp),
+            "APIGEE_EXPLORER_DIR": "apigee-explorer",
+            "TARGET": "inventory/file.json",
+            "APIGEE_ORGANIZATION": "my-org",
+            "INVENTORY_BUCKET": "<bucket>",
+            "INVENTORY_BRANCH": "main",
+        }
+
+    def step(self, flow, job, name, **env):
+        step = next(s for s in flow["jobs"][job]["steps"] if s.get("name", "").startswith(name))
+        # Every variable a step declares is given here: a new one must be added to this test.
+        for key in step.get("env", {}):
+            self.assertIn(key, {**self.env, **env})
+        return run(["bash", "-e", "-c", step["run"]], cwd=self.work, env={**self.env, **env})
+
+    def test_runs_export_check_and_publication(self):
+        for name, kind in WORKFLOWS.items():
+            with self.subTest(name):
+                flow = workflow(name)
+                adapter = self.work / "apigee-explorer" / "ci" / f"adapter-{kind}.sh"
+                empty = self.step(flow, "export", "Export", OUTPUT=f"{kind}.json")
+                self.assertNotEqual(empty.returncode, 0)
+                adapter.write_text(f'cp "{EXAMPLES / "valid" / f"{kind}.full.json"}" "$OUTPUT"\n')
+                self.assertEqual(self.step(flow, "export", "Export", OUTPUT=f"{kind}.json").returncode, 0)
+                # The install line needs the network: the validator of these tests stands for the one it installs.
+                script = next(s for s in flow["jobs"]["export"]["steps"] if s.get("name") == "Check")["run"]
+                lines = script.replace('python3 -m venv "$RUNNER_TEMP/check"\n', "")
+                lines = "\n".join(line for line in lines.splitlines() if "pip\" install" not in line)
+                lines = lines.replace('"$RUNNER_TEMP/check/bin/python"', sys.executable)
+                checked = run(["bash", "-e", "-c", lines], cwd=self.work, env=self.env)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                wrong = run(
+                    ["bash", "-e", "-c", lines],
+                    cwd=self.work,
+                    env={**self.env, "APIGEE_ORGANIZATION": "theirs"},
+                )
+                self.assertEqual(wrong.returncode, 0 if kind == "spaces" else 1)
+                shutil.rmtree(self.tmp / "store")
+                (self.tmp / "store").mkdir()
+                for _ in range(2):
+                    done = self.step(flow, "publish-bucket", "Publish")
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual((self.tmp / "store" / "generation").read_text(), "1")
+
+
 if __name__ == "__main__":
     unittest.main()

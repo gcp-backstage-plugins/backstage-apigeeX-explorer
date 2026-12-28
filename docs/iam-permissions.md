@@ -163,8 +163,8 @@ The bucket role then goes to
 Neither command has been run. Without `--allowed-audiences`, the provider accepts its own resource name, prefixed with
 `https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
 
-The templates for GitLab CI are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md); those for GitHub
-Actions are not written yet (issue #37). The "refresh now" call a CI would make to Backstage is not built (issue #30):
+The CI templates are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md) and
+[`templates/github-actions/`](../templates/github-actions/README.md). The "refresh now" call a CI would make to Backstage is not built (issue #30):
 there is no token to configure for it today.
 
 ## Other setups
