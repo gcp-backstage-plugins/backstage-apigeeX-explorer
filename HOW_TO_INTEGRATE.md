@@ -162,13 +162,13 @@ the proxies in `spaces.json` as usual (reading native Spaces is an optional sour
 
 **Inputs**: the company's CI.
 
-**Do**: identify the platform that will run the two jobs of phase 3 (the templates target GitLab CI), where
+**Do**: identify the platform that will run the two jobs of phase 3 (the templates target GitLab CI and GitHub Actions), where
 secrets live, and whether workload identity federation to Google Cloud is available.
 
 **Outputs**: CI platform, runner policy, authentication method to Google Cloud.
 
-**Stop and ask the operator if**: the platform is not GitLab CI (templates for GitHub Actions are planned, issue #37;
-for any other one do not improvise an adaptation, report it in phase 7), or only long-lived keys are allowed.
+**Stop and ask the operator if**: the platform is neither GitLab CI nor GitHub Actions (do not improvise an
+adaptation: report it in phase 7), or only long-lived keys are allowed.
 
 ## Phase 2. Produce `spaces.json`
 
@@ -203,21 +203,23 @@ space): propose, do not decide.
 
 ## Phase 3. Generate the CI jobs from the templates
 
-**Inputs**: the CI platform (1.5); [`templates/gitlab-ci/`](templates/gitlab-ci/README.md) and `templates/ci/`.
+**Inputs**: the CI platform (1.5); [`templates/gitlab-ci/`](templates/gitlab-ci/README.md) or
+[`templates/github-actions/`](templates/github-actions/README.md), and `templates/ci/`.
 
-**Do**: follow [the README of the templates](templates/gitlab-ci/README.md): copy them with `schemas/`, fill in only the
-two adapter scripts and the image of the export job, choose the bucket or the commit publication. Keep images pinned by
-digest and authentication through workload identity federation.
+**Do**: follow the README of your platform's templates: copy them with `schemas/`, fill in only the two adapter scripts
+and the tools they need, choose the bucket or the commit publication. Keep images pinned by digest and actions by commit
+SHA, and authentication through workload identity federation.
 
-**Outputs**: a draft merge request with the included files; no key, no secret variable.
+**Outputs**: a draft merge request or pull request with the files; no key, no secret.
 
-**Protect the publishing branch** (the default branch) and **check that it is protected** before the first run: what it
-holds decides what is published. The job identity that reads your state and the one that publishes are two
-([`docs/iam-permissions.md`](docs/iam-permissions.md)). Publish to the bucket; publish by commit only from a project made
-for these files, since "Allow Git push requests to the repository" applies to the whole project.
+**Protect the publishing branch** and **check that it is protected** before the first run: what it holds decides what is
+published. On GitHub the workflows fail on a branch without protection rules; on GitLab a guard job does. The identity
+that reads your state and the one that publishes are two ([`docs/iam-permissions.md`](docs/iam-permissions.md)).
+Publish to the bucket; on GitLab, publish by commit only from a project made for these files, since "Allow Git push
+requests to the repository" applies to the whole project.
 
-**Stop and ask the operator if**: a job needs a permission or a secret you were not told about, an image digest cannot
-be verified, or the publishing branch cannot be protected.
+**Stop and ask the operator if**: a job needs a permission or a secret you were not told about, an image digest or an
+action's commit cannot be verified, or the publishing branch cannot be protected.
 
 The templates have not run on a real runner: say so to the operator, and try them on a test bucket first.
 

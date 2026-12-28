@@ -615,5 +615,167 @@ class GitLab(Temporary):
                     self.assertEqual("id_tokens" in job, "publish-" in name and "bucket" in publisher)
 
 
+def workflow(name):
+    return YAML(typ="safe").load((ROOT / "templates" / "github-actions" / name).read_text())
+
+
+WORKFLOWS = {"sync-spaces.yml": "spaces", "export-iac-state.yml": "desired-state"}
+
+
+class GitHubLint(unittest.TestCase):
+    def test_pins_actions_and_grants_each_job_only_what_it_needs(self):
+        for name in WORKFLOWS:
+            flow = workflow(name)
+            self.assertEqual(flow["permissions"], {})
+            jobs = flow["jobs"]
+            self.assertEqual(jobs["export"]["permissions"], {"contents": "read"})
+            self.assertEqual(jobs["publish-bucket"]["permissions"], {"contents": "read", "id-token": "write"})
+            self.assertEqual(jobs["publish-commit"]["permissions"], {"contents": "write"})
+            for job_name, job in jobs.items():
+                with self.subTest(f"{name} {job_name}"):
+                    self.assertIn("timeout-minutes", job)
+                    if job_name != "export":
+                        self.assertEqual(job["needs"], "export")
+                    for step in job["steps"]:
+                        if "uses" in step:
+                            self.assertRegex(step["uses"], "@[0-9a-f]{40}$")
+                        # Nothing of the event or of a variable is pasted into a script.
+                        self.assertNotIn("${{", step.get("run", ""))
+
+    def test_passes_zizmor(self):
+        files = sorted((ROOT / "templates" / "github-actions").glob("*.yml"))
+        self.assertEqual(len(files), 2)
+        zizmor = pathlib.Path(sys.executable).with_name("zizmor")
+        done = run([zizmor, "--offline", *files])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
+class GitHub(Temporary):
+    """Every `run` script of the jobs, on a copy of the kit, with the variables a repository would set."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.tmp / "repository"
+        kit = self.work / "apigee-explorer"
+        shutil.copytree(CI, kit / "ci")
+        shutil.copytree(ROOT / "schemas", kit / "schemas")
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        shutil.copy(FAKE_GCLOUD, bin_dir / "gcloud")
+        os.chmod(bin_dir / "gcloud", 0o500)
+        (self.tmp / "store").mkdir()
+        self.env = {
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_GCS": str(self.tmp / "store"),
+            "RUNNER_TEMP": str(self.tmp),
+            "APIGEE_EXPLORER_DIR": "apigee-explorer",
+            "TARGET": "inventory/file.json",
+            "APIGEE_ORGANIZATION": "my-org",
+            "INVENTORY_BUCKET": "<bucket>",
+            "INVENTORY_BRANCH": "main",
+            "INVENTORY_WIF_PROVIDER": "projects/<number>/locations/global/workloadIdentityPools/p/providers/q",
+            "INVENTORY_PROJECT_ID": "<project-id>",
+            "PUBLISH_BRANCH": "main",
+            "REF_PROTECTED": "true",
+            **repository(self.tmp, self.work),
+        }
+
+    def step(self, flow, job, name, **env):
+        step = next(s for s in flow["jobs"][job]["steps"] if s.get("name", "").startswith(name))
+        # Every variable a step declares is given here: a new one must be added to this test.
+        for key in step.get("env", {}):
+            self.assertIn(key, {**self.env, **env})
+        return run(["bash", "-e", "-c", step["run"]], cwd=self.work, env={**self.env, **env})
+
+    def test_names_what_is_missing_instead_of_ending_green(self):
+        for name, kind in WORKFLOWS.items():
+            flow = workflow(name)
+            self.assertEqual(self.step(flow, "export", "Settings").returncode, 0)
+            cases = [
+                ({"INVENTORY_BUCKET": "", "INVENTORY_BRANCH": ""}, "INVENTORY_BUCKET"),
+                ({"INVENTORY_WIF_PROVIDER": ""}, "INVENTORY_WIF_PROVIDER"),
+                ({"INVENTORY_PROJECT_ID": ""}, "INVENTORY_PROJECT_ID"),
+                ({"REF_PROTECTED": "false"}, "protect"),
+            ]
+            if kind == "desired-state":
+                cases.append(({"APIGEE_ORGANIZATION": ""}, "APIGEE_ORGANIZATION"))
+            for env, why in cases:
+                with self.subTest(f"{name} {env}"):
+                    done = self.step(flow, "export", "Settings", **env)
+                    self.assertEqual(done.returncode, 1, done.stdout)
+                    self.assertIn(why, done.stderr)
+
+    def test_publishes_nothing_once_the_branch_has_moved(self):
+        flow = workflow("sync-spaces.yml")
+        (self.work / "spaces.json").write_text(json.dumps(spaces("a")))
+        move_branch(self.tmp)
+        done = self.step(flow, "publish-bucket", "Publish")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("main has moved", done.stderr)
+        self.assertFalse((self.tmp / "store" / "object").exists())
+
+    def test_publishes_with_an_environment_the_export_job_never_has(self):
+        for name in WORKFLOWS:
+            jobs = workflow(name)["jobs"]
+            self.assertNotIn("environment", jobs["export"])
+            for job in ("publish-bucket", "publish-commit"):
+                self.assertEqual(jobs[job]["environment"], "apigee-explorer-publish")
+
+    def test_takes_the_commit_and_the_protection_from_the_run(self):
+        branch = "${{ vars.PUBLISH_BRANCH || 'main' }}"
+        for name in WORKFLOWS:
+            jobs = workflow(name)["jobs"]
+            steps = {(job, s.get("name")): s.get("env", {}) for job in jobs for s in jobs[job]["steps"]}
+            self.assertEqual(steps["export", "Settings"]["REF_PROTECTED"], "${{ github.ref_protected }}")
+            self.assertEqual(steps["export", "Settings"]["PUBLISH_BRANCH"], branch)
+            for job, step in (("publish-bucket", "Publish"), ("publish-commit", "Publish")):
+                with self.subTest(f"{name} {job}"):
+                    self.assertEqual(steps[job, step]["SOURCE_COMMIT"], "${{ github.sha }}")
+                    self.assertEqual(steps[job, step]["SOURCE_BRANCH"], branch)
+            paths = steps["publish-commit", "Publish"]["PUBLISHED_PATHS"]
+            self.assertIn("vars.SPACES_OBJECT || 'apigee-explorer/spaces.json'", paths)
+            self.assertIn("vars.DESIRED_STATE_OBJECT || 'apigee-explorer/desired-state.json'", paths)
+
+    def test_names_both_workflows_in_the_condition_of_the_identity(self):
+        page = (ROOT / "docs" / "iam-permissions.md").read_text()
+        self.assertIn("assertion.workflow_ref in [", page)
+        for name in WORKFLOWS:
+            ref = f".github/workflows/{name}@refs/heads/main"
+            # Once in the condition, once in its own grant.
+            self.assertGreaterEqual(page.count(ref), 2, name)
+
+    def test_runs_export_check_and_publication(self):
+        for name, kind in WORKFLOWS.items():
+            with self.subTest(name):
+                flow = workflow(name)
+                adapter = self.work / "apigee-explorer" / "ci" / f"adapter-{kind}.sh"
+                empty = self.step(flow, "export", "Export", OUTPUT=f"{kind}.json")
+                self.assertNotEqual(empty.returncode, 0)
+                adapter.write_text(f'cp "{EXAMPLES / "valid" / f"{kind}.full.json"}" "$OUTPUT"\n')
+                self.assertEqual(self.step(flow, "export", "Export", OUTPUT=f"{kind}.json").returncode, 0)
+                # The install line needs the network: the validator of these tests stands for the one it installs.
+                script = next(s for s in flow["jobs"]["export"]["steps"] if s.get("name") == "Check")["run"]
+                if kind == "spaces":
+                    self.assertIn("stamp spaces.json", script)
+                lines = script.replace('python3 -m venv "$RUNNER_TEMP/check"\n', "")
+                lines = "\n".join(line for line in lines.splitlines() if "pip\" install" not in line)
+                lines = lines.replace('"$RUNNER_TEMP/check/bin/python"', sys.executable)
+                checked = run(["bash", "-e", "-c", lines], cwd=self.work, env=self.env)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                wrong = run(
+                    ["bash", "-e", "-c", lines],
+                    cwd=self.work,
+                    env={**self.env, "APIGEE_ORGANIZATION": "theirs"},
+                )
+                self.assertEqual(wrong.returncode, 0 if kind == "spaces" else 1)
+                shutil.rmtree(self.tmp / "store")
+                (self.tmp / "store").mkdir()
+                for _ in range(2):
+                    done = self.step(flow, "publish-bucket", "Publish")
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual((self.tmp / "store" / "generation").read_text(), "1")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -143,12 +143,15 @@ gcloud iam workload-identity-pools create <pool-id> --location="global"
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://token.actions.githubusercontent.com/" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref" \
-  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main' && assertion.workflow_ref=='<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main'"
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref,attribute.environment=assertion.environment" \
+  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main' && assertion.environment=='apigee-explorer-publish' && assertion.workflow_ref in ['<owner>/<repository>/.github/workflows/sync-spaces.yml@refs/heads/main', '<owner>/<repository>/.github/workflows/export-iac-state.yml@refs/heads/main']"
 ```
 
-Then grant the bucket role to
-`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main`.
+This is the **publisher**, in a pool of its own: the two templates publish, and only their publish jobs name the
+environment `apigee-explorer-publish`. Then grant the bucket role once for each workflow, to
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/sync-spaces.yml@refs/heads/main`
+and to
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/export-iac-state.yml@refs/heads/main`.
 
 The guide asks for "an attribute mapping for all attribute condition fields": the command maps each claim its
 condition names.
@@ -176,8 +179,8 @@ is never the one that writes the bucket, and it comes from another pool
 Neither command has been run. Without `--allowed-audiences`, the provider accepts its own resource name, prefixed with
 `https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
 
-The templates for GitLab CI are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md); those for GitHub
-Actions are not written yet (issue #37). The "refresh now" call a CI would make to Backstage is not built (issue #30):
+The CI templates are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md) and
+[`templates/github-actions/`](../templates/github-actions/README.md). The "refresh now" call a CI would make to Backstage is not built (issue #30):
 there is no token to configure for it today.
 
 ## Other setups

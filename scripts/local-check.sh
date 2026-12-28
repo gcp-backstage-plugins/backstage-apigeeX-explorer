@@ -144,8 +144,9 @@ step "Markdown (tables, anchors)" "npx" "*.md */*.md */*/*.md .markdownlint-cli2
 npx --yes markdownlint-cli2@0.18.1
 CMD
 
-step "Workflows (actionlint)" "actionlint" ".github/workflows/*" <<'CMD'
+step "Workflows (actionlint)" "actionlint" ".github/workflows/* templates/github-actions/*" <<'CMD'
 actionlint -color
+actionlint templates/github-actions/*.yml
 CMD
 
 step "Terraform example (fmt, validate)" "terraform" "templates/terraform/* templates/terraform/.terraform.lock.hcl" <<'CMD'

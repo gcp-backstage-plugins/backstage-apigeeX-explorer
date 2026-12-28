@@ -53,7 +53,9 @@ jobs:
 
       - name: Workflows (actionlint)
         if: ${{ !cancelled() }}
-        run: actionlint -color
+        run: |
+          actionlint -color
+          actionlint -color templates/github-actions/*.yml
 
       - name: Install Terraform 1.17.3 (release archive, sha256 verified)
         if: ${{ !cancelled() }}
