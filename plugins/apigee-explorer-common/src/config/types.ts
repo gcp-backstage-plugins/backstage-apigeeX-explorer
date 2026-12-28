@@ -21,7 +21,8 @@ export type ConfigSection =
   | 'refresh'
   | 'dormancy'
   | 'links'
-  | 'annotations';
+  | 'annotations'
+  | 'catalogProvider';
 
 /**
  * One validation failure: the exact configuration key and what is allowed there.
@@ -170,6 +171,14 @@ export interface ApigeeExplorerConfig {
     exceptions: Record<string, DormancyException>;
   };
   links: Record<string, string>;
+  /** The optional EntityProvider of the catalog module (ADR 0005 §3). */
+  catalogProvider: {
+    enabled: boolean;
+    frequencyMinutes: number;
+    emitUnassigned: boolean;
+    /** The owner of the proxies in no Space, needed with `emitUnassigned`. */
+    defaultOwner?: string;
+  };
   annotations: {
     /** Whether a lifecycle exception set by a catalog annotation is taken. */
     lifecycleExceptions: boolean;

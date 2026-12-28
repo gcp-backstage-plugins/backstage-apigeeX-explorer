@@ -141,6 +141,15 @@ apigeeExplorer:
   # links:
   #   <link-name>: https://<console-host>/<path>/{organization}/{environment}?proxy={proxy}
 
+  # Optional catalog module: a System per Space of spaces.json and a Resource per proxy of it. Off; leave it off when
+  # your catalog already has an entity per proxy.
+  catalogProvider:
+    enabled: false
+    frequencyMinutes: 30
+    # The proxies in no Space too, owned by defaultOwner.
+    emitUnassigned: false
+    # defaultOwner: <owner-entity-ref>
+
   # The catalog annotations (apigee.googleapis.com/...) the backend reads.
   annotations:
     # Take the lifecycle exceptions set by annotation (`.../lifecycle-exception`). Off: they are ignored, and the log
