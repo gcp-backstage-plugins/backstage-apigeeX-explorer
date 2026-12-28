@@ -183,7 +183,7 @@ python3 -c 'import check_jsonschema' 2>/dev/null || { echo "pip install --requir
 python3 -m unittest discover -s scripts/ci-templates -p 'test_*.py'
 CMD
 
-step "Genericity guard tests" "python3" "scripts/*.py scripts/*.sh scripts/tests/* .github/dependabot.yml" <<'CMD'
+step "Genericity guard tests" "python3" "scripts/*.py scripts/*.sh scripts/tests/* .github/dependabot.yml docs/iam-permissions.md" <<'CMD'
 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 CMD
 
