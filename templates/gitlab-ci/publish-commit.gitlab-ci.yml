@@ -1,28 +1,35 @@
-# Publishes by a commit to the project's default branch, instead of a bucket. Include after
-# apigee-explorer.gitlab-ci.yml. No Google identity and no access token: the job token pushes, once the project allows
-# it (Settings > CI/CD > Job token permissions > "Allow Git push requests to the repository", GitLab 18.4 and later,
-# https://docs.gitlab.com/ci/jobs/ci_job_token/). A push made that way starts no pipeline.
-# A protected branch must also let the user of the pipeline push.
+# Publishes by a commit to the default branch. THE BUCKET IS THE RECOMMENDED WAY (publish-bucket.gitlab-ci.yml):
+# use this one only in a project made for these files. Include after apigee-explorer.gitlab-ci.yml.
+# The job token pushes, once the project allows it (Settings > CI/CD > Job token permissions > "Allow Git push requests
+# to the repository", GitLab 18.4 and later, https://docs.gitlab.com/ci/jobs/ci_job_token/). This setting applies to
+# the whole project. A push made that way starts no pipeline. A protected branch must also let the user of the
+# pipeline push.
 
-.publish:
-  extends: .apigee_explorer
-  stage: publish
+.apigee-explorer-publish:
+  extends: .apigee-explorer
+  stage: apigee-explorer-publish
   # With git and python3.
   image: python:3.13@sha256:c755b9da2bbf247d2ee0b9ea65436657f28b6e16fe086a8f5a3db99eea1d46de
+  environment: apigee-explorer-publish
+  variables:
+    SOURCE_BRANCH: $CI_DEFAULT_BRANCH
+    SOURCE_COMMIT: $CI_COMMIT_SHA
+    PUBLISHED_PATHS: $APIGEE_EXPLORER_SPACES_OBJECT $APIGEE_EXPLORER_DESIRED_STATE_OBJECT
   before_script:
     - git remote set-url origin "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_FQDN}/${CI_PROJECT_PATH}.git"
 
-publish spaces:
-  extends: .publish
+apigee-explorer-publish-spaces:
+  extends: .apigee-explorer-publish
   resource_group: apigee-explorer-spaces
-  needs: [export spaces, check spaces]
+  needs: [apigee-explorer-check-spaces]
   script:
-    - bash "$APIGEE_EXPLORER_DIR/ci/publish-git.sh" spaces spaces.json "$SPACES_OBJECT" "$CI_DEFAULT_BRANCH"
+    - bash "$APIGEE_EXPLORER_DIR/ci/publish-git.sh" spaces spaces.json "$APIGEE_EXPLORER_SPACES_OBJECT"
+      "$CI_DEFAULT_BRANCH"
 
-publish desired state:
-  extends: .publish
+apigee-explorer-publish-desired-state:
+  extends: .apigee-explorer-publish
   resource_group: apigee-explorer-desired-state
-  needs: [export desired state, check desired state]
+  needs: [apigee-explorer-check-desired-state]
   script:
-    - bash "$APIGEE_EXPLORER_DIR/ci/publish-git.sh" desired-state desired-state.json "$DESIRED_STATE_OBJECT"
+    - bash "$APIGEE_EXPLORER_DIR/ci/publish-git.sh" desired-state desired-state.json "$APIGEE_EXPLORER_DESIRED_STATE_OBJECT"
       "$CI_DEFAULT_BRANCH"

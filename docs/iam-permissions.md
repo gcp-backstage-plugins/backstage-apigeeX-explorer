@@ -166,6 +166,14 @@ gcloud iam workload-identity-pools providers create-oidc <provider-id> \
 
 The bucket role then goes to
 `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.project_id/<project-id-number>`.
+**Reading and publishing are two identities.** The one of the step that reads your infrastructure state only reads; it
+is never the one that writes the bucket. Give the publisher a **pool of its own**, and a
+tighter condition: only the publish jobs of the templates declare the environment `apigee-explorer-publish`, so add
+`attribute.environment=assertion.environment` to the publisher's mapping and
+`&& assertion.environment=='apigee-explorer-publish'` to its condition. Grant the bucket role to that pool only, and
+read access to the state to the other one ([`templates/terraform`](../templates/terraform), `ci.tf`). Never declare
+that environment on another job.
+
 Neither command has been run. Without `--allowed-audiences`, the provider accepts its own resource name, prefixed with
 `https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
 

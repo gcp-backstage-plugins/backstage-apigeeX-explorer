@@ -9,13 +9,18 @@
 # CI/CD variables of the project (none is a secret):
 #   APIGEE_ORGANIZATION        the Apigee organization of the desired state
 #   INVENTORY_BUCKET           the bucket, without gs://
-#   INVENTORY_WIF_PROVIDER     projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
+#   INVENTORY_WIF_PROVIDER     the publisher's provider, projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
 #   INVENTORY_SERVICE_ACCOUNT  optional: a service account to act as; without it, grant the bucket to the federated
 #                              identity itself (docs/iam-permissions.md)
 
-.publish:
-  extends: .apigee_explorer
-  stage: publish
+.apigee-explorer-publish:
+  extends: .apigee-explorer
+  stage: apigee-explorer-publish
+  # The publisher's identity asks for this environment in the token: no other job declares it (README.md).
+  environment: apigee-explorer-publish
+  variables:
+    SOURCE_BRANCH: $CI_DEFAULT_BRANCH
+    SOURCE_COMMIT: $CI_COMMIT_SHA
   image: google/cloud-sdk:596.0.2-slim@sha256:bd89cbd14d7986206031df41a7d5564983687e8e54af32fd4b8ec01a4702f51b
   id_tokens:
     GCP_ID_TOKEN:
@@ -34,17 +39,18 @@
   after_script:
     - rm -f "$CI_BUILDS_DIR/.gcp-id-token" "$CI_BUILDS_DIR/.gcp-credentials.json"
 
-publish spaces:
-  extends: .publish
+apigee-explorer-publish-spaces:
+  extends: .apigee-explorer-publish
   resource_group: apigee-explorer-spaces
-  needs: [export spaces, check spaces]
+  needs: [apigee-explorer-check-spaces]
   script:
-    - bash "$APIGEE_EXPLORER_DIR/ci/publish-bucket.sh" spaces spaces.json "gs://$INVENTORY_BUCKET/$SPACES_OBJECT"
+    - bash "$APIGEE_EXPLORER_DIR/ci/publish-bucket.sh" spaces spaces.json
+      "gs://$INVENTORY_BUCKET/$APIGEE_EXPLORER_SPACES_OBJECT"
 
-publish desired state:
-  extends: .publish
+apigee-explorer-publish-desired-state:
+  extends: .apigee-explorer-publish
   resource_group: apigee-explorer-desired-state
-  needs: [export desired state, check desired state]
+  needs: [apigee-explorer-check-desired-state]
   script:
     - bash "$APIGEE_EXPLORER_DIR/ci/publish-bucket.sh" desired-state desired-state.json
-      "gs://$INVENTORY_BUCKET/$DESIRED_STATE_OBJECT"
+      "gs://$INVENTORY_BUCKET/$APIGEE_EXPLORER_DESIRED_STATE_OBJECT"

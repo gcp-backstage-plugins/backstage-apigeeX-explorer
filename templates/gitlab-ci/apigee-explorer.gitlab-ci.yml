@@ -8,59 +8,79 @@ variables:
   # Where you copied templates/ci and schemas/ of the plugin's repository.
   APIGEE_EXPLORER_DIR: apigee-explorer
   # The object in the bucket, or the path in the repository.
-  SPACES_OBJECT: apigee-explorer/spaces.json
-  DESIRED_STATE_OBJECT: apigee-explorer/desired-state.json
+  APIGEE_EXPLORER_SPACES_OBJECT: apigee-explorer/spaces.json
+  APIGEE_EXPLORER_DESIRED_STATE_OBJECT: apigee-explorer/desired-state.json
 
-stages: [export, check, publish]
+# Every name here is prefixed: GitLab merges an included job or stage with yours of the same name.
+stages: [apigee-explorer-export, apigee-explorer-check, apigee-explorer-publish]
 
-.apigee_explorer:
+.apigee-explorer:
   timeout: 10 minutes
-  # Never two publications at once.
   interruptible: false
   rules:
     # Only the protected default branch publishes; the identity condition must require it too (README.md).
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"
 
+# A default branch that is not protected would skip every job below and leave the pipeline green: this one fails.
+apigee-explorer-guard:
+  stage: apigee-explorer-export
+  image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED != "true"
+  script:
+    - echo "Nothing is exported or published - protect the default branch (Settings, Repository, Protected branches)." >&2
+    - exit 1
+
 # The image of the export step. Replace it with the one that holds your infrastructure tool, by digest.
-.export:
-  extends: .apigee_explorer
-  stage: export
+# If that step reads Google Cloud, give it its OWN identity here (id_tokens, another provider): never the publisher's.
+.apigee-explorer-export:
+  extends: .apigee-explorer
+  stage: apigee-explorer-export
   image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 
-.check:
-  extends: .apigee_explorer
-  stage: check
+.apigee-explorer-check:
+  extends: .apigee-explorer
+  stage: apigee-explorer-check
   image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
   before_script:
     - pip install --quiet --require-hashes -r "$APIGEE_EXPLORER_DIR/ci/requirements.txt"
 
-export spaces:
-  extends: .export
+apigee-explorer-export-spaces:
+  extends: .apigee-explorer-export
   script:
     - OUTPUT=spaces.json bash "$APIGEE_EXPLORER_DIR/ci/adapter-spaces.sh"
+    # The time of this export travels with the file: a later one is never replaced by it.
+    - date -u +%s > spaces.exported-at
+  artifacts:
+    paths: [spaces.json, spaces.exported-at]
+    expire_in: 1 week
+
+apigee-explorer-check-spaces:
+  extends: .apigee-explorer-check
+  needs: [apigee-explorer-export-spaces]
+  script:
+    - python3 "$APIGEE_EXPLORER_DIR/ci/inventory.py" stamp spaces.json --at "$(cat spaces.exported-at)"
+    - python3 "$APIGEE_EXPLORER_DIR/ci/inventory.py" check spaces spaces.json
+      --schema "$APIGEE_EXPLORER_DIR/schemas/spaces.schema.json"
   artifacts:
     paths: [spaces.json]
     expire_in: 1 week
 
-check spaces:
-  extends: .check
-  needs: [export spaces]
-  script:
-    - python3 "$APIGEE_EXPLORER_DIR/ci/inventory.py" check spaces spaces.json
-      --schema "$APIGEE_EXPLORER_DIR/schemas/spaces.schema.json"
-
-export desired state:
-  extends: .export
+apigee-explorer-export-desired-state:
+  extends: .apigee-explorer-export
   script:
     - OUTPUT=desired-state.json bash "$APIGEE_EXPLORER_DIR/ci/adapter-desired-state.sh"
   artifacts:
     paths: [desired-state.json]
     expire_in: 1 week
 
-check desired state:
-  extends: .check
-  needs: [export desired state]
+apigee-explorer-check-desired-state:
+  extends: .apigee-explorer-check
+  needs: [apigee-explorer-export-desired-state]
   script:
     - python3 "$APIGEE_EXPLORER_DIR/ci/inventory.py" check desired-state desired-state.json
       --schema "$APIGEE_EXPLORER_DIR/schemas/desired-state.schema.json"
       --organization "$APIGEE_ORGANIZATION"
+  artifacts:
+    paths: [desired-state.json]
+    expire_in: 1 week

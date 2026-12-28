@@ -3,7 +3,8 @@
 #
 #   publish-git.sh <spaces|desired-state> <file> <path in the repository> <branch>
 #
-# Run from a clone of that repository whose `origin` may be pushed to, with python3 and git. Run `inventory.py check`
+# Run from a clone of that repository whose `origin` may be pushed to, with python3, git, SOURCE_BRANCH and
+# SOURCE_COMMIT (current-commit.sh). Run `inventory.py check`
 # before. A push refused because the branch moved is tried again from the new state, three times.
 set -euo pipefail
 [ $# -eq 4 ] || { echo "usage: $0 <spaces|desired-state> <file> <path in the repository> <branch>" >&2; exit 2; }
@@ -26,6 +27,7 @@ for attempt in 1 2 3; do
     [ "$status" != 3 ] || exit 0
     [ "$status" = 0 ] || exit "$status"
   fi
+  bash "$here/current-commit.sh"
   mkdir -p "$tree/$(dirname "$path")"
   cp "$file" "$tree/$path"
   git -C "$tree" add -- "$path"
