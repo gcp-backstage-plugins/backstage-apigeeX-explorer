@@ -10,6 +10,7 @@ import {
   Text,
 } from '@backstage/ui';
 import type { CSSProperties } from 'react';
+import { ActionLinks, LinkTemplates } from './ActionLinks';
 import { DriftBadge, Kind, notCheckedText } from './Drift/labels';
 import { day } from './format';
 import {
@@ -151,8 +152,11 @@ export function MatrixTable(props: {
   old: Map<string, Old>;
   /** From `driftMarks`; absent when drift is not configured. */
   drift?: ReturnType<typeof driftMarks>;
+  organization?: string;
+  links: LinkTemplates;
 }) {
-  const { environments, rows, allowed, old, drift } = props;
+  const { environments, rows, allowed, old, drift, organization, links } =
+    props;
   return (
     // Reachable and scrollable by keyboard when the columns do not fit.
     <div
@@ -196,6 +200,13 @@ export function MatrixTable(props: {
                 <div style={wrap}>
                   <Text weight="bold">{row.name}</Text>
                   <RowDrift row={rowKey(row)} drift={drift} />
+                  {row.kind === 'proxy' ? (
+                    <ActionLinks
+                      templates={links.proxy}
+                      values={{ organization, proxy: row.name }}
+                      about={row.name}
+                    />
+                  ) : null}
                   {marks(row).map(mark => (
                     <div key={mark}>
                       <Text color="secondary">{mark}</Text>
@@ -217,6 +228,25 @@ export function MatrixTable(props: {
                       )}
                       old={old.get(`${rowKey(row)}\n${cell.environment}`)}
                     />
+                    {row.kind === 'proxy' && cell.status === 'deployed'
+                      ? cell.revisions.map(r => (
+                          <ActionLinks
+                            key={r.revision}
+                            templates={links.deployment}
+                            values={{
+                              organization,
+                              proxy: row.name,
+                              environment: cell.environment,
+                              revision: r.revision,
+                            }}
+                            about={`${row.name} in ${cell.environment}${
+                              cell.revisions.length > 1
+                                ? `, revision ${r.revision}`
+                                : ''
+                            }`}
+                          />
+                        ))
+                      : null}
                   </div>
                 </TableCell>
               ))}

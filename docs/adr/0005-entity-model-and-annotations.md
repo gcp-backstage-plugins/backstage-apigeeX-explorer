@@ -279,3 +279,12 @@ otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" fo
   - with the setting on, an exception counts only for a proxy placed in the entity's own Space, and two different
     classes there give none (`checkAnnotationClaims` of `-common`);
   - the refresh period is `schedules.spaces`, shared with `spaces.json`.
+
+## Amendment 2026-12-28 (LOT-015, issue #24): the action links
+
+- **No console URL pattern was verified** on a real console: none is shown, the example keeps placeholders.
+- The browser builds the links from `apigeeExplorer.links`, which is therefore given to the frontend (ADR 0007 §1).
+- A template names its host outright; a value goes into the path or a query value only, percent-encoded.
+- A template using `{environment}` or `{revision}` is shown per deployment, the others per proxy. Shared flows get none.
+- The "IaC source" link is the drift one (#29); the owner link goes to the catalog page of the Space's owner.
+

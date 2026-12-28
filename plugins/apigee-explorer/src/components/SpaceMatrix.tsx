@@ -11,6 +11,7 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import { apigeeExplorerApiRef } from '../api';
+import { Owner, useLinkTemplates } from './ActionLinks';
 import { caveatsOf, DataWarnings } from './DataWarnings';
 import { DriftPanel } from './Drift/DriftPanel';
 import { UnplacedCount } from './Drift/UnplacedDrift';
@@ -52,6 +53,7 @@ const field = { flex: '1 1 14rem', minWidth: 0 } as const;
 export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
   const { answer, unassigned, ignored } = loaded;
   const api = useApi(apigeeExplorerApiRef);
+  const templates = useLinkTemplates();
   // Read after the matrix: a slow comparison never holds it back.
   const readDrift = useCallback(
     async () =>
@@ -101,12 +103,12 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
           {title}
         </Text>
         <Text color="secondary" style={{ overflowWrap: 'anywhere' }}>
-          {space.owner ? `Owner ${space.owner} · ` : ''}
           Organisation {answer.organization}
           {answer.freshness?.collectedAt
             ? ` · Data from ${minute(answer.freshness.collectedAt)}`
             : ''}
         </Text>
+        {space.owner ? <Owner owner={space.owner} /> : null}
       </Flex>
       <DataWarnings answer={answer} />
       {answer.drift ? (
@@ -199,6 +201,8 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
                   allowed={allowed}
                   old={old}
                   drift={marks}
+                  organization={answer.organization}
+                  links={templates}
                 />
               )}
               {rows.length > PAGE_ROWS ? (
