@@ -7,7 +7,7 @@ runner or against a real Google Cloud project**: see [What was proven](#what-was
 
 | File | What it does |
 |---|---|
-| `apigee-explorer.gitlab-ci.yml` | The `export` and `check` jobs. Always include it |
+| `apigee-explorer.gitlab-ci.yml` | The export and check jobs. Always include it |
 | `publish-bucket.gitlab-ci.yml` | Publishes to a Cloud Storage bucket, with Workload Identity Federation |
 | `publish-commit.gitlab-ci.yml` | Or: publishes by a commit to the project's default branch |
 | `../ci/adapter-spaces.sh`, `../ci/adapter-desired-state.sh` | **The step you fill in** |
@@ -26,9 +26,10 @@ runner or against a real Google Cloud project**: see [What was proven](#what-was
      - local: apigee-explorer/publish-bucket.gitlab-ci.yml
    ```
 
-   The templates declare the stages `export`, `check`, `publish`: add yours to the same `stages` list.
+   A `stages` list in your root file **replaces** the included one: it must then name the templates' three stages,
+   `apigee-explorer-export`, `apigee-explorer-check` and `apigee-explorer-publish`, in that order, among yours.
 3. **Fill the adapter step.** Each adapter script fails until you do. It writes one file to `$OUTPUT`. Change the
-   `image` of the `.export` job to the one that holds your tool, **by digest** (`name@sha256:…`).
+   `image` of the `.apigee-explorer-export` job to the one that holds your tool, **by digest** (`name@sha256:…`).
 4. Set the CI/CD variables named at the top of the publisher file. None is a secret.
 5. **Protect the default branch** (Settings, Repository, Protected branches), and check it: only it publishes, and
    the job `apigee-explorer-guard` fails while it is not protected.
@@ -49,6 +50,9 @@ claims are listed in
 [GitLab's documentation](https://docs.gitlab.com/ci/secrets/id_token_authentication/). A self-managed instance has its
 own issuer URI, which is not `https://gitlab.com`.
 
+The publisher's provider accepts pipelines started by a push, a schedule or the web interface only
+(`pipeline_source`): a pipeline started otherwise does not publish.
+
 The publisher needs **no Apigee role**. It reads and replaces the two objects (`roles/storage.objectUser` on the
 bucket).
 
@@ -57,12 +61,13 @@ the publisher's, whose pool accepts the publish jobs only (environment `apigee-e
 
 ## What protects the last good file
 
-- The `check` job refuses a file that is missing, not JSON, against the schema or its extra rules, over 10 MB, lists no
-  Space or no environment, is dated in the future or is of another organisation; without `APIGEE_ORGANIZATION` it fails
-  and names it. The publish job needs the check.
+- The check jobs (`apigee-explorer-check-spaces`, `apigee-explorer-check-desired-state`) refuse a file that is missing, not JSON, against the schema or its extra rules, over 10 MB, list no
+  Space or no environment, are dated in the future or are of another organisation; without `APIGEE_ORGANIZATION` it fails
+  and name it. A publish job needs its check job.
 - Only an export of the **present commit** of the default branch is published, checked at the moment of the publication:
   an older pipeline, or a job retried after the branch moved, fails and publishes nothing. Run a new pipeline.
-- An unchanged file publishes nothing. A desired state older than the published one, or of another organisation, is
+- An unchanged desired state file publishes nothing. An unchanged `spaces.json` of a later export is published again, for
+  its time. A desired state older than the published one, or of another organisation, is
   refused. `spaces.json` carries the time of its export (`extensions`, which the plugin never reads): one of an earlier
   export is refused.
 - The upload says which version it replaces

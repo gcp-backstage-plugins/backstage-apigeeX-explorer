@@ -46,3 +46,4 @@ url-host  .github/workflows/ci.yml  releases.hashicorp.com  # HashiCorp release 
 url-host  docs/iam-permissions.md  gitlab.com  # issuer of GitLab.com ID tokens, a public constant cited from the Workload Identity Federation guide
 url-host  templates/gitlab-ci/*  iam.googleapis.com  # prefix of a workload identity provider's default audience, from the same guide; the rest is the adopter's variable
 url-host  templates/gitlab-ci/README.md  gitlab.com  # issuer of GitLab.com ID tokens, a public constant: the warning about its condition names it
+url-host  scripts/ci-templates/*  iam.googleapis.com  # the audience of the publisher's provider, as the template writes it, asserted by its test
