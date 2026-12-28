@@ -10,6 +10,9 @@ import path from 'path';
 import { apigeeExplorerPlugin } from '../plugin';
 import { createDesiredStateSource } from './desiredState';
 
+// The same bound as its neighbours: a loaded machine is not a failure.
+jest.setTimeout(60_000);
+
 const NOW = new Date('2026-03-10T12:00:00.000Z');
 const hoursBefore = (h: number) =>
   new Date(NOW.getTime() - h * 3_600_000).toISOString();

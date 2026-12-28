@@ -43,7 +43,9 @@ therefore never assumed**: the plugin concludes nothing about a day for which th
 - A row is read only when every day of it has both a count of calls and a count of errors, each a whole number written
   as text, on a day of the range asked, given once. Anything else refuses the whole environment.
 - A day outside the range refuses the answer: a `timestamp` that is not in milliseconds ends there.
-- The day that is not over is marked `partial`. A range ending at midnight ends the day before.
+- The day that is not over is marked `partial`: its calls prove a use, its absence proves nothing. They are kept even
+  where the total proves the listing only through yesterday. The total does not cover today, so a listing cut today is
+  not seen: a proxy first called today can still read as without calls through yesterday. A range ending at midnight ends the day before.
 - An empty answer, a total without proxies, an environment without any data or an empty range is "nothing was said",
   never "no traffic": the environment is unknown.
 - **The rows are compared with the total**, day by day, calls and errors. A difference means the listing is not whole,

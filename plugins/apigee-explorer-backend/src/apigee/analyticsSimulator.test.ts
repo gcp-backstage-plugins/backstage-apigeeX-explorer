@@ -44,6 +44,8 @@ const spoil = (metric: number, value: object | null): SimulatedFaults => ({
   },
 });
 
+const noTotalFault: SimulatedFaults = { total: () => ({}) };
+
 describe('the simulated Analytics', () => {
   it('says that it is simulated', async () => {
     expect(createSimulatedUsageSource(traffic).simulated).toBe(true);
@@ -164,7 +166,7 @@ describe('the simulated Analytics', () => {
     ),
   });
 
-  const noTotal: SimulatedFaults = { total: () => ({}) };
+  const noTotal: SimulatedFaults = noTotalFault;
 
   it('never calls complete a read that reached the limit without a total to prove it', async () => {
     for (const n of [10, 25]) {
@@ -463,5 +465,24 @@ describe('the simulated Analytics', () => {
     await expect(
       source.collectUsage('my-org', 'prod', range),
     ).rejects.toMatchObject({ name: 'ApigeeRequestError', status: 503 });
+  });
+
+  it('keeps the calls of today of a listing it proves through yesterday', async () => {
+    const model = many(25);
+    model.prod.today = [day(30, 250, 0)];
+    const got = await read({}, model, 10);
+    expect(got.complete).toBe(true);
+    expect(got.to).toBe('2026-11-29T23:59:00.000Z');
+    expect(got.series.find(s => s.proxy === 'today')!.days).toEqual([
+      { date: '2026-11-30', requests: 250, errors: 0, partial: true },
+    ]);
+  });
+
+  it('counts a limit reached by the rows alone', async () => {
+    const three = Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [`p${i}`, [day(3), day(4), day(5)]]),
+    );
+    const got = await read(noTotalFault, { prod: three }, 10);
+    expect(got.because!.join(' ')).toMatch(/reached the limit of 10/);
   });
 });

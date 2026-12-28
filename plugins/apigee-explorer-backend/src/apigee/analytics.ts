@@ -389,7 +389,7 @@ export function createApigeeUsageSource(
       const because: string[] = [];
       const sums: Page['sums'] = new Map();
       let said = false;
-      /** Proved whole for the days that were over only: today is then left out. */
+      /** Proved whole for the days that were over only: nothing is concluded from the absence of a call today. */
       let closedOnly = false;
       const closed = (day: number) => (day + 1) * DAY_MS - 60_000 <= end;
       const keep = (read: Page) => {
@@ -503,16 +503,14 @@ export function createApigeeUsageSource(
         else if (cuts.size && last < slice.last) closedOnly = true;
       }
       if (!said) throw nothing('the answer holds no row');
-      const series = [...byProxy.entries()]
-        .map(([proxy, days]) => ({
-          environment,
-          proxy,
-          days: [...days.entries()]
-            .filter(([day]) => !closedOnly || closed(day))
-            .sort(([a], [b]) => b - a)
-            .map(([, day]) => day),
-        }))
-        .filter(s => s.days.length);
+      const series = [...byProxy.entries()].map(([proxy, days]) => ({
+        environment,
+        proxy,
+        // Today's calls stay even when `to` says yesterday: a day that is not over proves a use, never an absence.
+        days: [...days.entries()]
+          .sort(([a], [b]) => b - a)
+          .map(([, day]) => day),
+      }));
       return {
         series,
         complete: !because.length,
