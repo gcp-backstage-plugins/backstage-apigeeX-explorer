@@ -93,3 +93,7 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
 - `dormancy.traffic` (2026-12-28, #33): every call Apigee counts is traffic (`message_count`): errors, health checks
   and robots included. Nothing is filtered, so that no proxy is called unused while something calls it; the errors are
   shown beside the calls.
+- `usage.total-check` (2026-12-28, #32): each read is compared, day by day, with the total of the environment asked
+  without a dimension. A difference is "not read whole". A listing that reaches the page limit, or is cut below it, is
+  concluded from only when the total proves it, and then for the days that were over; this is what lets an environment
+  with 1,000 proxies or more be concluded from before #175 is answered.

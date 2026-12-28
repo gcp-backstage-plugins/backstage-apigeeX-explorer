@@ -126,8 +126,9 @@ function selfTest(): string[] {
     if (/keyvaluemaps\/.+\/entries|\/entries/.test(p))
       problems.push(`${f.path}: reads KVM entries`);
     if (f.kind === 'stats.get') {
-      if (!p.endsWith('/stats/apiproxy'))
-        problems.push(`${f.path}: stats dimension must be apiproxy only`);
+      // the one dimension, or none: the total of the environment
+      if (!p.endsWith('/stats/apiproxy') && !p.endsWith('/stats/'))
+        problems.push(`${f.path}: stats dimension must be apiproxy or none`);
       if (query.timeUnit !== 'day')
         problems.push(`${f.path}: timeUnit must be day`);
       if (query.select !== 'sum(message_count),sum(is_error)')

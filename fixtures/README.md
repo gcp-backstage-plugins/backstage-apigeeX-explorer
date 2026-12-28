@@ -139,6 +139,9 @@ the source, named "definition" below. "ADR" is a measurement recorded in ADR 000
 The `apiproxy.end.json` files answer the one request the client sends after a page (`offset` = the rows received): an
 environment with no dimension. What an empty page looks like is not documented (Unverified, item 5).
 
+The `total.json` files are the total of each environment, asked without a dimension over the days that were over: the
+sums of the recorded rows.
+
 Metric names `sum(message_count)` and `sum(is_error)` are those of ADR 0003 section 3; the Analytics reference is
 `https://docs.cloud.google.com/apigee/docs/api-platform/analytics/analytics-reference`.
 

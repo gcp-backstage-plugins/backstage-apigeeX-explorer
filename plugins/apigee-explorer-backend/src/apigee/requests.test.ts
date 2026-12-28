@@ -539,4 +539,26 @@ describe('assertReadOnly', () => {
       }),
     ).toThrow(ApigeeReadOnlyViolation);
   });
+
+  it.each([
+    'proxy_pathsuffix',
+    'proxy_basepath',
+    'developer_app',
+    'apiproxy/extra',
+  ])('reads no traffic by %s', dimension => {
+    expect(() =>
+      assertReadOnly({
+        ...apigeeRequest.proxyStats('my-org', 'prod', 'a~b', 0),
+        path: `/v1/organizations/my-org/environments/prod/stats/${dimension}`,
+      }),
+    ).toThrow(ApigeeReadOnlyViolation);
+  });
+
+  it('takes no filter on the traffic it reads', () => {
+    const request = apigeeRequest.proxyStats('my-org', 'prod', 'a~b', 0);
+    expect(() => assertReadOnly(request)).not.toThrow();
+    expect(() =>
+      assertReadOnly({ ...request, query: { ...request.query, filter: 'x' } }),
+    ).toThrow(ApigeeReadOnlyViolation);
+  });
 });

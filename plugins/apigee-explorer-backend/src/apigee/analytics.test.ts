@@ -88,6 +88,13 @@ describe('the Apigee usage source', () => {
         const url = new URL(request.url);
         const [start] = url.searchParams.get('timeRange')!.split(' ');
         const [month, date, year] = start.split('/');
+        // The total of the environment: the one call of the one proxy.
+        if (url.pathname.endsWith('/stats/')) {
+          const [total] = oneRow(`${year}-${month}-${date}`);
+          return json(200, {
+            environments: [{ name: 'env-prod', metrics: total.metrics }],
+          });
+        }
         return json(200, {
           environments: [
             {
@@ -107,12 +114,16 @@ describe('the Apigee usage source', () => {
     });
     expect(read.complete).toBe(true);
     expect(queries(stub).map(q => q.timeRange)).toEqual([
+      // Two pages, then the total over the days that were over.
+      '05/15/2026 00:00~08/14/2026 23:59',
       '05/15/2026 00:00~08/14/2026 23:59',
       '05/15/2026 00:00~08/14/2026 23:59',
       '08/15/2026 00:00~11/14/2026 23:59',
       '08/15/2026 00:00~11/14/2026 23:59',
+      '08/15/2026 00:00~11/14/2026 23:59',
       '11/15/2026 00:00~11/30/2026 12:00',
       '11/15/2026 00:00~11/30/2026 12:00',
+      '11/15/2026 00:00~11/29/2026 23:59',
     ]);
   });
 

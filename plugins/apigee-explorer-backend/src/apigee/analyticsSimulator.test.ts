@@ -7,6 +7,7 @@ import {
   SimulatedTraffic,
   simulatedAnalyticsTransport,
 } from './analyticsSimulator';
+import { createApigeeUsageSource } from './analytics';
 import { AnalyticsUnavailable } from './errors';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
@@ -163,22 +164,26 @@ describe('the simulated Analytics', () => {
     ),
   });
 
-  it('never calls complete a read that reached the limit, and keeps what it saw', async () => {
+  const noTotal: SimulatedFaults = { total: () => ({}) };
+
+  it('never calls complete a read that reached the limit without a total to prove it', async () => {
     for (const n of [10, 25]) {
-      const got = await read({}, many(n), 10);
+      const got = await read(noTotal, many(n), 10);
       expect(got.complete).toBe(false);
+      expect(got.because!.join(' ')).toMatch(/reached the limit of 10/);
       expect(got.series).toHaveLength(n);
     }
     // Ten days are a limit reached too: nobody knows what `limit` counts.
     const days = { prod: { a: [1, 2, 3, 4, 5].map(n => day(n)) } };
-    expect((await read({}, days, 10)).complete).toBe(false);
-    expect((await read({}, days, 5)).complete).toBe(false);
+    expect((await read(noTotal, days, 10)).complete).toBe(false);
+    expect((await read(noTotal, days, 5)).complete).toBe(false);
     expect((await read({}, days, 11)).complete).toBe(true);
   });
 
-  it('never calls complete a read with rows after a short page', async () => {
-    const got = await read({ rowCap: 5 }, many(8), 10);
+  it('never calls complete a read with rows after a short page and no total', async () => {
+    const got = await read({ rowCap: 5, ...noTotal }, many(8), 10);
     expect(got.complete).toBe(false);
+    expect(got.because!.join(' ')).toMatch(/rows came after a short page/);
     expect(got.series).toHaveLength(8);
   });
 
@@ -218,30 +223,37 @@ describe('the simulated Analytics', () => {
       const pageSize = 2 + random(14);
       const kind = random(7);
       const at = random(5);
-      const faults: SimulatedFaults = [
-        {},
-        { rowCap: 1 + random(6) },
-        { pointCap: pageSize },
-        { pointCap: pageSize, offsetCountsDays: true },
-        { rows: (rows: any[]) => [...rows].reverse() },
-        {
-          rows: (rows: any[]) => {
-            rows[at % rows.length]?.metrics[random(2)].values.splice(0, 1);
-            return rows;
+      const faults: SimulatedFaults = {
+        ...[
+          {},
+          { rowCap: 1 + random(6) },
+          { pointCap: pageSize },
+          { pointCap: pageSize, offsetCountsDays: true },
+          { rows: (rows: any[]) => [...rows].reverse() },
+          {
+            rows: (rows: any[]) => {
+              rows[at % rows.length]?.metrics[random(2)].values.splice(0, 1);
+              return rows;
+            },
           },
-        },
-        {
-          rows: (rows: any[]) =>
-            rows.map((r, i) =>
-              i === at
-                ? {
-                    ...r,
-                    metrics: r.metrics.map((m: any) => ({ ...m, values: [] })),
-                  }
-                : r,
-            ),
-        },
-      ][kind];
+          {
+            rows: (rows: any[]) =>
+              rows.map((r, i) =>
+                i === at
+                  ? {
+                      ...r,
+                      metrics: r.metrics.map((m: any) => ({
+                        ...m,
+                        values: [],
+                      })),
+                    }
+                  : r,
+              ),
+          },
+        ][kind],
+      };
+      // Half of the rounds have no total: the guards of the pages hold on their own.
+      if (round % 2) faults.total = () => ({});
       try {
         const got = await read(faults, model, pageSize);
         if (!got.complete) continue;
@@ -262,5 +274,194 @@ describe('the simulated Analytics', () => {
     expect(lost).toEqual([]);
     // The property is not held by answering "partial" to everything.
     expect(whole).toBeGreaterThan(100);
+  });
+
+  // The total of the environment, asked without a dimension, is the one check a silent cut cannot pass.
+  describe('against the total of the environment', () => {
+    it('settles a listing longer than a page when the total proves it', async () => {
+      const got = await read({}, many(25), 10);
+      expect(got.complete).toBe(true);
+      expect(got.because).toBeUndefined();
+      // Proved for the days that were over: today is not part of what is concluded.
+      expect(got.to).toBe('2026-11-29T23:59:00.000Z');
+      expect(got.series).toHaveLength(25);
+    });
+
+    it('catches rows cut in silence, and names the day', async () => {
+      // The last rows go missing with nothing said, and nothing follows.
+      const got = await read({
+        rows: rows => rows.filter(r => r.name !== 'b'),
+      });
+      expect(got.complete).toBe(false);
+      expect(got.because!.join(' ')).toMatch(
+        /on 2026-11-05 the environment counts 7 calls and the proxies 0/,
+      );
+    });
+
+    it('catches a cut inside the last row', async () => {
+      const got = await read(
+        { pointCap: 2 },
+        { prod: { a: [day(3), day(4), day(5)] } },
+      );
+      expect(got.complete).toBe(false);
+      expect(got.because!.join(' ')).toMatch(/2026-11-05/);
+    });
+
+    it('catches errors that do not add up', async () => {
+      const got = await read(spoil(1, { value: '2' }));
+      expect(got.complete).toBe(false);
+      expect(got.because!.join(' ')).toMatch(/errors/);
+    });
+
+    it('counts the rows of no proxy in the sum', async () => {
+      const got = await read(
+        {},
+        { prod: { a: [day(3)], '(not set)': [day(3)] } },
+      );
+      expect(got.complete).toBe(true);
+    });
+
+    it.each([
+      ['no figure', { total: () => ({ environments: [{ name: 'prod' }] }) }],
+      ['an empty answer', { total: () => ({}) }],
+      [
+        'a value that is no count',
+        {
+          total: () => ({
+            environments: [
+              {
+                name: 'prod',
+                metrics: [{ name: 'sum(message_count)', values: [''] }],
+              },
+            ],
+          }),
+        },
+      ],
+    ] as Array<[string, SimulatedFaults]>)(
+      'is partial, with why, when the total is %s',
+      async (_n, faults) => {
+        const got = await read(faults);
+        expect(got.complete).toBe(false);
+        expect(got.because!.join(' ')).toMatch(
+          /the total of the environment could not be read/,
+        );
+      },
+    );
+
+    it('takes one figure over the whole range when the total has no days', async () => {
+      const whole = (calls: string): SimulatedFaults => ({
+        total: () => ({
+          environments: [
+            {
+              name: 'prod',
+              metrics: [
+                { name: 'sum(message_count)', values: [calls] },
+                { name: 'sum(is_error)', values: ['2.0'] },
+              ],
+            },
+          ],
+        }),
+      });
+      expect((await read(whole('13.0'))).complete).toBe(true);
+      expect((await read(whole('14.0'))).because!.join(' ')).toMatch(
+        /14 calls and the proxies 13/,
+      );
+    });
+  });
+
+  // Each reason says what to look at.
+  it.each([
+    [
+      'a row named (other)',
+      {},
+      { prod: { a: [day(3)], '(other)': [day(3)] } },
+      /a row is named \(other\)/,
+    ],
+  ] as Array<[string, SimulatedFaults, SimulatedTraffic, RegExp]>)(
+    'says why a read is partial: %s',
+    async (_n, faults, model, why) => {
+      const got = await read(faults, model);
+      expect(got.complete).toBe(false);
+      expect(got.because!.join(' ')).toMatch(why);
+    },
+  );
+
+  it('is partial when one slice of the range holds no row, and names it', async () => {
+    const got = await createSimulatedUsageSource({
+      prod: { a: [day(3)] },
+    }).collectUsage('my-org', 'prod', {
+      from: new Date('2026-07-01T00:00:00Z'),
+      to: NOW,
+    });
+    expect(got.complete).toBe(false);
+    expect(got.because!.join(' ')).toMatch(
+      /no row from 2026-07-01 to 2026-09-30/,
+    );
+  });
+
+  it.each([
+    [
+      'a value without a time',
+      {
+        rows: (rows: any[]) => {
+          rows[0].metrics[0].values[0] = '3';
+          return rows;
+        },
+      },
+      /a value has no time/,
+    ],
+    ['a value that is not a count', spoil(0, { value: 'x' }), /not a count/],
+    [
+      'a row that names no proxy',
+      {
+        rows: (rows: any[]) => {
+          delete rows[0].name;
+          delete rows[0].individualNames;
+          return rows;
+        },
+      },
+      /a row names no proxy/,
+    ],
+  ] as Array<[string, SimulatedFaults, RegExp]>)(
+    'refuses %s and says so',
+    async (_n, faults, why) => {
+      await expect(read(faults)).rejects.toThrow(why);
+    },
+  );
+
+  it('stops when told to, between two requests', async () => {
+    const stop = new AbortController();
+    let sent = 0;
+    const source = createSimulatedUsageSource(
+      many(25),
+      {
+        rows: rows => {
+          sent++;
+          stop.abort(new Error('stopped'));
+          return rows;
+        },
+      },
+      { pageSize: 10 },
+    );
+    await expect(
+      source.collectUsage('my-org', 'prod', {
+        ...range,
+        signal: stop.signal,
+      }),
+    ).rejects.toThrow('stopped');
+    expect(sent).toBe(1);
+  });
+
+  it('keeps a server error for a failed run, not an environment without Analytics', async () => {
+    const source = createApigeeUsageSource({
+      baseUrl: 'https://simulated.invalid',
+      tokenProvider: async () => 'simulated',
+      backoffBaseMs: 1,
+      backoffMaxMs: 2,
+      transport: async () => ({ status: 503, body: '{}' }),
+    });
+    await expect(
+      source.collectUsage('my-org', 'prod', range),
+    ).rejects.toMatchObject({ name: 'ApigeeRequestError', status: 503 });
   });
 });

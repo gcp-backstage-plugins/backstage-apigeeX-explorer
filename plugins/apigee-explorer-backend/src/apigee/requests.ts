@@ -79,7 +79,9 @@ const METHODS: Record<ApigeeMethodName, MethodSpec> = {
   },
   // Dimension `apiproxy` only: `proxy_basepath` and `proxy_pathsuffix` are never queried (ADR 0004 section 2).
   'organizations.environments.stats.get': {
-    pattern: new RegExp(`${ENV_PATH}/stats/apiproxy$`),
+    // With the dimension, or without one for the total of the environment. A literal: no pattern is built from text.
+    pattern:
+      /^\/v1\/organizations\/[^/]+\/environments\/[^/]+\/stats\/(apiproxy)?$/,
     query: ['select', 'timeUnit', 'timeRange', 'sortby', 'limit', 'offset'],
     permission: 'apigee.environments.getStats',
     kind: 'stats.get',
@@ -326,6 +328,26 @@ export const apigeeRequest = {
       sortby: 'sum(message_count)',
       limit: String(limit),
       offset: String(offset),
+    },
+    organization,
+    environment: env,
+  }),
+  /**
+   * The total of an environment, without a dimension, day by day: "Omit the dimension to return raw metrics for the
+   * entire organization and environment"
+   * (https://docs.cloud.google.com/apigee/docs/api-platform/analytics/use-analytics-api-measure-api-program-performance).
+   */
+  environmentStats: (
+    organization: string,
+    env: string,
+    timeRange: string,
+  ): ApigeeRequest => ({
+    method: 'organizations.environments.stats.get',
+    path: `${envPath(organization, env)}/stats/`,
+    query: {
+      select: 'sum(message_count),sum(is_error)',
+      timeUnit: 'day',
+      timeRange,
     },
     organization,
     environment: env,

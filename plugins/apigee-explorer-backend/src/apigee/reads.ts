@@ -214,6 +214,14 @@ export function createReads(http: ApigeeHttp) {
         ctx,
       ),
 
+    environmentStats: (
+      org: string,
+      env: string,
+      timeRange: string,
+      ctx: RequestContext,
+    ) =>
+      read<RawStats>(apigeeRequest.environmentStats(org, env, timeRange), ctx),
+
     environments: (org: string, ctx: RequestContext) =>
       read<string[]>(apigeeRequest.environmentsList(org), ctx),
 
