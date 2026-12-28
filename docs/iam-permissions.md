@@ -153,23 +153,32 @@ Then grant the bucket role to
 The guide asks for "an attribute mapping for all attribute condition fields": the command maps each claim its
 condition names.
 
-For GitLab, restrict on the numeric ids of the project and of its group, and on a protected branch, so that a job on
-any other branch cannot publish (`ref_type` and `ref_protected` are strings):
+For GitLab, restrict on the numeric ids of the project and of its group, on a protected branch, so that a job on any
+other branch cannot publish (`ref_type` and `ref_protected` are strings), on how the pipeline was started, and on the
+environment `apigee-explorer-publish`, which only the publish jobs of the templates declare
+([claims](https://docs.gitlab.com/ci/secrets/id_token_authentication/)). This is the **publisher**, in a pool of its own:
 
 ```sh
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://gitlab.com" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.project_id=assertion.project_id,attribute.namespace_id=assertion.namespace_id,attribute.ref_type=assertion.ref_type,attribute.ref_protected=assertion.ref_protected,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.namespace_id=='<group-id>' && assertion.project_id=='<project-id-number>' && assertion.ref_type=='branch' && assertion.ref_protected=='true' && assertion.ref=='<default-branch>'"
+  --attribute-mapping="google.subject=assertion.sub,attribute.project_id=assertion.project_id,attribute.namespace_id=assertion.namespace_id,attribute.ref_type=assertion.ref_type,attribute.ref_protected=assertion.ref_protected,attribute.ref=assertion.ref,attribute.environment=assertion.environment,attribute.pipeline_source=assertion.pipeline_source" \
+  --attribute-condition="assertion.namespace_id=='<group-id>' && assertion.project_id=='<project-id-number>' && assertion.ref_type=='branch' && assertion.ref_protected=='true' && assertion.ref=='<default-branch>' && assertion.environment=='apigee-explorer-publish' && assertion.pipeline_source in ['push','schedule','web']"
 ```
 
 The bucket role then goes to
 `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.project_id/<project-id-number>`.
-Neither command has been run.
 
-The CI templates of this repository are **not written yet** ([docs/LOTS.md](LOTS.md), LOT-021), and so is the
-"refresh now" call a CI would make to Backstage: there is no token to configure for it today.
+**Reading and publishing are two identities.** The one of the step that reads your infrastructure state only reads; it
+is never the one that writes the bucket, and it comes from another pool
+([`templates/terraform`](../templates/terraform), `ci.tf`). Never declare the publishing environment on another job.
+
+Neither command has been run. Without `--allowed-audiences`, the provider accepts its own resource name, prefixed with
+`https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
+
+The templates for GitLab CI are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md); those for GitHub
+Actions are not written yet (issue #37). The "refresh now" call a CI would make to Backstage is not built (issue #30):
+there is no token to configure for it today.
 
 ## Other setups
 

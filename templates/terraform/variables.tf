@@ -36,3 +36,27 @@ variable "gke_workload_identity" {
   })
   default = null
 }
+
+variable "inventory_bucket" {
+  description = "Bucket the CI publishes spaces.json and desired-state.json to. Null: no grant is made."
+  type        = string
+  default     = null
+}
+
+variable "ci_publisher_member" {
+  description = "IAM member of the CI job that publishes, a principalSet of the publisher's own pool."
+  type        = string
+  default     = null
+}
+
+variable "ci_state_bucket" {
+  description = "Bucket of your infrastructure state, when the export step reads it. Null: no grant is made."
+  type        = string
+  default     = null
+}
+
+variable "ci_reader_member" {
+  description = "IAM member of the CI job that reads your state. Never the publisher's."
+  type        = string
+  default     = null
+}
