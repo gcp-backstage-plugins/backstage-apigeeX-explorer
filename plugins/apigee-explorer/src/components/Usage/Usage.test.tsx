@@ -184,15 +184,23 @@ describe('the panel of a Space', () => {
     expect(await within(region).findByText('=old-api')).toBeInTheDocument();
     expect(within(region).queryByText('half-api')).toBeNull();
     expect(region).toHaveTextContent(
-      'Of 3 proxies, 1 are candidates to check (unused everywhere they are deployed) and 0 more',
+      'Of 3 proxies, 1 is a candidate to check (unused everywhere it is deployed); 0 more are named by a rule in some environments only.',
     );
     expect(region).toHaveTextContent('env-x: not read by the inventory');
+    // Named somewhere but not listed: said, or it would read as in use.
+    expect(region).toHaveTextContent(
+      '1 proxy named by a rule is not listed: it cannot be told everywhere.',
+    );
     expect(region).toHaveTextContent('not an order to delete');
+    // What is listed is said by the choice itself: the lowest severity a rule has.
+    expect(
+      within(region).getByRole('button', { name: /Show/ }),
+    ).toHaveTextContent('Named by a rule, high and above');
     expect(region).toHaveTextContent(
       'days covered 2026-09-01 to 2026-11-29 (90)',
     );
     expect(region).toHaveTextContent(
-      'dev: not read whole, nothing is concluded. today was cut.',
+      'dev: not read whole, nothing is concluded.',
     );
     expect(region).toHaveTextContent('Candidate: unused in prod, dev');
     fireEvent.click(within(region).getByRole('button', { name: /Show/ }));

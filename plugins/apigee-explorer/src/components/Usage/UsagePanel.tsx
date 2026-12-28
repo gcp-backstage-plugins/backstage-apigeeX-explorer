@@ -13,6 +13,7 @@ import {
   csv,
   summary,
   figures,
+  isNamed,
   say,
   SEVERITIES,
   Severity,
@@ -30,10 +31,10 @@ const list = { listStyle: 'none', margin: 0, padding: 0 } as const;
 
 function environmentLine(e: UsageResponse['environments'][number]): string {
   if (e.status === 'not-read') return `${e.environment}: not read yet.`;
-  const because = e.because?.join(' ') ?? '';
-  if (e.status === 'failed') return `${e.environment}: not read. ${because}`;
+  // The reasons are listed below, with everything else that silences a verdict.
+  if (e.status === 'failed') return `${e.environment}: not read.`;
   if (e.status === 'partial') {
-    return `${e.environment}: not read whole, nothing is concluded. ${because}`;
+    return `${e.environment}: not read whole, nothing is concluded.`;
   }
   return e.from
     ? `${e.environment}: read ${minute(e.readAt!)}, days covered ${e.from} to ${
@@ -96,8 +97,14 @@ export function UsagePanel({
 function Usage({ answer }: { answer: UsageResponse }) {
   const all = namedOf(answer.proxies, 'info');
   const candidates = all.filter(p => p.candidate).length;
+  const hidden = answer.proxies.filter(
+    p => p.environments.some(isNamed) && !all.includes(p),
+  ).length;
+  const offered = SEVERITIES.filter(s =>
+    answer.rules.some(r => r.severity === s),
+  );
   const [show, setShow] = useState<Severity | 'all'>(
-    all.length ? 'info' : 'all',
+    all.length ? offered[0] : 'all',
   );
   const [first, setFirst] = useState(0);
   const listed =
@@ -151,13 +158,22 @@ function Usage({ answer }: { answer: UsageResponse }) {
       ) : null}
       <Text as="p" weight="bold">
         {answer.rules.length
-          ? `Of ${
-              answer.proxies.length
-            } proxies, ${candidates} are candidates to check (unused everywhere they are deployed) and ${
-              all.length - candidates
-            } more are named by a rule in some environments only. A candidate is an invitation to check, not an order to delete.`
+          ? `Of ${answer.proxies.length} proxies, ${
+              candidates === 1
+                ? '1 is a candidate to check (unused everywhere it is deployed)'
+                : `${candidates} are candidates to check (unused everywhere they are deployed)`
+            }; ${all.length - candidates} more ${
+              all.length - candidates === 1 ? 'is' : 'are'
+            } named by a rule in some environments only. A candidate is an invitation to check, not an order to delete.`
           : 'No dormancy rule is configured: nothing is called unused.'}
       </Text>
+      {hidden ? (
+        <Text as="p">
+          {hidden === 1
+            ? '1 proxy named by a rule is not listed: it cannot be told everywhere.'
+            : `${hidden} proxies named by a rule are not listed: they cannot be told everywhere.`}
+        </Text>
+      ) : null}
       <Select
         label="Show"
         value={show}
@@ -166,9 +182,10 @@ function Usage({ answer }: { answer: UsageResponse }) {
           setFirst(0);
         }}
         options={[
-          ...SEVERITIES.filter(s =>
-            answer.rules.some(r => r.severity === s),
-          ).map(s => ({ id: s, label: `Named by a rule, ${s} and above` })),
+          ...offered.map(s => ({
+            id: s,
+            label: `Named by a rule, ${s} and above`,
+          })),
           { id: 'all', label: 'All proxies' },
         ]}
       />

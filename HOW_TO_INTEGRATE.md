@@ -673,6 +673,9 @@ inventory, and nothing about a proxy deployed where nothing is read: configure e
 environment that was not read, or not whole, gives no verdict. It has not been tried on a real Apigee organization
 (#175).
 
+The Space page and tab then show it under the matrix, and the card of an entity under each proxy. A candidate is an
+invitation to check with the owner, never an order to delete.
+
 > 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the action links are configured in a later lot.
 
 ## Phase 7. Report upstream

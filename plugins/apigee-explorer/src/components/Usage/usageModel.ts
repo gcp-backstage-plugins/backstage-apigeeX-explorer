@@ -85,6 +85,11 @@ const percent = (errors: number, requests: number) =>
 export function figures(verdict: Verdict, windows: number[]): string {
   if (!verdict.from) return '';
   return windows
+    .filter(
+      days =>
+        verdict.windows[String(days)] !== undefined ||
+        days > verdict.dataCoverageDays,
+    )
     .map(days => {
       const of = verdict.windows[String(days)];
       return of
