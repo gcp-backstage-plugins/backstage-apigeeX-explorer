@@ -126,8 +126,9 @@ function selfTest(): string[] {
     if (/keyvaluemaps\/.+\/entries|\/entries/.test(p))
       problems.push(`${f.path}: reads KVM entries`);
     if (f.kind === 'stats.get') {
-      if (!p.endsWith('/stats/apiproxy'))
-        problems.push(`${f.path}: stats dimension must be apiproxy only`);
+      // the one dimension, or none: the total of the environment
+      if (!p.endsWith('/stats/apiproxy') && !p.endsWith('/stats/'))
+        problems.push(`${f.path}: stats dimension must be apiproxy or none`);
       if (query.timeUnit !== 'day')
         problems.push(`${f.path}: timeUnit must be day`);
       if (query.select !== 'sum(message_count),sum(is_error)')
@@ -478,6 +479,7 @@ describe('fixtures/apigee', () => {
           override?: number,
         ): { status: string; rule?: string } => {
           if (run.status === 'failed') return { status: 'unknown' };
+          let held = false;
           for (const r of config.dormancy.rules) {
             if (
               skip === 'all' ||
@@ -495,14 +497,20 @@ describe('fixtures/apigee', () => {
                   matches(r, override) === true;
             // a grace period that cannot be checked (no deploy start time) leaves the rule undecided, never matched
             let grace: boolean | undefined = true;
-            if (r.minDeployedDays !== undefined)
-              grace = age === undefined ? undefined : age >= r.minDeployedDays;
+            // a "no call" rule also wants the proxy deployed for its whole window (dormancy.too-recent)
+            const needed =
+              r.maxRequests === undefined
+                ? r.minDeployedDays
+                : Math.max(r.windowDays, r.minDeployedDays ?? 0);
+            if (needed !== undefined)
+              grace = age === undefined ? undefined : age >= needed;
+            if (own && extra && grace === false) held = true;
             if (own === undefined) return { status: 'unknown', rule: r.id };
             if (own && extra && grace === undefined)
               return { status: 'unknown', rule: r.id };
             if (own && extra && grace) return { status: r.id };
           }
-          return { status: 'active' };
+          return { status: held ? 'unknown' : 'active' };
         };
         const base = evaluate([]);
         const withExc = applied
@@ -723,12 +731,15 @@ describe('fixtures/apigee', () => {
           o && d
             ? declaredAttrs.filter(a => a === 'serviceAccount' && !(a in o))
             : [];
+        // the order of the TLS protocols does not count (docs/DECISIONS.md, drift.tls-lists)
+        const written = (a: string, value: any) =>
+          JSON.stringify(a === 'tls.protocols' ? [...value].sort() : value);
         const differing =
           o && d
             ? declaredAttrs.filter(
                 a =>
                   !unobserved.includes(a) &&
-                  JSON.stringify(o[a]) !== JSON.stringify(d[a]),
+                  written(a, o[a]) !== written(a, d[a]),
               )
             : [];
         const comparedOf: Record<string, string[]> = {

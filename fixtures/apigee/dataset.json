@@ -1335,6 +1335,39 @@
       "coverageDays": 20
     },
     {
+      "path": "raw/organizations/my-org/environments/env-dev/stats/total.json",
+      "kind": "stats.get",
+      "request": {
+        "method": "GET",
+        "path": "/v1/organizations/my-org/environments/env-dev/stats/",
+        "query": {
+          "select": "sum(message_count),sum(is_error)",
+          "timeUnit": "day",
+          "timeRange": "11/11/2026 00:00~11/29/2026 23:59"
+        }
+      },
+      "environment": "env-dev",
+      "coverageDays": 20
+    },
+    {
+      "path": "raw/organizations/my-org/environments/env-dev/stats/apiproxy.end.json",
+      "kind": "stats.get",
+      "request": {
+        "method": "GET",
+        "path": "/v1/organizations/my-org/environments/env-dev/stats/apiproxy",
+        "query": {
+          "select": "sum(message_count),sum(is_error)",
+          "timeUnit": "day",
+          "timeRange": "11/11/2026 00:00~11/30/2026 12:00",
+          "sortby": "sum(message_count)",
+          "limit": "1000",
+          "offset": "31"
+        }
+      },
+      "environment": "env-dev",
+      "coverageDays": 20
+    },
+    {
       "path": "raw/organizations/my-org/environments/env-prod/stats/apiproxy.json",
       "kind": "stats.get",
       "request": {
@@ -1347,6 +1380,39 @@
           "sortby": "sum(message_count)",
           "limit": "1000",
           "offset": "0"
+        }
+      },
+      "environment": "env-prod",
+      "coverageDays": 92
+    },
+    {
+      "path": "raw/organizations/my-org/environments/env-prod/stats/total.json",
+      "kind": "stats.get",
+      "request": {
+        "method": "GET",
+        "path": "/v1/organizations/my-org/environments/env-prod/stats/",
+        "query": {
+          "select": "sum(message_count),sum(is_error)",
+          "timeUnit": "day",
+          "timeRange": "08/31/2026 00:00~11/29/2026 23:59"
+        }
+      },
+      "environment": "env-prod",
+      "coverageDays": 92
+    },
+    {
+      "path": "raw/organizations/my-org/environments/env-prod/stats/apiproxy.end.json",
+      "kind": "stats.get",
+      "request": {
+        "method": "GET",
+        "path": "/v1/organizations/my-org/environments/env-prod/stats/apiproxy",
+        "query": {
+          "select": "sum(message_count),sum(is_error)",
+          "timeUnit": "day",
+          "timeRange": "08/31/2026 00:00~11/30/2026 12:00",
+          "sortby": "sum(message_count)",
+          "limit": "1000",
+          "offset": "32"
         }
       },
       "environment": "env-prod",
@@ -1529,13 +1595,13 @@
       "note": "port and enabled differ: one entry per attribute"
     },
     {
-      "id": "drift-changed-tls-protocols-order",
+      "id": "drift-in-sync-tls-protocols-order",
       "category": "drift",
-      "value": "changed",
+      "value": "in-sync",
       "environment": "env-prod",
       "resourceType": "targetServer",
       "name": "ledger-backend",
-      "note": "tls.protocols compared element by element, order included"
+      "note": "the order of tls.protocols is ignored"
     },
     {
       "id": "drift-changed-tls-enabled",
@@ -1664,13 +1730,13 @@
       "note": "steady traffic"
     },
     {
-      "id": "dormancy-active-grace",
+      "id": "dormancy-unknown-too-recent",
       "category": "dormancy",
-      "value": "active",
+      "value": "unknown",
       "environment": "env-prod",
       "resourceType": "proxy",
       "name": "new-api",
-      "note": "no traffic but deployed 10 days: inside the minDeployedDays grace period"
+      "note": "deployed 10 days before now: too recent to tell"
     },
     {
       "id": "dormancy-dead",

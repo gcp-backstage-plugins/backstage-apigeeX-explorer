@@ -42,10 +42,11 @@ One row per method the client can call. A test fails when a method is added with
 | `organizations.environments.keyvaluemaps.list` | `apigee.keyvaluemaps.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.keyvaluemaps/list) |
 | `organizations.apis.keyvaluemaps.list` | `apigee.keyvaluemaps.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apis.keyvaluemaps/list) |
 | `organizations.apiproducts.list` | `apigee.apiproducts.list` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list) |
+| `organizations.environments.stats.get` | `apigee.environments.getStats` | [method](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.stats/get) |
 
 `apigee.environments.list` serves only `environments: all` in the configuration: with the environments named, the
-client does not list them. `apigee.apiproducts.list` is needed **only** with `apigeeExplorer.drift.compareApiProducts: true`. Apigee Analytics is
-not read today, so no permission for it is needed.
+client does not list them. `apigee.apiproducts.list` is needed **only** with `apigeeExplorer.drift.compareApiProducts: true`. `apigee.environments.getStats` is needed
+**only** to read the traffic of the proxies ([analytics](analytics.md)), which is off by default; nothing reads it yet.
 
 **No `keyvaluemapentries` permission is needed**: the plugin shows the names of key value maps, never a value.
 `roles/apigee.readOnlyAdmin` would cover every method above, and it is **not** recommended: among much else it holds
@@ -126,9 +127,15 @@ bucket only, for example `roles/storage.objectUser`, which lets it replace a fil
 
 For GitHub Actions, use Workload Identity Federation instead of a key
 ([deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)),
-with an attribute condition on the **numeric** ids of the owner and of the repository, and on the branch. The guide
-says why: a name can be taken again by someone else after a deletion, an id cannot. GitHub's REST API gives both ids
-(`GET /repos/<owner>/<repository>`: `id` and `owner.id`).
+with an attribute condition on the **numeric** ids of the owner and of the repository, on the branch and on the
+workflow. The guide says why ids: a name can be taken again by someone else after a deletion, an id cannot. GitHub's
+REST API gives both ids (`GET /repos/<owner>/<repository>`: `id` and `owner.id`). Bind the identity to the workflow
+that needs it, at the branch that publishes, and protect that branch.
+
+The workflow is the `workflow_ref` claim, "the ref path to the workflow"
+([GitHub's OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)): the workflow file and its
+ref, as `<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main`. It holds names: update it after a
+rename of the owner, the repository, the file or the branch.
 
 ```sh
 gcloud iam workload-identity-pools create <pool-id> --location="global"
@@ -136,33 +143,45 @@ gcloud iam workload-identity-pools create <pool-id> --location="global"
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://token.actions.githubusercontent.com/" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main'"
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref,attribute.environment=assertion.environment" \
+  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main' && assertion.environment=='apigee-explorer-publish' && assertion.workflow_ref in ['<owner>/<repository>/.github/workflows/sync-spaces.yml@refs/heads/main', '<owner>/<repository>/.github/workflows/export-iac-state.yml@refs/heads/main']"
 ```
 
-Then grant the bucket role to
-`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.repository_id/<repository-id>`.
+This is the **publisher**, in a pool of its own: the two templates publish, and only their publish jobs name the
+environment `apigee-explorer-publish`. Then grant the bucket role once for each workflow, to
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/sync-spaces.yml@refs/heads/main`
+and to
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/export-iac-state.yml@refs/heads/main`.
 
 The guide asks for "an attribute mapping for all attribute condition fields": the command maps each claim its
 condition names.
 
-For GitLab, restrict on the numeric ids of the project and of its group, and on a protected branch, so that a job on
-any other branch cannot publish (`ref_type` and `ref_protected` are strings):
+For GitLab, restrict on the numeric ids of the project and of its group, on a protected branch, so that a job on any
+other branch cannot publish (`ref_type` and `ref_protected` are strings), on how the pipeline was started, and on the
+environment `apigee-explorer-publish`, which only the publish jobs of the templates declare
+([claims](https://docs.gitlab.com/ci/secrets/id_token_authentication/)). This is the **publisher**, in a pool of its own:
 
 ```sh
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://gitlab.com" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.project_id=assertion.project_id,attribute.namespace_id=assertion.namespace_id,attribute.ref_type=assertion.ref_type,attribute.ref_protected=assertion.ref_protected,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.namespace_id=='<group-id>' && assertion.project_id=='<project-id-number>' && assertion.ref_type=='branch' && assertion.ref_protected=='true' && assertion.ref=='<default-branch>'"
+  --attribute-mapping="google.subject=assertion.sub,attribute.project_id=assertion.project_id,attribute.namespace_id=assertion.namespace_id,attribute.ref_type=assertion.ref_type,attribute.ref_protected=assertion.ref_protected,attribute.ref=assertion.ref,attribute.environment=assertion.environment,attribute.pipeline_source=assertion.pipeline_source" \
+  --attribute-condition="assertion.namespace_id=='<group-id>' && assertion.project_id=='<project-id-number>' && assertion.ref_type=='branch' && assertion.ref_protected=='true' && assertion.ref=='<default-branch>' && assertion.environment=='apigee-explorer-publish' && assertion.pipeline_source in ['push','schedule','web']"
 ```
 
 The bucket role then goes to
 `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.project_id/<project-id-number>`.
-Neither command has been run.
 
-The CI templates of this repository are **not written yet** ([docs/LOTS.md](LOTS.md), LOT-021), and so is the
-"refresh now" call a CI would make to Backstage: there is no token to configure for it today.
+**Reading and publishing are two identities.** The one of the step that reads your infrastructure state only reads; it
+is never the one that writes the bucket, and it comes from another pool
+([`templates/terraform`](../templates/terraform), `ci.tf`). Never declare the publishing environment on another job.
+
+Neither command has been run. Without `--allowed-audiences`, the provider accepts its own resource name, prefixed with
+`https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
+
+The CI templates are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md) and
+[`templates/github-actions/`](../templates/github-actions/README.md). The "refresh now" call a CI would make to Backstage is not built (issue #30):
+there is no token to configure for it today.
 
 ## Other setups
 

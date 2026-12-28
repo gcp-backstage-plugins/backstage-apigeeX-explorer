@@ -1,12 +1,12 @@
 import { ApigeeReadOnlyViolation } from './errors';
 
 // The allow-list of the client (ADR 0003 section 1, "read-only by construction"). Every request the client can emit
-// is built by a function below from one of these fourteen `GET` methods; the HTTP layer checks it again before
+// is built by a function below from one of these fifteen `GET` methods; the HTTP layer checks it again before
 // sending. Paths and permissions are those of the reference pages
 // (https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/, one page per method, read 2026-11-30).
 // No key value map entries endpoint is listed: the plugin shows KVM names, never values.
 
-/** REST methods the client can call: exactly the `GET` methods of ADR 0003 (no `stats`: that is LOT-021). */
+/** REST methods the client can call: exactly the `GET` methods of ADR 0003. */
 export type ApigeeMethodName =
   | 'organizations.environments.list'
   | 'organizations.apis.list'
@@ -21,7 +21,11 @@ export type ApigeeMethodName =
   | 'organizations.keyvaluemaps.list'
   | 'organizations.environments.keyvaluemaps.list'
   | 'organizations.apis.keyvaluemaps.list'
-  | 'organizations.apiproducts.list';
+  | 'organizations.apiproducts.list'
+  | 'organizations.environments.stats.get';
+
+/** `limit` of `stats.get`: "Maximum number of result items to return" (the method page). */
+export const STATS_PAGE = 1000;
 
 /** One allow-listed request: what to send and what it is about (for errors and logs). */
 export interface ApigeeRequest {
@@ -45,7 +49,8 @@ export type ApigeeResponseKind =
   | 'flowhooks.list'
   | 'flowhooks.get'
   | 'keyvaluemaps.list'
-  | 'apiproducts.list';
+  | 'apiproducts.list'
+  | 'stats.get';
 
 /** `count` of `apiproducts.list`: "The limit is 1000" (the method page). */
 export const API_PRODUCTS_PAGE = 1000;
@@ -71,6 +76,15 @@ const METHODS: Record<ApigeeMethodName, MethodSpec> = {
     query: ['expand', 'count', 'startKey'],
     permission: 'apigee.apiproducts.list',
     kind: 'apiproducts.list',
+  },
+  // Dimension `apiproxy` only: `proxy_basepath` and `proxy_pathsuffix` are never queried (ADR 0004 section 2).
+  'organizations.environments.stats.get': {
+    // With the dimension, or without one for the total of the environment. A literal: no pattern is built from text.
+    pattern:
+      /^\/v1\/organizations\/[^/]+\/environments\/[^/]+\/stats\/(apiproxy)?$/,
+    query: ['select', 'timeUnit', 'timeRange', 'sortby', 'limit', 'offset'],
+    permission: 'apigee.environments.getStats',
+    kind: 'stats.get',
   },
   'organizations.environments.list': {
     pattern: new RegExp(`${ORG_PATH}/environments$`),
@@ -296,6 +310,47 @@ export const apigeeRequest = {
       ...(startKey === undefined ? {} : { startKey }),
     },
     organization,
+  }),
+  /** One page of the daily calls and errors of every proxy of an environment; `timeRange` in GMT. */
+  proxyStats: (
+    organization: string,
+    env: string,
+    timeRange: string,
+    offset: number,
+    limit: number = STATS_PAGE,
+  ): ApigeeRequest => ({
+    method: 'organizations.environments.stats.get',
+    path: `${envPath(organization, env)}/stats/apiproxy`,
+    query: {
+      select: 'sum(message_count),sum(is_error)',
+      timeUnit: 'day',
+      timeRange,
+      sortby: 'sum(message_count)',
+      limit: String(limit),
+      offset: String(offset),
+    },
+    organization,
+    environment: env,
+  }),
+  /**
+   * The total of an environment, without a dimension, day by day: "Omit the dimension to return raw metrics for the
+   * entire organization and environment"
+   * (https://docs.cloud.google.com/apigee/docs/api-platform/analytics/use-analytics-api-measure-api-program-performance).
+   */
+  environmentStats: (
+    organization: string,
+    env: string,
+    timeRange: string,
+  ): ApigeeRequest => ({
+    method: 'organizations.environments.stats.get',
+    path: `${envPath(organization, env)}/stats/`,
+    query: {
+      select: 'sum(message_count),sum(is_error)',
+      timeUnit: 'day',
+      timeRange,
+    },
+    organization,
+    environment: env,
   }),
   environmentsList: (organization: string): ApigeeRequest => ({
     method: 'organizations.environments.list',

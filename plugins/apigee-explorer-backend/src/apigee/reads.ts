@@ -4,6 +4,7 @@ import {
   RawApisList,
   RawFlowHook,
   RawSharedFlowsList,
+  RawStats,
   RawIssue,
   RawTargetServer,
   validateRawIssues,
@@ -200,6 +201,27 @@ export function createReads(http: ApigeeHttp) {
 
   return {
     apiProducts,
+    proxyStats: (
+      org: string,
+      env: string,
+      timeRange: string,
+      offset: number,
+      ctx: RequestContext,
+      limit?: number,
+    ) =>
+      read<RawStats>(
+        apigeeRequest.proxyStats(org, env, timeRange, offset, limit),
+        ctx,
+      ),
+
+    environmentStats: (
+      org: string,
+      env: string,
+      timeRange: string,
+      ctx: RequestContext,
+    ) =>
+      read<RawStats>(apigeeRequest.environmentStats(org, env, timeRange), ctx),
+
     environments: (org: string, ctx: RequestContext) =>
       read<string[]>(apigeeRequest.environmentsList(org), ctx),
 

@@ -1,0 +1,172 @@
+{
+  "environments": [
+    {
+      "name": "env-dev",
+      "dimensions": [],
+      "metrics": [
+        {
+          "name": "sum(message_count)",
+          "values": [
+            {
+              "timestamp": 1794355200000,
+              "value": "731.0"
+            },
+            {
+              "timestamp": 1794441600000,
+              "value": "701.0"
+            },
+            {
+              "timestamp": 1794528000000,
+              "value": "671.0"
+            },
+            {
+              "timestamp": 1794614400000,
+              "value": "644.0"
+            },
+            {
+              "timestamp": 1794700800000,
+              "value": "731.0"
+            },
+            {
+              "timestamp": 1794787200000,
+              "value": "701.0"
+            },
+            {
+              "timestamp": 1794873600000,
+              "value": "671.0"
+            },
+            {
+              "timestamp": 1794960000000,
+              "value": "644.0"
+            },
+            {
+              "timestamp": 1795046400000,
+              "value": "731.0"
+            },
+            {
+              "timestamp": 1795132800000,
+              "value": "701.0"
+            },
+            {
+              "timestamp": 1795219200000,
+              "value": "671.0"
+            },
+            {
+              "timestamp": 1795305600000,
+              "value": "644.0"
+            },
+            {
+              "timestamp": 1795392000000,
+              "value": "731.0"
+            },
+            {
+              "timestamp": 1795478400000,
+              "value": "701.0"
+            },
+            {
+              "timestamp": 1795564800000,
+              "value": "671.0"
+            },
+            {
+              "timestamp": 1795651200000,
+              "value": "644.0"
+            },
+            {
+              "timestamp": 1795737600000,
+              "value": "731.0"
+            },
+            {
+              "timestamp": 1795824000000,
+              "value": "701.0"
+            },
+            {
+              "timestamp": 1795910400000,
+              "value": "671.0"
+            }
+          ]
+        },
+        {
+          "name": "sum(is_error)",
+          "values": [
+            {
+              "timestamp": 1794355200000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1794441600000,
+              "value": "30.0"
+            },
+            {
+              "timestamp": 1794528000000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1794614400000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1794700800000,
+              "value": "30.0"
+            },
+            {
+              "timestamp": 1794787200000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1794873600000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1794960000000,
+              "value": "30.0"
+            },
+            {
+              "timestamp": 1795046400000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1795132800000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1795219200000,
+              "value": "30.0"
+            },
+            {
+              "timestamp": 1795305600000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1795392000000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1795478400000,
+              "value": "30.0"
+            },
+            {
+              "timestamp": 1795564800000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1795651200000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1795737600000,
+              "value": "30.0"
+            },
+            {
+              "timestamp": 1795824000000,
+              "value": "0.0"
+            },
+            {
+              "timestamp": 1795910400000,
+              "value": "0.0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -13,6 +13,9 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-26 | `drift.tls-lists` | Does the order of a TLS list count? "Order ignored for the protocols, kept for the ciphers." Settles the two lists `drift.same-value` left open; that row stays in force; #127. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/127#issuecomment-8097172885) | in force |
+| 2026-12-26 | `drift.products-not-compared` | "All clear" when declared API products were not compared? "No, with the reason shown. Products bound through operation groups only get a note."; #28. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/28#issuecomment-8097173099) | in force |
+| 2026-12-26 | `drift.unusable-export` | What about an export that is empty or dated in the future? "Keep the last good file and tell."; #26. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/26#issuecomment-8097173265) | in force |
 | 2026-12-25 | `drift.same-value` | The same value written differently (one service account in two spellings, a list of environments in another order) is not a drift. Clarifies `drift.policy`, which stays in force; #126, PR #141. | Operator, decision sheet of 2026-12-25, question 14 (orchestrator relay) | in force |
 | 2026-12-25 | `drift.not-checked` | An environment that is not read shows "not checked"; #125. | Operator, decision sheet of 2026-12-25, question 14 (orchestrator relay) | in force |
 | 2026-12-25 | `ui.explorer-page` | The frontend has its own page, `/apigee-explorer`, with an entry in the menu; #23, PR #152. | Operator, decision sheet of 2026-12-25, question 18 (orchestrator relay) | in force |
@@ -73,20 +76,28 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   organisation configured, since the file names none.
 - `ui.matrix-loading` (2026-12-25, #23): the screen reads every page of a Space and searches and filters itself, fifty
   rows drawn at a time; the API gets no search parameter.
-- `drift.tls-lists` (2026-12-25, #127): whether `drift.same-value` ("a list in another order") also covers
-  `tls.protocols` and `tls.ciphers`, which are still compared in order (ADR 0004 §5: the cipher syntax orders by
-  preference).
 - `drift.desired-per-organization` (2026-12-25, #26): with several organisations each has its own
   `organizations[].desiredState`; `sources.desiredState` then serves none, since it names no organisation.
 - `drift.future-date` (2026-12-25, #26): a `generatedAt` more than five minutes ahead makes the desired state invalid,
   as ADR 0004 (LOT-018) says, where #26 writes "stale".
-- `drift.unusable-export` (2026-12-25, #26): an export dated more than five minutes ahead never replaces the last good
-  document; with none before it, nothing is kept and the desired state is invalid.
-- `drift.empty-export` (2026-12-25, #26): an export that lists no environment does not replace one that lists some. A
-  first one is accepted, with a warning that every deployment will count as `unmanaged`.
-- `drift.products-off-not-clear` (2026-12-25, #28): a desired state that declares API products while
-  `compareApiProducts` is off is never "all clear".
 - `drift.unplaced` (2026-12-25, #28): the findings that belong to no Space, unused shared flows included, are read at
   `GET /v1/drift/unplaced`, under `apigee-explorer.read` like the other drift routes.
-- `drift.operation-groups` (2026-12-25, #28): proxies bound through operation groups are not compared; the answer says
-  so and may still be "all clear".
+- `drift.no-previous-export` (2026-12-25, #26): what `drift.unusable-export` does not say: with no good document before
+  it, an export dated more than five minutes ahead is kept nowhere and the desired state is invalid; a first export
+  that lists no environment is accepted, with a warning that every deployment will count as `unmanaged`.
+- `dormancy.too-recent` (2026-12-28, #33): a proxy deployed after the start of a rule's period is `unknown`
+  (`too-recent`), not `active`: a "no call" rule wants the proxy deployed for its whole window, even where
+  `minDeployedDays` is shorter. A later rule whose period it has lived through still holds.
+- `dormancy.read-date` (2026-12-28, #33): windows are counted back from the day the environment was read, not from the
+  day the page is looked at; a read in part gives no rule.
+- `dormancy.traffic` (2026-12-28, #33): every call Apigee counts is traffic (`message_count`): errors, health checks
+  and robots included. Nothing is filtered, so that no proxy is called unused while something calls it; the errors are
+  shown beside the calls.
+- `usage.total-check` (2026-12-28, #32): each read is compared, day by day, with the total of the environment asked
+  without a dimension. A difference is "not read whole". A listing that reaches the page limit, or is cut below it, is
+  concluded from only when the total proves it, and then for the days that were over; this is what lets an environment
+  with 1,000 proxies or more be concluded from before #175 is answered.
+- `dormancy.every-source` (2026-12-28, #33): a "no call" rule needs every source to agree. A trace of a call from any
+  of them prevents it: a day of the read, today's figures even though the day is not over, a remembered last call, an
+  error. Sums and a remembered call that disagree, or a date that cannot be read or is of the future, give `unknown`.
+  A partial day proves a use, never an absence.
