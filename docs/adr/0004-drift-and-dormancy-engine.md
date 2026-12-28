@@ -391,3 +391,14 @@ Decision of the owner (`docs/DECISIONS.md` › `drift.tls-lists`,
 [#127](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/127#issuecomment-8097172885)): the
 order is ignored for `tls.protocols` and kept for `tls.ciphers`. Both sides of `tls.protocols` are sorted before they
 are compared; a value repeated on one side only is still a difference, and a finding shows the two lists as written.
+
+## Amendment (2026-12-28): when a proxy is called unused
+
+Proposed (`docs/DECISIONS.md` › `dormancy.too-recent`, `dormancy.read-date`, `dormancy.traffic`), issue #33. It
+narrows §6 and never widens it:
+
+- a rule with `maxRequests` holds only for a proxy deployed for its whole window (and `minDeployedDays`); when nothing
+  else holds, the verdict is `unknown` with `too-recent:<rule>`, or `deploy-date-unknown:<rule>` without a date;
+- windows and `dataCoverageDays` end at the day of the read; a read in part, failed, too old or absent gives no rule;
+- every call counted by Apigee is traffic, whatever its outcome or its caller.
+

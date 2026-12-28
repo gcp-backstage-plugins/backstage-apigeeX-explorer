@@ -1700,13 +1700,13 @@
       "note": "steady traffic"
     },
     {
-      "id": "dormancy-active-grace",
+      "id": "dormancy-unknown-too-recent",
       "category": "dormancy",
-      "value": "active",
+      "value": "unknown",
       "environment": "env-prod",
       "resourceType": "proxy",
       "name": "new-api",
-      "note": "no traffic but deployed 10 days: inside the minDeployedDays grace period"
+      "note": "deployed 10 days before now: too recent to tell"
     },
     {
       "id": "dormancy-dead",

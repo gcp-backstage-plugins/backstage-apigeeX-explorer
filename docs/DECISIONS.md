@@ -85,3 +85,11 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
 - `drift.no-previous-export` (2026-12-25, #26): what `drift.unusable-export` does not say: with no good document before
   it, an export dated more than five minutes ahead is kept nowhere and the desired state is invalid; a first export
   that lists no environment is accepted, with a warning that every deployment will count as `unmanaged`.
+- `dormancy.too-recent` (2026-12-28, #33): a proxy deployed after the start of a rule's period is `unknown`
+  (`too-recent`), not `active`: a "no call" rule wants the proxy deployed for its whole window, even where
+  `minDeployedDays` is shorter. A later rule whose period it has lived through still holds.
+- `dormancy.read-date` (2026-12-28, #33): windows are counted back from the day the environment was read, not from the
+  day the page is looked at; a read in part gives no rule.
+- `dormancy.traffic` (2026-12-28, #33): every call Apigee counts is traffic (`message_count`): errors, health checks
+  and robots included. Nothing is filtered, so that no proxy is called unused while something calls it; the errors are
+  shown beside the calls.

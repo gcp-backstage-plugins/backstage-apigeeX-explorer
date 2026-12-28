@@ -92,7 +92,7 @@ environments (a few not in production), in sync with the declared state and acti
 | `quarterly-reports-api` | prod | `exempt`: would be `dormant`, exception class `batch` skips that rule |
 | `retired-reports-api` | prod | `dormant`: the `batch` exception expired 29 days before `now` and no longer applies |
 | `flaky-api` | prod | `failing`: last 7 days over 100 requests with an error rate of 0.5 or more |
-| `new-api` | prod | `active` with no traffic: deployed 10 days (derived from `deployStartTime` and `now`), inside the grace period (`minDeployedDays`); ten explicit zero buckets |
+| `new-api` | prod | `unknown` (`too-recent:dead`) with no traffic: deployed 10 days (derived from `deployStartTime` and `now`), after the start of the period; ten explicit zero buckets |
 | `undeployed-api` | nowhere | listed by `apis.list`, deployed nowhere: every matrix cell is `absent` |
 | `sandbox-api` | dev | `excluded`: matches the exclusion in `dataset.illustrativeConfig.driftExclusions`, which carries a reason; for usage, `unknown`: 20 covered days, no traffic and a persisted last call 150 days ago, which is outside the window and no evidence, so not `dead` |
 | `internal-tools-api` | dev, test | `unknown` in dev: 20 covered days (all explicit zero buckets) cannot decide the 90-day rule; `unknown` in test (Analytics failed) |
