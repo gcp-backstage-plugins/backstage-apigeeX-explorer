@@ -662,7 +662,7 @@ class GitHub(Temporary):
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
         shutil.copy(FAKE_GCLOUD, bin_dir / "gcloud")
-        os.chmod(bin_dir / "gcloud", 0o755)
+        os.chmod(bin_dir / "gcloud", 0o500)
         (self.tmp / "store").mkdir()
         self.env = {
             **os.environ,
