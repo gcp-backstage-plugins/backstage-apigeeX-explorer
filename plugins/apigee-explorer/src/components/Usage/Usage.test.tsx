@@ -175,6 +175,17 @@ describe('the words of a silence', () => {
     expect(csv([lull], [30], rules)).toContain(`"${words}","30","90"`);
   });
 
+  it('says "no calls" only of a silence the server names and the figures show', () => {
+    const [only] = lull.environments;
+    expect(badge({ ...lull, unusedIn: [] }, only, rules)).toBe(
+      'Named by "dormant"',
+    );
+    const busy = { ...only, windows: { '30': { requests: 5, errors: 0 } } };
+    expect(badge(lull, busy, rules)).toBe('Named by "dormant"');
+    expect(namedOf([lull], 'medium')).toHaveLength(1);
+    expect(namedOf([lull], 'high')).toHaveLength(0);
+  });
+
   it('keeps the other words of a cell', () => {
     const busy = answer.proxies[2];
     const one = (over: Partial<Verdict>) => badge(busy, verdict(over), rules);
@@ -217,7 +228,11 @@ describe('the words of a silence', () => {
     ).toBe(
       '7 days: 200 calls, 3 in error (1.5 %); 30 days: not read (19 of 30 days read)',
     );
-    expect(figures(verdict({ from: undefined }), [7])).toBe('');
+    expect(figures(verdict({ from: undefined }), [30])).toBe('');
+    // A window that was read whole and has no figure is left out, not called unread.
+    expect(figures(verdict(), [7, 30])).toBe(
+      '30 days: 1,200 calls, 3 in error (0.3 %)',
+    );
   });
 });
 
@@ -348,6 +363,52 @@ describe('the panel of a Space', () => {
     );
     await within(region).findByRole('table');
     expect(region.querySelector('details')).not.toHaveAttribute('open');
+  });
+
+  const listOf = async (proxies: UsageProxy[], over = {}) => {
+    const region = await panel(
+      api({
+        ...answer,
+        silencedBy: [],
+        environments: [answer.environments[0]],
+        proxies,
+        page: { limit: 200, offset: 0, total: proxies.length },
+        ...over,
+      }),
+    );
+    await within(region).findByRole('table');
+    return region;
+  };
+
+  it('lists the partly unused beside the candidates', async () => {
+    const [candidate, , busy] = answer.proxies;
+    const partly = { ...busy, name: 'partly-api', unusedIn: ['prod'] };
+    const region = await listOf([candidate, partly, busy]);
+    expect(region).toHaveTextContent('1 candidate, 1 partly unused');
+    expect(
+      within(region).getByRole('button', { name: /partly-api/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(region).queryByRole('button', { name: /busy-api/ }),
+    ).toBeNull();
+  });
+
+  it('shows what is not told when nothing is unused', async () => {
+    const [, half, busy] = answer.proxies;
+    const region = await listOf([{ ...half, unusedIn: [] }, busy]);
+    expect(
+      within(region).getByRole('button', { name: /half-api/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(region).queryByRole('button', { name: /busy-api/ }),
+    ).toBeNull();
+  });
+
+  it('opens what was read for a reason alone', async () => {
+    const region = await listOf([answer.proxies[0]], {
+      silencedBy: [{ reason: 'the inventory is too old' }],
+    });
+    expect(region.querySelector('details')).toHaveAttribute('open');
   });
 
   it('takes the list from the address and keeps the choice there', async () => {
