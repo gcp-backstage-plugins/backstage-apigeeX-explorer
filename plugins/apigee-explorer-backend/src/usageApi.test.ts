@@ -125,8 +125,8 @@ const SPACES = {
 
 /** `order-api` has no call in prod; it is still called in dev. */
 const TRAFFIC: SimulatedTraffic = {
-  'env-dev': { 'pay-api': daily(90), 'order-api': daily(90) },
-  'env-prod': { 'pay-api': daily(90) },
+  'env-dev': { 'pay-api': daily(91), 'order-api': daily(91) },
+  'env-prod': { 'pay-api': daily(91) },
 };
 
 const DORMANCY = {
@@ -263,8 +263,8 @@ describePostgres('the traffic in the started plugin', () => {
           environment,
           status: 'ok',
           days: 90,
-          from: date(89),
-          to: date(0),
+          from: date(90),
+          to: date(1),
           readAt: expect.any(String),
         }),
       ),
@@ -274,15 +274,17 @@ describePostgres('the traffic in the started plugin', () => {
       status: 'dead',
       severity: 'high',
       dataCoverageDays: 90,
-      from: date(89),
-      to: date(0),
+      from: date(90),
+      to: date(1),
+      through: date(1),
       lastCallDate: null,
       windows: { '90': { requests: 0, errors: 0 } },
     });
     // Still called elsewhere: said beside it.
     expect(order['env-dev']).toMatchObject({
       status: 'active',
-      windows: { '7': { requests: 28, errors: 7 } },
+      // The seven proved days, and today's calls with them.
+      windows: { '7': { requests: 32, errors: 8 } },
     });
     expect(verdicts(body, 'fresh-api')['env-prod']).toMatchObject({
       status: 'unknown',
@@ -295,7 +297,7 @@ describePostgres('the traffic in the started plugin', () => {
       traffic: {
         ...TRAFFIC,
         'env-prod': {
-          'pay-api': daily(90),
+          'pay-api': daily(91),
           'order-api': [{ date: date(0), requests: 1, errors: 0 }],
         },
       },

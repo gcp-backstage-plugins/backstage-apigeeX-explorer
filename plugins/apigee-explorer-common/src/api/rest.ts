@@ -727,6 +727,9 @@ const usageVerdict = z.object({
   lastCallDate: z.string().nullable(),
   /** Days covered, ending at `to`; 0 when nothing can be said. */
   dataCoverageDays: count,
+  /** "No call" is proved through this day, never today; absent when nothing can be said. */
+  through: z.string().optional(),
+  /** Calls of the N days that end at `to`, and any made since. */
   windows: z.record(z.string(), usageWindow),
   from: z.string().optional(),
   to: z.string().optional(),

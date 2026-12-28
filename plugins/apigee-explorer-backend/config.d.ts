@@ -164,9 +164,9 @@ export interface Config {
        */
       enabled?: boolean;
       /**
-       * Hours after which a reading says nothing anymore.
+       * Hours after the end of the data read before it says nothing anymore.
        * @visibility backend
-       * @default 24
+       * @default 36
        */
       toleranceHours?: number;
     };

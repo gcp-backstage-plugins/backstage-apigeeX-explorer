@@ -1343,7 +1343,7 @@
         "query": {
           "select": "sum(message_count),sum(is_error)",
           "timeUnit": "day",
-          "timeRange": "11/11/2026 00:00~11/29/2026 23:59"
+          "timeRange": "11/11/2026 00:00~11/30/2026 12:00"
         }
       },
       "environment": "env-dev",
@@ -1394,7 +1394,7 @@
         "query": {
           "select": "sum(message_count),sum(is_error)",
           "timeUnit": "day",
-          "timeRange": "08/31/2026 00:00~11/29/2026 23:59"
+          "timeRange": "08/31/2026 00:00~11/30/2026 12:00"
         }
       },
       "environment": "env-prod",

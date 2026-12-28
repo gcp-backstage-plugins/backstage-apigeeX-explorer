@@ -46,7 +46,8 @@ async function readOne(
 ): Promise<void> {
   const { store, source, logger } = run;
   const now = (run.now ?? (() => new Date()))();
-  const longest = now.getTime() - (run.windowDays - 1) * DAY_MS;
+  // As many whole days as the longest window, before today.
+  const longest = now.getTime() - run.windowDays * DAY_MS;
   // The day before the last one again: its data may have been late.
   const again = lastDay ? Date.parse(`${lastDay}T00:00:00Z`) - DAY_MS : longest;
   const from = new Date(Math.max(longest, again));

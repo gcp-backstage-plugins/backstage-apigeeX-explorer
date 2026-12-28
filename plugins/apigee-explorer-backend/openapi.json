@@ -4261,6 +4261,9 @@
                                   "minimum": 0,
                                   "maximum": 9007199254740991
                                 },
+                                "through": {
+                                  "type": "string"
+                                },
                                 "windows": {
                                   "type": "object",
                                   "propertyNames": {
@@ -4605,6 +4608,9 @@
                                   "type": "integer",
                                   "minimum": 0,
                                   "maximum": 9007199254740991
+                                },
+                                "through": {
+                                  "type": "string"
                                 },
                                 "windows": {
                                   "type": "object",

@@ -89,18 +89,19 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
 
   it('reads the longest window first, then only the last days, never twice summed', async () => {
     const t = await open();
-    const traffic = { prod: { a: daily(90) } };
+    const traffic = { prod: { a: daily(91) } };
     await t.run(traffic);
-    expect(t.read).toEqual([`prod ${date(89)}`]);
+    expect(t.read).toEqual([`prod ${date(90)}`]);
     expect(await t.state()).toMatchObject({
       status: 'ok',
-      coveredFrom: date(89),
-      lastDay: date(0),
+      coveredFrom: date(90),
+      // Proved through yesterday.
+      lastDay: date(1),
     });
     t.later(7);
     await t.run(traffic);
-    expect(t.read[1]).toBe(`prod ${date(1)}`);
-    expect(await t.calls('a')).toBe(450);
+    expect(t.read[1]).toBe(`prod ${date(2)}`);
+    expect(await t.calls('a')).toBe(455);
   });
 
   it('covers only from the first day the environment shows a call', async () => {
@@ -119,7 +120,7 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
 
   it('covers nothing when the last week shows nothing', async () => {
     const t = await open();
-    await t.run({ prod: { a: daily(90).slice(9) } });
+    await t.run({ prod: { a: daily(91).slice(9) } });
     expect((await t.state()).coveredFrom).toBeUndefined();
   });
 
@@ -130,21 +131,21 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
     'keeps the days of the last good read when the next one is %s',
     async (_n, faults, status) => {
       const t = await open();
-      await t.run({ prod: { a: daily(90) } });
+      await t.run({ prod: { a: daily(91) } });
       t.later(7);
-      await t.run({ prod: { a: daily(90, 1), b: daily(3) } }, faults);
+      await t.run({ prod: { a: daily(91, 1), b: daily(3) } }, faults);
       expect(await t.state()).toMatchObject({
         status,
-        coveredFrom: date(89),
-        lastDay: date(0),
+        coveredFrom: date(90),
+        lastDay: date(1),
       });
-      expect(await t.calls('a')).toBe(450);
+      expect(await t.calls('a')).toBe(455);
     },
   );
 
   it('remembers who was seen calling even in a read in part', async () => {
     const t = await open();
-    await t.run({ prod: { a: daily(90) } });
+    await t.run({ prod: { a: daily(91) } });
     t.later(7);
     await t.run({ prod: { b: daily(1) } }, { total: () => ({}) });
     expect((await t.store.lastSeen(ORG)).map(s => [s.proxy, s.date])).toEqual(
@@ -155,7 +156,7 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
 
   it('does not count days it never read as covered', async () => {
     const t = await open();
-    await t.run({ prod: { a: daily(90) } });
+    await t.run({ prod: { a: daily(91) } });
     t.later(24 * 100);
     const later = Array.from({ length: 90 }, (_, i) => ({
       date: new Date(NOW.getTime() + (100 - i) * DAY)
@@ -200,7 +201,7 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
 
   it('gives the sums of each window back from the day the data ends at', async () => {
     const t = await open();
-    await t.run({ prod: { a: daily(90, 2) } });
+    await t.run({ prod: { a: daily(91, 2) } });
     const sums = await t.store.windows(ORG, 'prod', date(0), [7, 30, 90]);
     expect(sums.get('a')).toEqual({
       '7': { requests: 14, errors: 7 },
@@ -213,7 +214,7 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
   it('keeps and counts today’s calls of a read proved through yesterday', async () => {
     const t = await open();
     const traffic = {
-      prod: { a: daily(90), b: daily(90), today: daily(1, 250) },
+      prod: { a: daily(91), b: daily(91), today: daily(1, 250) },
     };
     const run = () => t.run(traffic, {}, ['prod'], 2);
     await run();

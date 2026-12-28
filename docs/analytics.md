@@ -9,8 +9,8 @@ One `GET` per environment and page:
 `/v1/organizations/{org}/environments/{env}/stats/apiproxy` with `select=sum(message_count),sum(is_error)`,
 `timeUnit=day`, a `timeRange` in GMT, `sortby`, `limit` and `offset`
 ([stats.get](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.stats/get)),
-under the permission `apigee.environments.getStats`. Then one more request per range for the **total of the
-environment**, `…/stats/` with no dimension, over the days that were over ("Omit the dimension to return raw metrics
+under the permission `apigee.environments.getStats`. Before them, one request per range for the **total of the
+environment**, `…/stats/` with no dimension, over the same range ("Omit the dimension to return raw metrics
 for the entire organization and environment",
 [metrics API](https://docs.cloud.google.com/apigee/docs/api-platform/analytics/use-analytics-api-measure-api-program-performance)).
 
@@ -59,16 +59,17 @@ A verdict is given with the first and last covered day, the environment and the 
 - A row is read only when every day of it has both a count of calls and a count of errors, each a whole number written
   as text, on a day of the range asked, given once. Anything else refuses the whole environment.
 - A day outside the range refuses the answer: a `timestamp` that is not in milliseconds ends there.
-- The day that is not over is marked `partial`: its calls prove a use, its absence proves nothing. They are kept even
-  where the total proves the listing only through yesterday. The total does not cover today, so a listing cut today is
-  not seen: a proxy first called today can still read as without calls through yesterday. A range ending at midnight ends the day before.
+- **Never today.** "No call" is proved through yesterday at most, and every verdict says through which day. The day
+  that is not over is marked `partial`: its calls prove a use, its absence proves nothing.
+- The total is asked **before** the rows, over the same range. A day that was over must add up exactly. For today, rows
+  that hold less than the total had already counted mean that today was cut: the read is "partial" and nothing is
+  concluded until the next reading.
 - An empty answer, a total without proxies, an environment without any data or an empty range is "nothing was said",
   never "no traffic": the environment is unknown.
 - **The rows are compared with the total**, day by day, calls and errors. A difference means the listing is not whole,
   or changed while it was read: the read is "partial" and says on which day. So is it when the total cannot be read.
 - A listing that reaches `limit` (by rows or by days: what `limit` counts is not known), or has rows after a short
-  page, is whole only if the total proves it, and then only for the days that were over (proposed,
-  `docs/DECISIONS.md` › `usage.total-check`). Without that proof it is "partial". A row named `(other)` makes it
+  page, is whole only if the total proves it (proposed, `docs/DECISIONS.md` › `usage.total-check`). Without that proof it is "partial". A row named `(other)` makes it
   "partial" whatever the total.
 - Every "partial" says why.
 - A row named `(not set)` is no proxy.

@@ -106,3 +106,7 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   `unknown`, not unused.
 - `usage.last-attempt` (2026-12-28, #34): when the last read of an environment failed or was not whole, its verdicts
   are `unknown` at once, not after the tolerance; a run that fails as a whole (quota, outage) leaves them until it.
+- `usage.proved-day` (2026-12-28, #34): every verdict says through which day "no call" is proved, never the day of the
+  reading; the age checked against `toleranceHours` (36 by default) is that of the data, not of the reading. Today's
+  total is read before the rows: rows that hold less mean today was cut, and the environment is concluded from at the
+  next reading only.

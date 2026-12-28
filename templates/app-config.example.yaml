@@ -118,8 +118,8 @@ apigeeExplorer:
   # `apigee.environments.getStats`, and on Pay-as-you-go the Analytics add-on per environment.
   usage:
     enabled: false
-    # Hours after which a reading says nothing anymore.
-    toleranceHours: 24
+    # Hours after the end of the data read before it says nothing anymore.
+    toleranceHours: 36
 
   # Dormancy: usage windows, and YOUR rules. With no rule, usage is shown and nothing is classified.
   dormancy:
