@@ -341,6 +341,45 @@ describe('the finer points', () => {
     expect(t.warned()).not.toContain('not emitted');
   });
 
+  it.each([
+    // A small set loses up to 5, and no more than half: of 13 entities, 5.
+    [12, 7, 'full'],
+    [12, 6, 'delta'],
+  ])('from %i proxies to %i: %s', async (before, then, type) => {
+    let proxies = many(before);
+    const t = setup(async () => answer([space('payments')], proxies));
+    await t.run();
+    proxies = many(then);
+    await t.provider.run();
+    expect(t.last().type).toBe(type);
+  });
+
+  it('asks the catalog nothing with a ceiling of 100', async () => {
+    const existing = jest.fn(async () => {
+      throw new Error('down');
+    });
+    const t = setup(one([space('payments')], many(1)), {
+      maxRemovalPercent: 100,
+      existing,
+    });
+    await t.run();
+    expect(t.last().type).toBe('full');
+    expect(existing).not.toHaveBeenCalled();
+  });
+
+  it('lists twenty names and counts the others', async () => {
+    const t = setup(
+      one(
+        [space('payments')],
+        Array.from({ length: 23 }, (_, i) => proxy(`bad ${i}`, 'payments')),
+      ),
+    );
+    await t.run();
+    expect(t.warned()).toContain('"bad 19"');
+    expect(t.warned()).not.toContain('"bad 20"');
+    expect(t.warned()).toContain('and 3 more');
+  });
+
   it('compares references without regard to case', async () => {
     const t = setup(async () => answer([space('payments')], many(2)), {
       existing: async () =>
@@ -418,6 +457,11 @@ describe('only a complete and recent reading removes', () => {
       'the inventory is old',
       { freshness: { ...fresh(), warnings: ['outdated'] } },
       'outdated',
+    ],
+    [
+      'an environment holds old data',
+      { freshness: { ...fresh(), warnings: ['environments-stale'] } },
+      'environments-stale',
     ],
     [
       'the collector is off',

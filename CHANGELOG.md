@@ -34,6 +34,12 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   provider; run each publication once; then remove the previous grant. To go back before that removal, restore the
   variable. Leave the previous provider as it is for whatever else uses it.
 
+### Fixed
+
+- Catalog module: only `catalogProvider.enabled: false` unregisters the providers; a section without `enabled` or
+  misspelt leaves them idle, with an error, and the catalog keeps the entities (#196).
+- The collector no longer slows down on a very long queue of calls (#193).
+
 ## 2026-12-26
 
 ### Added

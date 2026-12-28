@@ -143,6 +143,7 @@ apigeeExplorer:
 
   # Optional catalog module: a System per Space of spaces.json and a Resource per proxy of it. Off; leave it off when
   # your catalog already has an entity per proxy.
+  # Once it has added entities, `enabled: false` is what has them removed; anything else leaves them.
   catalogProvider:
     enabled: false
     frequencyMinutes: 30

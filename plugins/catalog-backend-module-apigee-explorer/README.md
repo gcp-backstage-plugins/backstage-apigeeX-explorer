@@ -59,19 +59,25 @@ The module reads `GET /v1/inventory` of the backend plugin with a plugin-to-plug
 So a proxy deleted in Apigee and still named in `spaces.json` holds back **every removal** of its organisation until
 the name is taken out of the file (additions and updates go on). An environment that always fails does the same.
 
-**To remove more on purpose** (a Space retired, `spaces.json` emptied): set `maxRemovalPercent: 100`, restart, wait for
-a run, then set it back. To remove everything this module added: `enabled: false`, or uninstall it.
+**Above the ceiling, nothing is removed until somebody acts**: each run says so again and removes nothing, however
+long that lasts. **Retiring a whole Space** often goes past it, so plan it: take the Space out of `spaces.json`, set
+`maxRemovalPercent: 100`, restart, wait for one run (`frequencyMinutes`), check the catalog, then set the ceiling back
+and restart. While it is 100 an empty reading removes everything.
+
+To remove everything this module added: `enabled: false`, or uninstall it.
 
 ## Settings mistakes
 
 The catalog **deletes** the entities of a provider that is no longer registered
 ([`catalog.orphanProviderStrategy`](https://backstage.io/docs/features/software-catalog/configuration/), `delete` by
-default). So a mistake in `catalogProvider`, or in one organisation, keeps the providers registered and idle, with an
-error that names the key. (The backend plugin reads no organisation while one is faulty, so nothing is read until it is
-fixed; the entities stay.) What still removes: `enabled: false`, removing the `catalogProvider` section or its
-`enabled` key (an unset `${VARIABLE}` does that), removing or renaming an organisation. When the list of organisations
-itself cannot be read, the module logs an error: set `catalog.orphanProviderStrategy: keep` to keep the entities of an
-organisation that lost its provider.
+default). So the providers stay registered, idle, unless the section says `enabled: false`: an error names a mistake in
+`catalogProvider`, a section with no `enabled`, an unknown key that may be the section misspelt, or a fault in one
+organisation. (The backend plugin reads no organisation while one is faulty, so nothing is read until it is fixed; the
+entities stay.) `enabled` takes `true` or `false` written out: a `${VARIABLE}` gives a text, which is a mistake.
+
+What still removes: `enabled: false`, uninstalling the module, removing or renaming an organisation, or a missing
+`apigeeExplorer` section. When the list of organisations cannot be read, the module logs an error: set
+`catalog.orphanProviderStrategy: keep` to keep the entities of an organisation that lost its provider.
 
 An entity of the same reference from another location is not taken over: the catalog says so in its own log.
 

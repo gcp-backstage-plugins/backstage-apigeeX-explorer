@@ -24,9 +24,9 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
  * Optional catalog module: the Apigee EntityProvider (ADR 0005 §3). Off unless
  * `apigeeExplorer.catalogProvider.enabled`.
  *
- * The catalog deletes the entities of a provider that is no longer registered. So a mistake in the settings never
- * unregisters one: it stays, idle, and the mistake is said. Only an absent section or `enabled: false` (or nothing
- * saying `enabled`) registers none.
+ * The catalog deletes the entities of a provider that is no longer registered, and a section can be absent by a slip:
+ * misspelt, moved, or an unset variable. So the providers are registered, idle, in every case but the one way to say
+ * off, `enabled: false`. An idle provider reads nothing, adds nothing and removes nothing.
  *
  * @public
  */
@@ -54,22 +54,39 @@ export const catalogModuleApigeeExplorer = createBackendModule({
         discovery,
       }) {
         const raw = config.getOptional('apigeeExplorer');
-        const section = isObject(raw) ? raw.catalogProvider : undefined;
-        if (!isObject(raw) || section === undefined || section === null) return;
-        const enabled = isObject(section) ? section.enabled : section;
-        if (enabled === false) return;
-        const result = readApigeeExplorerConfig(raw);
-        if (!result.configured) return;
+        const result = isObject(raw)
+          ? readApigeeExplorerConfig(raw)
+          : undefined;
+        if (!isObject(raw) || !result?.configured) {
+          // No organisation can be named: nothing can be registered in their place.
+          logger.error(
+            `apigeeExplorer is missing or is no object: no catalog provider is registered, and the catalog deletes the entities one added before, unless ${ORPHANS} is set`,
+          );
+          return;
+        }
+        const section = raw.catalogProvider;
+        if (isObject(section) && section.enabled === false) return;
+
+        const settings = result.config.catalogProvider;
         const mistakes = result.issues.filter(
           i => i.section === 'catalogProvider',
         );
-        const settings = result.config.catalogProvider;
-        if (!mistakes.length && !settings.enabled) return;
-        for (const issue of mistakes) {
+        // Without the section, an unknown key beside it may be its name misspelt.
+        const said =
+          section === undefined
+            ? result.issues.filter(i => i.section === 'root')
+            : mistakes;
+        for (const issue of said) {
           logger.error(
             `${issue.path}: ${issue.message}. The catalog provider is idle, its entities stay.`,
           );
         }
+        if (section !== undefined && !mistakes.length && !settings.enabled) {
+          logger.error(
+            'apigeeExplorer.catalogProvider.enabled is not set: the catalog provider is idle, its entities stay. Write enabled: true, or enabled: false to have them removed.',
+          );
+        }
+        const on = settings.enabled && !mistakes.length;
 
         const list = Array.isArray(raw.organizations) ? raw.organizations : [];
         const names = list.map(o =>
@@ -96,7 +113,7 @@ export const catalogModuleApigeeExplorer = createBackendModule({
               `${issue.path}: ${issue.message}. The entities of "${name}" stay as they are.`,
             );
           }
-          const idle = mistakes.length > 0 || own.length > 0;
+          const idle = !on || own.length > 0;
           const location = `apigee-explorer:${name}`;
           catalog.addEntityProvider(
             new ApigeeEntityProvider({

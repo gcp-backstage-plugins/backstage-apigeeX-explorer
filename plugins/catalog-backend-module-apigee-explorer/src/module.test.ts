@@ -25,6 +25,9 @@ async function start(
   more: {
     features?: any[];
     mutation?: jest.Mock;
+    /** Keys beside `catalogProvider`, or the whole section instead. */
+    root?: object;
+    whole?: object;
   } = {},
 ) {
   const added: any[] = [];
@@ -59,12 +62,13 @@ async function start(
       ...(more.features ?? []),
       mockServices.rootConfig.factory({
         data: {
-          apigeeExplorer: {
+          apigeeExplorer: (more.whole ?? {
             organizations: organizations as any,
+            ...more.root,
             ...(catalogProvider === undefined
               ? {}
               : { catalogProvider: catalogProvider as any }),
-          },
+          }) as any,
         },
       }),
     ],
@@ -105,13 +109,53 @@ describe('catalogModuleApigeeExplorer', () => {
     ]);
   });
 
-  it.each([
-    undefined,
-    { enabled: false },
-    { enabled: false, frequencyMinutes: 'x' },
-    { frequencyMinutes: 5 },
-  ])('registers nothing with %o', async settings => {
-    expect((await start(settings)).names).toEqual([]);
+  // The one way to say off: the catalog then removes what the providers added.
+  it.each([{ enabled: false }, { enabled: false, frequencyMinutes: 'x' }])(
+    'registers nothing with %o',
+    async settings => {
+      expect((await start(settings)).names).toEqual([]);
+    },
+  );
+
+  // A key with no value is no key to Backstage.
+  it.each([undefined, null])(
+    'stays idle, without a word, with a section %s',
+    async settings => {
+      const t = await start(settings);
+      expect([t.names, t.scheduled, t.errors]).toEqual([BOTH, [], '']);
+    },
+  );
+
+  it.each<[string, unknown]>([
+    ['no enabled', { frequencyMinutes: 5 }],
+    ['nothing in it', {}],
+    ['false for a section', false],
+  ])('stays idle and says it with %s', async (_name, settings) => {
+    const t = await start(settings);
+    expect(t.names).toEqual(BOTH);
+    expect(t.scheduled).toEqual([]);
+    expect(t.errors).toContain('apigeeExplorer.catalogProvider');
+  });
+
+  it.each(['catalogprovider', 'catalogProviders', 'catalog_provider'])(
+    'stays idle and names a section written %s',
+    async key => {
+      const t = await start(undefined, undefined, {
+        root: { [key]: { enabled: true } },
+      });
+      expect(t.names).toEqual(BOTH);
+      expect(t.scheduled).toEqual([]);
+      expect(t.errors).toContain(`apigeeExplorer.${key}`);
+    },
+  );
+
+  it('says loudly that a missing apigeeExplorer keeps no entity', async () => {
+    const t = await start(undefined, undefined, { whole: { other: 1 } });
+    const none = await start(undefined, undefined, { whole: [] });
+    for (const { names, errors } of [t, none]) {
+      expect(names).toEqual([]);
+      expect(errors).toContain('catalog.orphanProviderStrategy: keep');
+    }
   });
 
   it('reads as often as said, each run bounded', async () => {
@@ -119,6 +163,8 @@ describe('catalogModuleApigeeExplorer', () => {
     expect(t.tasks[0]).toMatchObject({
       frequency: { minutes: 5 },
       timeout: { minutes: 10 },
+      // The backend plugin starts beside the catalog.
+      initialDelay: { seconds: 30 },
     });
   });
 
@@ -211,7 +257,7 @@ describe('a reading, through the module', () => {
       annotations: { 'backstage.io/managed-by-location': location },
     },
   });
-  const read = async (gone: number) => {
+  const read = async (gone: number, settings: object = {}) => {
     jest
       .spyOn(global, 'fetch')
       .mockImplementation(async () => new Response(JSON.stringify(inventory)));
@@ -221,6 +267,7 @@ describe('a reading, through the module', () => {
         enabled: true,
         emitUnassigned: true,
         defaultOwner: 'group:default/platform',
+        ...settings,
       },
       [{ name: 'org-a', environments: ['env-a'] }],
       {
@@ -258,6 +305,10 @@ describe('a reading, through the module', () => {
     expect(applied.entities[2].entity.spec.owner).toBe(
       'group:default/platform',
     );
+  });
+
+  it('takes the ceiling of the settings', async () => {
+    expect((await read(8, { maxRemovalPercent: 90 })).type).toBe('full');
   });
 
   it('keeps what a reading would remove past the ceiling', async () => {
