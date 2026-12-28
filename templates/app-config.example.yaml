@@ -146,6 +146,8 @@ apigeeExplorer:
   catalogProvider:
     enabled: false
     frequencyMinutes: 30
+    # The share of its entities one reading may remove, in percent (the module's README).
+    maxRemovalPercent: 20
     # The proxies in no Space too, owned by defaultOwner.
     emitUnassigned: false
     # defaultOwner: <owner-entity-ref>

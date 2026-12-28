@@ -36,6 +36,7 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
     enabled: false,
     frequencyMinutes: 30,
     emitUnassigned: false,
+    maxRemovalPercent: 20,
   },
   // Off: whoever writes a catalog entity would otherwise set one (ADR 0005).
   annotations: { lifecycleExceptions: false },

@@ -209,6 +209,11 @@ export interface Config {
        * @default false
        */
       emitUnassigned?: boolean;
+      /**
+       * The share of its entities one reading may remove, in percent; 100 removes any, the last one included.
+       * @default 20
+       */
+      maxRemovalPercent?: number;
       /** Their owner, an entity reference; required with `emitUnassigned`. */
       defaultOwner?: string;
     };

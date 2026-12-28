@@ -279,3 +279,15 @@ otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" fo
   - with the setting on, an exception counts only for a proxy placed in the entity's own Space, and two different
     classes there give none (`checkAnnotationClaims` of `-common`);
   - the refresh period is `schedules.spaces`, shared with `spaces.json`.
+
+## Amendment 2026-12-28 (LOT-016, issue #25): what the provider removes
+
+- Only a complete, recent reading removes an entity; a partial or old one adds and updates. One run removes at most
+  `catalogProvider.maxRemovalPercent` of its entities, and an empty reading removes nothing unless that is 100
+  (**proposed**, default 20).
+- A mistake in the settings leaves the providers registered and idle, so that the catalog deletes nothing.
+
+**Proposed, awaiting the operator** (open question "Systems for an adopter that already has one entity per proxy"): a
+later option of the provider, "Systems only", off by default, that emits the `System` of each Space with
+`apigee.googleapis.com/space` and no `Resource`. Not built.
+

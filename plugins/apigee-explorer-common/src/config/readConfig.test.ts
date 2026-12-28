@@ -68,6 +68,7 @@ describe('readApigeeExplorerConfig', () => {
         enabled: false,
         frequencyMinutes: 30,
         emitUnassigned: false,
+        maxRemovalPercent: 20,
       },
       annotations: { lifecycleExceptions: false },
     });
@@ -881,6 +882,7 @@ describe('the catalog provider settings', () => {
       enabled: false,
       frequencyMinutes: 30,
       emitUnassigned: false,
+      maxRemovalPercent: 20,
     });
   });
 
@@ -890,6 +892,7 @@ describe('the catalog provider settings', () => {
       frequencyMinutes: 5,
       emitUnassigned: true,
       defaultOwner: 'group:default/platform',
+      maxRemovalPercent: 100,
     };
     expect(readProvider(settings).config.catalogProvider).toEqual(settings);
     expect(readProvider(settings).issues).toEqual([]);
@@ -900,6 +903,7 @@ describe('the catalog provider settings', () => {
     [{ enabled: true, frequencyMinutes: 0 }, 'frequencyMinutes'],
     [{ enabled: true, emitUnassigned: true }, 'defaultOwner'],
     [{ enabled: true, other: 1 }, 'other'],
+    [{ enabled: true, maxRemovalPercent: 101 }, 'maxRemovalPercent'],
   ])('refuses %o, and stays off', (settings, key) => {
     const result = readProvider(settings);
     expect(result.issues.map(i => i.path)).toContain(

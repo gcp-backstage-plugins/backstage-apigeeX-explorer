@@ -844,7 +844,13 @@ export function readApigeeExplorerConfig(
       if (!o) return out;
       r.keys(
         o,
-        ['enabled', 'frequencyMinutes', 'emitUnassigned', 'defaultOwner'],
+        [
+          'enabled',
+          'frequencyMinutes',
+          'emitUnassigned',
+          'maxRemovalPercent',
+          'defaultOwner',
+        ],
         p,
       );
       for (const k of ['enabled', 'emitUnassigned'] as const) {
@@ -858,6 +864,11 @@ export function readApigeeExplorerConfig(
         out.frequencyMinutes =
           r.int(o.frequencyMinutes, `${p}.frequencyMinutes`, 1) ??
           out.frequencyMinutes;
+      }
+      if (o.maxRemovalPercent !== undefined) {
+        out.maxRemovalPercent =
+          r.int(o.maxRemovalPercent, `${p}.maxRemovalPercent`, 0, 100) ??
+          out.maxRemovalPercent;
       }
       if (o.defaultOwner !== undefined) {
         out.defaultOwner = r.string(o.defaultOwner, `${p}.defaultOwner`);

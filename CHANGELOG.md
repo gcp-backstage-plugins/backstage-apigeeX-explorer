@@ -21,7 +21,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 - The catalog module, **off by default** (`apigeeExplorer.catalogProvider.enabled`), now emits a `System` per Space of
   `spaces.json` and a `Resource` per proxy of it ([what it emits](plugins/catalog-backend-module-apigee-explorer/README.md),
-  #25). It replaces them only after a complete read.
+  #25). Only a complete, recent reading removes an entity, never most of them at once, and a mistake in its settings
+  removes none.
 
 ### Changed
 

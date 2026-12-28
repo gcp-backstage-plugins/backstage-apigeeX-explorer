@@ -176,6 +176,8 @@ export interface ApigeeExplorerConfig {
     enabled: boolean;
     frequencyMinutes: number;
     emitUnassigned: boolean;
+    /** The share of its entities one reading may remove; 100 removes any. */
+    maxRemovalPercent: number;
     /** The owner of the proxies in no Space, needed with `emitUnassigned`. */
     defaultOwner?: string;
   };

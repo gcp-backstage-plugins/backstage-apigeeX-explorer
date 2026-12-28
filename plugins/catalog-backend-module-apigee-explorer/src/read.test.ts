@@ -30,13 +30,15 @@ it('reads the inventory of the backend plugin with a token for it', async () => 
   );
   expect(init.headers.authorization).toMatch(/^Bearer .+/);
   expect(init.redirect).toBe('error');
+  // A backend that never answers does not hold the task.
+  expect(init.signal).toBeInstanceOf(AbortSignal);
   expect(t.token).toHaveBeenCalledWith(
     expect.objectContaining({ targetPluginId: 'apigee-explorer' }),
   );
 });
 
 it.each([
-  ['refused', new Response('{}', { status: 403 })],
+  ['refused', new Response(JSON.stringify(body), { status: 403 })],
   ['of another shape', new Response('{"status":"ok"}')],
   ['not JSON', new Response('<html>')],
 ])('fails on an answer %s', async (_name, response) => {
