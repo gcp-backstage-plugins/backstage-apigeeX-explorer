@@ -158,6 +158,12 @@ export function generateOpenApi(): string {
         [pathParameter('id', 'Space identifier.'), organization, ...paging],
         ['400', '404'],
       ),
+      '/v1/usage/proxies/{name}': operation(
+        'The traffic of one proxy, per environment.',
+        usageResponseSchema,
+        [pathParameter('name', 'Proxy name, exact.'), organization],
+        ['400'],
+      ),
       '/v1/usage/candidates': operation(
         'The proxies a dormancy rule names in some environment, oldest last call first, with every environment they are in.',
         usageResponseSchema,

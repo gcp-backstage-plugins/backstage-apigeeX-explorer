@@ -774,8 +774,18 @@ export const usageResponseSchema = z.object({
   ),
   environments: z.array(usageEnvironment),
   proxies: z.array(
-    z.object({ name: z.string(), environments: z.array(usageVerdict) }),
+    z.object({
+      name: z.string(),
+      /**
+       * Whether it may be looked at for removal: a rule names it somewhere, and everything needed was read,
+       * recently, everywhere it is deployed.
+       */
+      candidate: z.boolean(),
+      environments: z.array(usageVerdict),
+    }),
   ),
+  /** When the oldest part of the inventory used was read. */
+  inventoryReadAt: z.string().optional(),
   /** `partial`: proxies may be missing from the inventory. */
   inventory: z.enum(['complete', 'partial']),
   undefinedExceptionClasses: z.array(

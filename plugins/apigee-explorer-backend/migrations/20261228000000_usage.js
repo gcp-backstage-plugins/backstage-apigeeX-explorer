@@ -26,6 +26,8 @@ exports.up = async function up(knex) {
     table.timestamp('read_at', { useTz: true });
     table.text('last_day');
     table.text('covered_from');
+    // The last attempt, whatever it gave: the environment waiting the longest is read first.
+    table.timestamp('tried_at', { useTz: true });
     table.primary(['organization', 'environment']);
   });
   await knex.schema.createTable('apigee_usage_seen', table => {

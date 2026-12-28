@@ -166,7 +166,11 @@ export interface ApigeeExplorerConfig {
     allowedSubjects: string[];
   };
   /** The traffic of the proxies (Apigee Analytics). Off unless `enabled`: it needs a permission of its own. */
-  usage: { enabled: boolean; toleranceHours: number };
+  usage: {
+    enabled: boolean;
+    toleranceHours: number;
+    inventoryMaxAgeHours: number;
+  };
   dormancy: {
     windows: number[];
     rules: DormancyRule[];

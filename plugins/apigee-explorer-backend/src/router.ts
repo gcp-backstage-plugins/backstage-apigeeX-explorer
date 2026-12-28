@@ -10,7 +10,7 @@ import type {
 } from '@backstage/backend-plugin-api';
 import { InputError, NotAllowedError, NotFoundError } from '@backstage/errors';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
-import { candidates, TRAFFIC, usageReport } from './service/usage';
+import { TRAFFIC, usageReport } from './service/usage';
 import type { UsageStore } from './store/usageStore';
 import {
   ApigeeExplorerConfig,
@@ -29,7 +29,7 @@ import {
   Sources,
   spaceDriftResponseSchema,
   usageResponseSchema,
-  UsageProxy,
+  DormancySeverity,
   spaceMatrixResponseSchema,
   spacesResponseSchema,
   SpacesDocument,
@@ -720,12 +720,13 @@ export function createRouter(options: RouterOptions): Router {
   /** The traffic of the proxies `names` picks, or why there is none. */
   async function usage(
     query: z.infer<typeof listQuery>,
+    route: 'matrix' | 'proxy',
     pick: (view: OrganizationView) => ReadonlySet<string>,
-    list: (proxies: UsageProxy[]) => UsageProxy[] = proxies => proxies,
+    lowest?: DormancySeverity,
   ) {
     const organization = selectOrganization(query.organization);
     const seen = capture();
-    const loaded = await load(seen, organization, 'matrix');
+    const loaded = await load(seen, organization, route);
     const rules = (config?.dormancy.rules ?? []).map(
       ({ id, windowDays, severity }) => ({ id, windowDays, severity }),
     );
@@ -746,31 +747,53 @@ export function createRouter(options: RouterOptions): Router {
     if (!organization) return { status: 'not-configured' as const, ...nothing };
     if (!storage.usage) return { status: 'unavailable' as const, ...nothing };
     const { view } = loaded;
-    if (!view) return { status: 'collecting' as const, ...nothing };
+    if (!view) {
+      const status =
+        loaded.status === 'unavailable' ? 'unavailable' : 'collecting';
+      return { status: status as 'unavailable' | 'collecting', ...nothing };
+    }
+    // A source that is late or lost may hold an exception nobody sees: nothing is concluded then.
+    const { spaces, annotations } = seen.sources;
+    const claims = seen.claimsOf(organization.name);
+    const exceptionsRead =
+      ['ok', 'not-configured'].includes(spaces.status) &&
+      ['ok', 'off'].includes(annotations.status) &&
+      !(
+        config.annotations.lifecycleExceptions &&
+        claims &&
+        seen.catalog?.annotations?.warnings.some(
+          w => w.code === 'invalid-lifecycle-exception',
+        )
+      );
+    const { offset, limit } = pageOf([], query).page;
     const report = await usageReport({
       config,
       organization: organization.name,
       view,
       store: storage.usage,
       names: pick(view),
+      exceptionsRead,
+      lowest,
+      offset,
+      limit,
       now: now(),
     });
-    const { items, page } = pageOf(list(report.proxies), query);
     return {
       ...nothing,
       status: 'ok' as const,
       environments: report.environments,
-      proxies: items,
-      inventory: loaded.freshness?.coverage ?? 'partial',
+      proxies: report.proxies,
+      inventory: report.inventory,
+      inventoryReadAt: report.inventoryReadAt,
       undefinedExceptionClasses: report.undefinedExceptionClasses,
-      page,
+      page: { limit, offset, total: report.total },
     };
   }
 
   get('/v1/spaces/:id/usage', usageResponseSchema, async req => {
     const query = input(listQuery, req.query);
     const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
-    return usage(query, view => {
+    return usage(query, 'matrix', view => {
       const space = view.spaces.get(id);
       if (!space) throw new NotFoundError('Unknown Space');
       return new Set(
@@ -779,12 +802,25 @@ export function createRouter(options: RouterOptions): Router {
     });
   });
 
+  get('/v1/usage/proxies/:name', usageResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const name = input(z.string().min(1).max(255), req.params.name, 'name');
+    return usage(query, 'proxy', () => new Set([name]));
+  });
+
   get('/v1/usage/candidates', usageResponseSchema, async req => {
     const { severity, ...query } = input(usageQuery, req.query);
     return usage(
       query,
-      view => new Set(view.proxyRows.keys()),
-      proxies => candidates(proxies, severity ?? 'info'),
+      'proxy',
+      view =>
+        new Set([
+          ...view.proxyRows.keys(),
+          ...(view.stored.snapshot.notCheckedDeployments ?? []).map(
+            d => d.name,
+          ),
+        ]),
+      severity ?? 'info',
     );
   });
 

@@ -87,8 +87,24 @@ function assignments(view: OrganizationView): UsageException[] {
 export interface UsageReport {
   environments: UsageResponse['environments'];
   proxies: UsageProxy[];
+  /** The proxies found, of which `proxies` is the page. */
+  total: number;
+  inventoryReadAt: string;
+  inventory: 'complete' | 'partial';
   undefinedExceptionClasses: UsageResponse['undefinedExceptionClasses'];
 }
+
+/** Proxies classified at a time: what is held does not grow with the organisation. */
+const CHUNK = 250;
+const QUERIES = 4;
+const HOUR_MS = 3_600_000;
+const UNREAD = new Set([
+  'not-read',
+  'analytics-unavailable',
+  'partial-read',
+  'usage-run-stale',
+  'read-date-invalid',
+]);
 
 export async function usageReport(options: {
   config: ApigeeExplorerConfig;
@@ -97,21 +113,64 @@ export async function usageReport(options: {
   store: UsageStore;
   /** The proxies asked about. */
   names: ReadonlySet<string>;
+  /** Whether the exceptions of `spaces.json` and of the catalog were all read. */
+  exceptionsRead: boolean;
+  /** Only the candidates of at least this severity, those silent the longest first. */
+  lowest?: DormancySeverity;
+  offset: number;
+  limit: number;
   now: Date;
 }): Promise<UsageReport> {
-  const { config, organization, view, store, names, now } = options;
+  const { config, organization, view, store, names, now, offset, limit } =
+    options;
   const { snapshot, staleEnvironments } = view.stored;
-  const deployments = [
+  const environments = view.columns;
+  const inventoryReadAt = [snapshot, ...staleEnvironments]
+    .map(e => e.collectedAt)
+    .reduce((a, b) => (b < a ? b : a));
+  const inventory =
+    snapshot.coverage === 'complete' ? 'complete' : ('partial' as const);
+  // Why nothing at all can be concluded from the absence of calls.
+  let doubt: string | undefined;
+  if (!options.exceptionsRead) doubt = 'exceptions-not-read';
+  else if (
+    now.getTime() - Date.parse(inventoryReadAt) >
+    config.usage.inventoryMaxAgeHours * HOUR_MS
+  ) {
+    doubt = 'inventory-too-old';
+  } else if (inventory === 'partial') doubt = 'inventory-partial';
+
+  const deployments = new Map<
+    string,
+    Array<{ environment: string; proxy: string; deployStartTime?: string }>
+  >();
+  const seenDeployed = new Set<string>();
+  for (const d of [
     ...snapshot.deployments,
     ...staleEnvironments.flatMap(e => e.deployments),
-  ]
-    .filter(d => d.kind === 'proxy')
-    .map(d => ({
+  ]) {
+    if (d.kind !== 'proxy' || !names.has(d.name)) continue;
+    seenDeployed.add(`${d.environment}\n${d.name}`);
+    const of = deployments.get(d.name) ?? [];
+    deployments.set(d.name, of);
+    of.push({
       environment: d.environment,
       proxy: d.name,
       deployStartTime: d.deployStartTime,
-    }));
-  const environments = view.columns;
+    });
+  }
+  const notChecked = new Map<string, string[]>();
+  for (const d of snapshot.notCheckedDeployments ?? []) {
+    if (!names.has(d.name)) continue;
+    if (seenDeployed.has(`${d.environment}\n${d.name}`)) continue;
+    notChecked.set(d.name, [...(notChecked.get(d.name) ?? []), d.environment]);
+  }
+  const found = [
+    ...new Set([...deployments.keys(), ...notChecked.keys()]),
+  ].sort((a, b) => (a < b ? -1 : 1));
+  // Without a filter only the page is computed.
+  const wanted = options.lowest ? found : found.slice(offset, offset + limit);
+
   const reads = new Map(
     (await store.runs(organization)).map(r => [r.environment, r]),
   );
@@ -119,70 +178,186 @@ export async function usageReport(options: {
     read?.lastDay && read.coveredFrom
       ? daysFrom(read.coveredFrom, read.lastDay)
       : 0;
-
-  const series: UsageSeries[] = [];
   const windows = windowsOf(config);
-  for (const environment of environments) {
-    const read = reads.get(environment);
-    const days = covered(read);
-    if (read?.status !== 'ok' || !days) continue;
-    // The covered days are a window of their own: no sum straddles their start.
-    const all = [...new Set([...windows, days])].sort((a, b) => a - b);
-    series.push(
-      ...asSeries(
-        environment,
-        read.lastDay!,
-        all,
-        await store.windows(organization, environment, read.lastDay!, all),
-      ),
+  const sums = new Map<
+    string,
+    { all: number[]; of: Map<string, Record<string, UsageWindow>> }
+  >();
+  const readable = environments.filter(e => {
+    const read = reads.get(e);
+    return read?.status === 'ok' && covered(read) > 0;
+  });
+  // A few at a time: the pool of the database is shared with every other request.
+  for (let at = 0; at < readable.length; at += QUERIES) {
+    await Promise.all(
+      readable.slice(at, at + QUERIES).map(async environment => {
+        const read = reads.get(environment)!;
+        // The covered days are a window of their own: no sum straddles their start.
+        const all = [...new Set([...windows, covered(read)])].sort(
+          (a, b) => a - b,
+        );
+        sums.set(environment, {
+          all,
+          of: await store.windows(
+            organization,
+            environment,
+            read.lastDay!,
+            all,
+            options.lowest ? undefined : wanted,
+          ),
+        });
+      }),
     );
   }
-
-  const result = classifyUsage({
-    deployments: deployments.filter(d => names.has(d.proxy)),
-    runs: [...reads.values()].map(read => {
-      const readAt = read.readAt ?? now.toISOString();
-      const end = read.lastDay
-        ? Math.min(Date.parse(readAt), Date.parse(`${read.lastDay}T23:59:00Z`))
-        : Date.parse(readAt);
-      return {
-        environment: read.environment,
-        status: read.status,
-        dataCoverageDays: read.status === 'ok' ? covered(read) : 0,
-        lastRunAt: readAt,
-        dataThrough: new Date(end).toISOString(),
-      };
-    }),
-    series,
-    lastSeen: await store.lastSeen(organization),
-    windows: config.dormancy.windows,
-    rules: config.dormancy.rules,
-    exceptions: config.dormancy.exceptions,
-    assignments: assignments(view),
-    toleranceHours: config.usage.toleranceHours,
-    now,
-  });
-
-  const severity = new Map(config.dormancy.rules.map(r => [r.id, r.severity]));
-  const proxies = new Map<string, UsageProxy['environments']>();
-  for (const verdict of result.verdicts) {
-    const { proxy, ...rest } = verdict;
-    const read = reads.get(verdict.environment);
-    const of = proxies.get(proxy) ?? [];
-    proxies.set(proxy, of);
-    of.push({
-      ...rest,
-      severity: severity.get(verdict.status),
-      ...(verdict.dataCoverageDays
-        ? {
-            from: read?.coveredFrom,
-            to: read?.lastDay,
-            readAt: read?.readAt,
-          }
-        : {}),
-    });
+  const lastSeen = new Map<
+    string,
+    Awaited<ReturnType<UsageStore['lastSeen']>>
+  >();
+  for (const call of await store.lastSeen(
+    organization,
+    options.lowest ? undefined : wanted,
+  )) {
+    const of = lastSeen.get(call.proxy) ?? [];
+    lastSeen.set(call.proxy, of);
+    of.push(call);
   }
-  const column = (environment: string) => environments.indexOf(environment);
+  const assigned = assignments(view);
+  const runs = [...reads.values()].map(read => {
+    const readAt = read.readAt ?? now.toISOString();
+    const end = read.lastDay
+      ? Math.min(Date.parse(readAt), Date.parse(`${read.lastDay}T23:59:00Z`))
+      : Date.parse(readAt);
+    return {
+      environment: read.environment,
+      status: read.status,
+      dataCoverageDays: read.status === 'ok' ? covered(read) : 0,
+      lastRunAt: readAt,
+      dataThrough: new Date(end).toISOString(),
+    };
+  });
+  const severity = new Map(config.dormancy.rules.map(r => [r.id, r.severity]));
+  const column = (environment: string) => {
+    const at = environments.indexOf(environment);
+    return at < 0 ? environments.length : at;
+  };
+
+  const classify = (chunk: string[]) => {
+    const inChunk = new Set(chunk);
+    const result = classifyUsage({
+      deployments: chunk.flatMap(name => deployments.get(name) ?? []),
+      runs,
+      series: [...sums].flatMap(([environment, { all, of }]) =>
+        asSeries(
+          environment,
+          reads.get(environment)!.lastDay!,
+          all,
+          new Map(
+            chunk.flatMap(name => {
+              const one = of.get(name);
+              return one ? [[name, one] as const] : [];
+            }),
+          ),
+        ),
+      ),
+      lastSeen: chunk.flatMap(name => lastSeen.get(name) ?? []),
+      windows: windows,
+      rules: config.dormancy.rules,
+      exceptions: config.dormancy.exceptions,
+      assignments: assigned.filter(a => inChunk.has(a.proxy)),
+      toleranceHours: config.usage.toleranceHours,
+      now,
+    });
+    const of = new Map<string, UsageProxy['environments']>(
+      chunk.map(name => [name, []]),
+    );
+    for (const verdict of result.verdicts) {
+      const { proxy, ...rest } = verdict;
+      const read = reads.get(verdict.environment);
+      // No figure for what was not read: a window longer than the days covered is not "0 calls".
+      const readDays = UNREAD.has(verdict.reason ?? '')
+        ? 0
+        : verdict.dataCoverageDays;
+      const figures = Object.fromEntries(
+        Object.entries(verdict.windows).filter(([w]) => Number(w) <= readDays),
+      );
+      of.get(proxy)!.push({
+        ...rest,
+        windows: figures,
+        ...(doubt
+          ? {
+              status: 'unknown' as const,
+              reason: doubt,
+              silencedRule: undefined,
+            }
+          : {}),
+        severity: doubt ? undefined : severity.get(verdict.status),
+        ...(verdict.dataCoverageDays
+          ? {
+              from: read?.coveredFrom,
+              to: read?.lastDay,
+              readAt: read?.readAt,
+            }
+          : {}),
+      });
+    }
+    const proxies: UsageProxy[] = chunk.map(name => {
+      for (const environment of notChecked.get(name) ?? []) {
+        of.get(name)!.push({
+          environment,
+          status: 'unknown',
+          reason: 'environment-not-read',
+          lastCallDate: null,
+          dataCoverageDays: 0,
+          windows: {},
+        });
+      }
+      const verdicts = of
+        .get(name)!
+        .sort(
+          (a, b) =>
+            column(a.environment) - column(b.environment) ||
+            a.environment.localeCompare(b.environment),
+        );
+      return {
+        name,
+        candidate:
+          verdicts.some(e => e.severity !== undefined) &&
+          verdicts.every(e => e.status !== 'unknown'),
+        environments: verdicts,
+      };
+    });
+    return { proxies, undefinedClasses: result.undefinedExceptionClasses };
+  };
+
+  let proxies: UsageProxy[] = [];
+  const undefinedClasses: UsageResponse['undefinedExceptionClasses'] = [];
+  let total = found.length;
+  if (options.lowest) {
+    const kept: Array<{ name: string; last: string }> = [];
+    for (let at = 0; at < wanted.length; at += CHUNK) {
+      const chunk = classify(wanted.slice(at, at + CHUNK));
+      undefinedClasses.push(...chunk.undefinedClasses);
+      kept.push(...candidates(chunk.proxies, options.lowest));
+      // Classifying holds the only thread: other requests pass between two chunks.
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    kept.sort((a, b) =>
+      a.last === b.last
+        ? a.name.localeCompare(b.name)
+        : a.last.localeCompare(b.last),
+    );
+    total = kept.length;
+    const page = kept.slice(offset, offset + limit).map(k => k.name);
+    const computed = new Map(
+      classify(page).proxies.map(p => [p.name, p] as const),
+    );
+    proxies = page.map(name => computed.get(name)!);
+  } else {
+    const all = classify(wanted);
+    undefinedClasses.push(...all.undefinedClasses);
+    proxies = all.proxies;
+  }
+
   return {
     environments: environments.map(environment => {
       const read = reads.get(environment);
@@ -197,37 +372,29 @@ export async function usageReport(options: {
         because: read.because,
       };
     }),
-    proxies: [...proxies]
-      .map(([name, of]) => ({
-        name,
-        environments: of.sort(
-          (a, b) => column(a.environment) - column(b.environment),
-        ),
-      }))
-      .sort((a, b) => (a.name < b.name ? -1 : 1)),
-    undefinedExceptionClasses: result.undefinedExceptionClasses,
+    proxies,
+    total,
+    inventoryReadAt,
+    inventory,
+    undefinedExceptionClasses: undefinedClasses,
   };
 }
 
-/** The proxies a rule of at least `lowest` names somewhere, those silent the longest first. */
-export function candidates(
-  proxies: UsageProxy[],
-  lowest: DormancySeverity,
-): UsageProxy[] {
+/** The candidates a rule of at least `lowest` names somewhere, with their last call. */
+function candidates(proxies: UsageProxy[], lowest: DormancySeverity) {
   const rank = (s: DormancySeverity) => SEVERITIES.indexOf(s);
-  const last = (p: UsageProxy) =>
-    p.environments
-      .map(e => e.lastCallDate ?? '')
-      .reduce((a, b) => (a > b ? a : b), '');
   return proxies
-    .filter(p =>
-      p.environments.some(
-        e => e.severity !== undefined && rank(e.severity) >= rank(lowest),
-      ),
+    .filter(
+      p =>
+        p.candidate &&
+        p.environments.some(
+          e => e.severity !== undefined && rank(e.severity) >= rank(lowest),
+        ),
     )
-    .sort((a, b) =>
-      last(a) === last(b)
-        ? a.name.localeCompare(b.name)
-        : last(a).localeCompare(last(b)),
-    );
+    .map(p => ({
+      name: p.name,
+      last: p.environments
+        .map(e => e.lastCallDate ?? '')
+        .reduce((a, b) => (a > b ? a : b), ''),
+    }));
 }

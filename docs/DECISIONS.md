@@ -110,3 +110,7 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   reading; the age checked against `toleranceHours` (36 by default) is that of the data, not of the reading. Today's
   total is read before the rows: rows that hold less mean today was cut, and the environment is concluded from at the
   next reading only.
+- `usage.candidate` (2026-12-28, #34): a proxy is a candidate only when everything needed was read, recently,
+  everywhere it is deployed: an environment not read, a partial inventory, an inventory older than
+  `usage.inventoryMaxAgeHours` (36 by default) or exceptions not all read make it `unknown`. One refused environment
+  therefore leaves no candidate at all.

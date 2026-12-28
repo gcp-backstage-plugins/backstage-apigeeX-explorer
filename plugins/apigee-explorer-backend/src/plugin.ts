@@ -220,7 +220,22 @@ export function createApigeeExplorerPlugin(
                           snapshot?.environments.map(e => e.environment) ?? []
                         );
                       },
-                      windowDays: Math.max(...windowsOf(loaded)),
+                      windows: windowsOf(loaded),
+                      proxiesOf: async organization => {
+                        const stored = await snapshots.getStored(
+                          organization.name,
+                        );
+                        const { snapshot } = stored;
+                        if (!snapshot) return [];
+                        return [
+                          ...snapshot.proxies.map(x => x.name),
+                          ...snapshot.unlisted,
+                          ...snapshot.deployments.map(d => d.name),
+                          ...(snapshot.notCheckedDeployments ?? []).map(
+                            d => d.name,
+                          ),
+                        ];
+                      },
                       logger,
                     });
                   }

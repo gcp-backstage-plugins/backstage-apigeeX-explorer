@@ -120,6 +120,8 @@ apigeeExplorer:
     enabled: false
     # Hours after the end of the data read before it says nothing anymore.
     toleranceHours: 36
+    # Hours after which the stored inventory is too old to call a proxy unused.
+    inventoryMaxAgeHours: 36
 
   # Dormancy: usage windows, and YOUR rules. With no rule, usage is shown and nothing is classified.
   dormancy:

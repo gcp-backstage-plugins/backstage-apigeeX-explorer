@@ -169,6 +169,12 @@ export interface Config {
        * @default 36
        */
       toleranceHours?: number;
+      /**
+       * Hours after which the stored inventory is too old to call a proxy unused.
+       * @visibility backend
+       * @default 36
+       */
+      inventoryMaxAgeHours?: number;
     };
 
     /** Dormancy classification. No rule and no exception class is built in. */

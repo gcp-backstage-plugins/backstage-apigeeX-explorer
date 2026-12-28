@@ -52,6 +52,23 @@ An API with no data for a day, for lack of retention or of the add-on, answers l
   last 7 days, nothing is;
 - a read that failed or is not whole adds no day and removes none; the days it skips are never covered.
 
+The last call of a proxy that left the inventory is kept 180 days.
+
+## A candidate needs everything
+
+A proxy is a `candidate` for removal only when a rule names it somewhere and **everything needed was read, recently,
+everywhere it is deployed** (proposed, `docs/DECISIONS.md` › `usage.candidate`). Otherwise its verdicts are
+`unknown`, with the reason:
+
+- it is deployed in an environment the inventory did not read (not configured, refused, failed):
+  `environment-not-read`, with the name of the environment;
+- the inventory may miss proxies or deployments: `inventory-partial`;
+- its oldest part is older than `usage.inventoryMaxAgeHours` (36): `inventory-too-old`;
+- `spaces.json` or the catalog annotations were not all read, or an exception set by annotation is not valid:
+  `exceptions-not-read`, since an exception nobody sees would protect nothing.
+
+A window longer than the days read has no figure at all: never "0 calls".
+
 A verdict is given with the first and last covered day, the environment and the time of the reading.
 
 ## A number only when one was read
@@ -89,3 +106,10 @@ organisation ([#175](https://github.com/gcp-backstage-plugins/backstage-apigeeX-
 - what a row named `(other)` is;
 - whether results are sampled, and whether the total of an environment always equals the sum of its rows;
 - the status and body of an exhausted quota beyond HTTP 429.
+
+## Size
+
+Measured on PostgreSQL 16 with 30 environments, 5,000 proxies and 90 days of calls (13.5 million rows, 1.9 GB): a
+page of 100 proxies of a Space answers in under half a second, a page of 1,000 in about 3 s, and the candidates of the
+whole organization in about 9 s, the process growing by about 0.6 GB (measured inside the test runner). The database
+adds the days up and proxies are judged 250 at a time.

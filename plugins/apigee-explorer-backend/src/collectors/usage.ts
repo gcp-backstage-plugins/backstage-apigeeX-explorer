@@ -21,6 +21,7 @@ import { dayText, UsageStore } from '../store/usageStore';
 export const USAGE_TASK_ID = 'usage';
 const LOCK_NAME = 'apigee-explorer:usage';
 const DAY_MS = 86_400_000;
+const ENVIRONMENT_TIMEOUT_MS = 10 * 60_000;
 
 export interface UsageCollection {
   knex: Knex;
@@ -29,15 +30,19 @@ export interface UsageCollection {
   organizations: OrganizationConfig[];
   /** The environments of an organisation: those configured, or those of the stored inventory. */
   environmentsOf(organization: OrganizationConfig): Promise<string[]>;
-  /** The longest window a rule or the page asks for. */
-  windowDays: number;
+  /** The windows the rules and the page ask for. */
+  windows: number[];
+  /** The proxies of the stored inventory; empty when there is none. */
+  proxiesOf(organization: OrganizationConfig): Promise<string[]>;
+  /** The time one environment may take. */
+  environmentTimeoutMs?: number;
   everyMinutes: number;
   logger: LoggerService;
   signal?: AbortSignal;
   now?: () => Date;
 }
 
-/** One environment: read and stored, or recorded as not read. Anything else goes up and ends the run. */
+/** One environment: read and stored, or recorded as not read. Anything else goes up. */
 async function readOne(
   run: UsageCollection,
   organization: string,
@@ -47,7 +52,7 @@ async function readOne(
   const { store, source, logger } = run;
   const now = (run.now ?? (() => new Date()))();
   // As many whole days as the longest window, before today.
-  const longest = now.getTime() - run.windowDays * DAY_MS;
+  const longest = now.getTime() - Math.max(...run.windows) * DAY_MS;
   // The day before the last one again: its data may have been late.
   const again = lastDay ? Date.parse(`${lastDay}T00:00:00Z`) - DAY_MS : longest;
   const from = new Date(Math.max(longest, again));
@@ -55,7 +60,11 @@ async function readOne(
     const read = await source.collectUsage(organization, environment, {
       from,
       to: now,
-      signal: run.signal,
+      // A time of its own: a slow environment leaves the others theirs.
+      signal: AbortSignal.any([
+        ...(run.signal ? [run.signal] : []),
+        AbortSignal.timeout(run.environmentTimeoutMs ?? ENVIRONMENT_TIMEOUT_MS),
+      ]),
     });
     run.signal?.throwIfAborted();
     if (!read.complete) {
@@ -65,6 +74,7 @@ async function readOne(
         status: 'partial',
         because: read.because,
         series: read.series,
+        at: now,
       });
       logger.warn(
         `Traffic of "${organization}", "${environment}": not read whole (${read.because?.join(
@@ -89,6 +99,7 @@ async function readOne(
       status: 'failed',
       errorClass: error.reason,
       because: [error.message],
+      at: now,
     });
     logger.warn(`Traffic of "${organization}": ${error.message}`);
   }
@@ -106,11 +117,17 @@ export async function runUsage(run: UsageCollection): Promise<void> {
       const { name } = organization;
       const runId = await runs.startRun(USAGE_TASK_ID, name, now());
       let apiCalls = 0;
+      let failure: string | undefined;
       try {
         const known = new Map(
           (await store.runs(name)).map(r => [r.environment, r]),
         );
-        for (const environment of await run.environmentsOf(organization)) {
+        // The one tried the longest ago first: what a run cut short leaves out comes first the next time.
+        const tried = (e: string) => known.get(e)?.triedAt ?? '';
+        const environments = [...(await run.environmentsOf(organization))].sort(
+          (a, b) => tried(a).localeCompare(tried(b)),
+        );
+        for (const environment of environments) {
           if (signal.aborted) break;
           const last = known.get(environment);
           const age = last?.readAt
@@ -120,10 +137,39 @@ export async function runUsage(run: UsageCollection): Promise<void> {
             continue;
           }
           apiCalls++;
-          await readOne({ ...run, signal }, name, environment, last?.lastDay);
+          try {
+            await readOne({ ...run, signal }, name, environment, last?.lastDay);
+          } catch (error) {
+            if (signal.aborted) throw error;
+            // One environment that fails stops none of the others.
+            failure = (error as Error)?.name ?? 'unknown';
+            await store.notRead({
+              organization: name,
+              environment,
+              status: 'failed',
+              errorClass: failure,
+              at: now(),
+            });
+            logger.warn(
+              `Traffic of "${name}", "${environment}": not read (${
+                error instanceof ApigeeClientError
+                  ? `${failure}: ${error.message}`
+                  : failure
+              })`,
+            );
+          }
         }
         signal.throwIfAborted();
-        await runs.finishRun(runId, { apiCalls, endedAt: now() });
+        await store.forget(name, now(), await run.proxiesOf(organization));
+        if (failure) {
+          await runs.failRun(runId, {
+            errorClass: failure,
+            apiCalls,
+            endedAt: now(),
+          });
+        } else {
+          await runs.finishRun(runId, { apiCalls, endedAt: now() });
+        }
       } catch (error) {
         const errorClass = (error as Error)?.name ?? 'unknown';
         await runs.failRun(runId, { errorClass, apiCalls, endedAt: now() });

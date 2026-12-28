@@ -31,6 +31,9 @@ function conforms(url: string, status: number, body: unknown) {
   const document = JSON.parse(fs.readFileSync(OPENAPI, 'utf8'));
   const route = url.split('?')[0];
   let template = route;
+  if (/^\/v1\/usage\/proxies\/[^/]+$/.test(route)) {
+    template = '/v1/usage/proxies/{name}';
+  }
   if (/^\/v1\/spaces\/[^/]+\/usage$/.test(route)) {
     template = '/v1/spaces/{id}/usage';
   }
@@ -170,6 +173,10 @@ describePostgres('the traffic in the started plugin', () => {
       traffic?: SimulatedTraffic;
       faults?: Record<string, SimulatedFaults>;
       extra?: object;
+      /** Changes the stored inventory. */
+      inventory?: (s: ObservedSnapshot) => ObservedSnapshot;
+      /** The spaces file as written; default the one of this suite. */
+      spaces?: string;
     } = {},
   ) {
     const knex = await database();
@@ -180,7 +187,7 @@ describePostgres('the traffic in the started plugin', () => {
     const store = new SnapshotStore(knex);
     const id = await store.startRun('inventory', 'my-org', new Date());
     await store.saveInventory(id, {
-      snapshot: snapshot(),
+      snapshot: (options.inventory ?? (s => s))(snapshot()),
       failedEnvironments: [],
       warnings: [],
       apiCalls: 1,
@@ -191,7 +198,12 @@ describePostgres('the traffic in the started plugin', () => {
     dirs.push(dir);
     // test: temporary directory, name written in the test
     // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-    fs.writeFileSync(path.join(dir, 'spaces.json'), JSON.stringify(SPACES));
+    fs.writeFileSync(
+      // test: temporary directory, name written in the test
+      // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+      path.join(dir, 'spaces.json'),
+      options.spaces ?? JSON.stringify(SPACES),
+    );
     const asked: string[] = [];
     const scheduler = manualScheduler();
     const { server } = await startTestBackend({
@@ -348,5 +360,94 @@ describePostgres('the traffic in the started plugin', () => {
       silencedRule: 'dead',
     });
     delete (SPACES.spaces[0].proxies[1] as any).lifecycleException;
+  });
+
+  // A candidate is a proxy for which everything needed was read, recently, everywhere it is deployed.
+  describe('a candidate needs everything', () => {
+    const candidatesOf = async (get: (url: string) => Promise<any>) =>
+      (await get('/v1/usage/candidates')).body;
+
+    it('knows nothing of an environment that is deployed to and not read, and names it', async () => {
+      const { get } = await start({
+        inventory: s => ({
+          ...s,
+          notCheckedEnvironments: ['env-staging'],
+          notCheckedDeployments: [
+            { name: 'order-api', environment: 'env-staging' },
+          ],
+        }),
+      });
+      expect((await candidatesOf(get)).proxies).toEqual([]);
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(body, 'order-api')['env-staging']).toMatchObject({
+        status: 'unknown',
+        reason: 'environment-not-read',
+        windows: {},
+      });
+    });
+
+    it('lists nothing from an inventory that may miss deployments', async () => {
+      const { get } = await start({
+        inventory: s => ({ ...s, coverage: 'partial', unlisted: ['ghost'] }),
+      });
+      const body = await candidatesOf(get);
+      expect(body.inventory).toBe('partial');
+      expect(body.proxies).toEqual([]);
+      const { body: one } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(one, 'order-api')['env-prod'].reason).toBe(
+        'inventory-partial',
+      );
+    });
+
+    it('tells the age of the inventory, and knows nothing from an old one', async () => {
+      const old = new Date(Date.now() - 40 * DAY).toISOString();
+      const { get } = await start({
+        inventory: s => ({ ...s, collectedAt: old }),
+      });
+      const body = await candidatesOf(get);
+      expect(body.inventoryReadAt).toBe(old);
+      expect(body.proxies).toEqual([]);
+      const { body: one } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(one, 'order-api')['env-prod']).toMatchObject({
+        status: 'unknown',
+        reason: 'inventory-too-old',
+      });
+    });
+
+    it('knows nothing while the exceptions cannot be read', async () => {
+      const { get } = await start({ spaces: '{ not json' });
+      expect((await candidatesOf(get)).proxies).toEqual([]);
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(body, 'order-api')['env-prod']).toMatchObject({
+        status: 'unknown',
+        reason: 'exceptions-not-read',
+      });
+    });
+
+    it('gives no figure for days that were not read', async () => {
+      const { get } = await start({
+        traffic: {
+          'env-dev': TRAFFIC['env-dev'],
+          'env-prod': {
+            'pay-api': daily(20),
+          },
+        },
+      });
+      const { body } = await get('/v1/usage/proxies/order-api');
+      const prod = verdicts(body, 'order-api')['env-prod'];
+      expect(prod.dataCoverageDays).toBe(19);
+      expect(Object.keys(prod.windows)).toEqual(['7']);
+    });
+
+    it('names no class of exception of a proxy that was not asked about', async () => {
+      const spaces = JSON.parse(JSON.stringify(SPACES));
+      spaces.spaces[0].proxies[0].lifecycleException = 'nobody-defined';
+      const { get } = await start({ spaces: JSON.stringify(spaces) });
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(body.undefinedExceptionClasses).toEqual([]);
+      expect(
+        (await get('/v1/usage/proxies/pay-api')).body.undefinedExceptionClasses,
+      ).toEqual([{ proxy: 'pay-api', class: 'nobody-defined' }]);
+    });
   });
 });

@@ -659,7 +659,9 @@ apigeeExplorer:
 
 On Pay-as-you-go, the Analytics add-on must be enabled in each environment. The traffic is read every
 `schedules.usage.frequencyMinutes` (two requests and a total per environment) and served by
-`GET /api/apigee-explorer/v1/spaces/{id}/usage` and `GET /api/apigee-explorer/v1/usage/candidates`.
+`GET /api/apigee-explorer/v1/spaces/{id}/usage`, `GET /api/apigee-explorer/v1/usage/proxies/{name}` and
+`GET /api/apigee-explorer/v1/usage/candidates`. A candidate needs the inventory to be complete and recent and every
+environment the proxy is deployed in to be read: configure them all (`environments: all`), or expect no candidate.
 
 **Before anybody deletes a proxy**, read [what the plugin can and cannot tell](docs/analytics.md): every call counts
 (health checks and robots included); a verdict stands on the days it names, in the environments it names; an

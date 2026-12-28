@@ -5,13 +5,15 @@ import {
   SimulatedFaults,
   SimulatedTraffic,
 } from '../apigee/analyticsSimulator';
+import { ApigeeRequestError } from '../apigee';
 import { prepareDatabase } from '../store/database';
-import { UsageStore } from '../store/usageStore';
+import { coveredFrom, UsageStore } from '../store/usageStore';
 import {
   describePostgres,
   postgres,
 } from '../store/__testUtils__/testDatabase';
-import { runUsage } from './usage';
+import { SnapshotStore } from '../store/snapshotStore';
+import { runUsage, scheduleUsage } from './usage';
 
 jest.setTimeout(60_000);
 
@@ -43,6 +45,10 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
       faults: SimulatedFaults = {},
       environments = ['prod'],
       pageSize?: number,
+      /** Environments whose read fails with a server error. */
+      broken: string[] = [],
+      /** The proxies of the inventory. */
+      proxies: string[] = ['a', 'b', 'old', 'p', 'today', 'kept', 'gone'],
     ) => {
       const source = createSimulatedUsageSource(traffic, faults, { pageSize });
       return runUsage({
@@ -53,12 +59,16 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
             read.push(
               `${environment} ${range.from.toISOString().slice(0, 10)}`,
             );
+            if (broken.includes(environment)) {
+              return Promise.reject(new ApigeeRequestError('stats', 3, 503));
+            }
             return source.collectUsage(organization, environment, range);
           },
         },
         organizations: [{ name: ORG, environments }],
         environmentsOf: async () => environments,
-        windowDays: 90,
+        windows: [7, 30, 90],
+        proxiesOf: async () => proxies,
         everyMinutes: 360,
         logger,
         now: () => now,
@@ -190,7 +200,7 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
     expect(t.read.map(r => r.split(' ')[0])).toEqual(['prod', 'test']);
   });
 
-  it('records the run with its calls, and a failure that is not of one environment ends it', async () => {
+  it('records the run with its calls', async () => {
     const t = await open();
     await t.run({ prod: { a: daily(3) } });
     const [row] = await t
@@ -226,5 +236,184 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
     t.later(7);
     await run();
     expect(await t.calls('today')).toBe(250);
+  });
+
+  it('goes on after an environment that fails, and reads the longest waiting first', async () => {
+    const t = await open();
+    const traffic = { a: { p: daily(3) }, b: { p: daily(3) } };
+    await t.run(traffic, {}, ['a', 'b'], undefined, ['a']);
+    expect(t.read.map(r => r.split(' ')[0])).toEqual(['a', 'b']);
+    expect(await t.state('a')).toMatchObject({
+      status: 'failed',
+      errorClass: 'ApigeeRequestError',
+    });
+    expect((await t.state('b')).status).toBe('ok');
+    t.later(7);
+    await t.run(traffic, {}, ['a', 'b']);
+    // `b` was tried after `a`: the one tried longest ago goes first.
+    expect(t.read.slice(2).map(r => r.split(' ')[0])).toEqual(['a', 'b']);
+    t.later(7);
+    await t.run(traffic, {}, ['b']);
+    t.later(7);
+    await t.run(traffic, {}, ['b', 'a']);
+    expect(t.read.slice(5).map(r => r.split(' ')[0])).toEqual(['a', 'b']);
+  });
+
+  it('never moves a last call back', async () => {
+    const t = await open();
+    await t.run({ prod: { a: daily(3) } });
+    await t.store.notRead({
+      organization: ORG,
+      environment: 'prod',
+      status: 'partial',
+      series: [
+        {
+          environment: 'prod',
+          proxy: 'a',
+          days: [{ date: date(50), requests: 1, errors: 0 }],
+        },
+      ],
+    });
+    expect((await t.store.lastSeen(ORG))[0].date).toBe(date(0));
+  });
+
+  it('drops the last call of a proxy 180 days after it was deleted, and no other', async () => {
+    const t = await open();
+    await t.run({ prod: { kept: daily(1), gone: daily(1) } });
+    t.later(24 * 179);
+    await t.run({ prod: {} }, {}, ['prod'], undefined, [], ['kept']);
+    expect((await t.store.lastSeen(ORG)).map(s => s.proxy).sort()).toEqual([
+      'gone',
+      'kept',
+    ]);
+    t.later(24 * 3);
+    await t.run({ prod: {} }, {}, ['prod'], undefined, [], ['kept']);
+    expect((await t.store.lastSeen(ORG)).map(s => s.proxy)).toEqual(['kept']);
+  });
+
+  it('does not take a day nobody read for a covered one', async () => {
+    const t = await open();
+    await t.run({ prod: { a: daily(91) } });
+    await t.store.save({
+      organization: ORG,
+      environment: 'prod',
+      series: [
+        {
+          environment: 'prod',
+          proxy: 'a',
+          days: [{ date: date(-6), requests: 1, errors: 0 }],
+        },
+      ],
+      from: date(-4),
+      to: date(-6),
+      readAt: NOW,
+    });
+    expect((await t.state()).coveredFrom).toBe(date(-6));
+  });
+
+  it('keeps a day with errors only, and does not count it as covered', async () => {
+    const t = await open();
+    await t.run({
+      prod: { a: [{ date: date(2), requests: 0, errors: 4 }] },
+    });
+    expect((await t.state()).coveredFrom).toBeUndefined();
+    expect(
+      (await t.store.windows(ORG, 'prod', date(1), [7])).get('a')!['7'].errors,
+    ).toBe(4);
+  });
+
+  it('joins a read that starts the day after the last one, and no later', async () => {
+    const t = await open();
+    const read = (from: number, to: number) =>
+      t.store.save({
+        organization: ORG,
+        environment: 'prod',
+        series: [
+          {
+            environment: 'prod',
+            proxy: 'a',
+            days: daily(100).slice(to, from + 1),
+          },
+        ],
+        from: date(from),
+        to: date(to),
+        readAt: NOW,
+      });
+    await read(20, 10);
+    await read(9, 5);
+    expect((await t.state()).coveredFrom).toBe(date(20));
+    await read(3, 1);
+    expect((await t.state()).coveredFrom).toBe(date(3));
+  });
+
+  it('reads again at once what was not read whole, and after half a period what was', async () => {
+    const t = await open();
+    const traffic = { prod: { a: daily(9) } };
+    await t.run(traffic, { total: () => ({}) }, ['prod']);
+    const before = t.read.length;
+    await t.run(traffic);
+    expect(t.read.length).toBe(before + 1);
+    await t.run(traffic);
+    expect(t.read.length).toBe(before + 1);
+    t.later(4);
+    await t.run(traffic);
+    expect(t.read.length).toBe(before + 2);
+  });
+
+  it('closes the run a stopped instance left, and writes nothing once told to stop', async () => {
+    const t = await open();
+    const runs = new SnapshotStore(t.knex);
+    const left = await runs.startRun('usage', ORG, NOW);
+    const stop = new AbortController();
+    const source = createSimulatedUsageSource({ prod: { a: daily(9) } });
+    await runUsage({
+      knex: t.knex,
+      store: t.store,
+      source: {
+        collectUsage: async (organization, environment, range) => {
+          const got = await source.collectUsage(
+            organization,
+            environment,
+            range,
+          );
+          stop.abort();
+          return got;
+        },
+      },
+      organizations: [{ name: ORG, environments: ['prod'] }],
+      environmentsOf: async () => ['prod'],
+      windows: [7],
+      proxiesOf: async () => [],
+      everyMinutes: 360,
+      logger: mockServices.logger.mock(),
+      signal: stop.signal,
+      now: () => NOW,
+    });
+    expect(await t.store.runs(ORG)).toEqual([]);
+    const rows = await t.knex('apigee_collector_runs').orderBy('id');
+    expect(rows.map(r => [r.id === left, r.status, r.error_class])).toEqual([
+      [true, 'failed', 'abandoned'],
+      [false, 'failed', 'AbortError'],
+    ]);
+  });
+});
+
+it('is scheduled once for all the instances', async () => {
+  const scheduleTask = jest.fn();
+  await scheduleUsage(
+    { scheduleTask } as any,
+    { frequencyMinutes: 360, timeoutMinutes: 30 },
+    { organizations: [{}, {}] } as any,
+  );
+  expect(scheduleTask.mock.calls[0][0]).toMatchObject({
+    scope: 'global',
+    timeout: { minutes: 61 },
+  });
+});
+
+describe('coveredFrom', () => {
+  it('goes on over seven silent days and starts again after eight', () => {
+    expect(coveredFrom(date(30), date(1), [date(12), date(4)])).toBe(date(12));
+    expect(coveredFrom(date(30), date(1), [date(13), date(4)])).toBe(date(4));
   });
 });

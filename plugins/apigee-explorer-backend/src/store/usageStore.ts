@@ -7,6 +7,8 @@ import type { Knex } from './database';
 
 /** Days kept: the 92 of the longest range, and some margin. */
 export const USAGE_RETENTION_DAYS = 100;
+/** How long the last call of a deleted proxy is kept. */
+export const DELETED_PROXY_DAYS = 180;
 /** More consecutive days than this without any call in an environment: nothing before them is taken for covered. */
 export const MAX_SILENT_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -26,6 +28,7 @@ export interface UsageEnvironment {
   readAt?: string;
   lastDay?: string;
   coveredFrom?: string;
+  triedAt?: string;
 }
 
 /**
@@ -67,6 +70,7 @@ export class UsageStore {
       ...(r.read_at ? { readAt: new Date(r.read_at).toISOString() } : {}),
       ...(r.last_day ? { lastDay: r.last_day } : {}),
       ...(r.covered_from ? { coveredFrom: r.covered_from } : {}),
+      ...(r.tried_at ? { triedAt: new Date(r.tried_at).toISOString() } : {}),
     }));
   }
 
@@ -131,6 +135,7 @@ export class UsageStore {
           read_at: readAt,
           last_day: to,
           covered_from: covered ?? null,
+          tried_at: readAt,
         })
         .onConflict(['organization', 'environment'])
         .merge();
@@ -148,6 +153,7 @@ export class UsageStore {
     errorClass?: string;
     because?: string[];
     series?: UsageSeries[];
+    at?: Date;
   }): Promise<void> {
     const { organization, environment, status } = options;
     const where = { organization, environment };
@@ -159,24 +165,45 @@ export class UsageStore {
           status,
           error_class: options.errorClass ?? null,
           because: options.because ? JSON.stringify(options.because) : null,
+          tried_at: options.at ?? new Date(),
         })
         .onConflict(['organization', 'environment'])
-        .merge(['status', 'error_class', 'because']);
+        .merge(['status', 'error_class', 'because', 'tried_at']);
     });
   }
 
-  /** Days past the retention, whatever became of their environment; the last calls stay. */
+  /** Days past the retention, whatever became of their environment. */
   async prune(now: Date): Promise<void> {
     await this.knex('apigee_usage_days')
       .where('day', '<', dayText(now.getTime() - USAGE_RETENTION_DAYS * DAY_MS))
       .delete();
   }
 
+  /** The last call of a proxy that is in the inventory no more is kept 180 days. Without an inventory, all stay. */
+  async forget(
+    organization: string,
+    now: Date,
+    proxies: string[],
+  ): Promise<void> {
+    if (!proxies.length) return;
+    await this.knex('apigee_usage_seen')
+      .where({ organization })
+      .where(
+        'last_call',
+        '<',
+        dayText(now.getTime() - DELETED_PROXY_DAYS * DAY_MS),
+      )
+      .whereRaw('not (proxy = any(?))', [proxies])
+      .delete();
+  }
+
   async lastSeen(
     organization: string,
+    proxies?: string[],
   ): Promise<Array<{ environment: string; proxy: string; date: string }>> {
-    const rows = await this.knex('apigee_usage_seen').where({ organization });
-    return rows.map(r => ({
+    const query = this.knex('apigee_usage_seen').where({ organization });
+    if (proxies) query.whereRaw('proxy = any(?)', [proxies]);
+    return (await query).map(r => ({
       environment: r.environment,
       proxy: r.proxy,
       date: r.last_call,
@@ -185,31 +212,45 @@ export class UsageStore {
 
   /**
    * Calls and errors of every proxy within each window of days that ends at `asOf`, both counted, and of any day after:
-   * a call seen since is a use, whatever the reading proves.
+   * a call seen since is a use, whatever the reading proves. One query: the database adds the days up.
    */
   async windows(
     organization: string,
     environment: string,
     asOf: string,
     windows: number[],
+    proxies?: string[],
   ): Promise<Map<string, Record<string, UsageWindow>>> {
+    const starts = windows.map(w => addDays(asOf, 1 - w));
+    const query = this.knex('apigee_usage_days')
+      .where({ organization, environment })
+      .where('day', '>=', addDays(asOf, 1 - Math.max(...windows)))
+      .groupBy('proxy')
+      .select('proxy')
+      .select(
+        starts.flatMap((start, i) => [
+          this.knex.raw('sum(requests) filter (where day >= ?) as ??', [
+            start,
+            `r${i}`,
+          ]),
+          this.knex.raw('sum(errors) filter (where day >= ?) as ??', [
+            start,
+            `e${i}`,
+          ]),
+        ]),
+      );
+    if (proxies) query.whereRaw('proxy = any(?)', [proxies]);
     const out = new Map<string, Record<string, UsageWindow>>();
-    for (const window of windows) {
-      const rows: Array<{ proxy: string; requests: string; errors: string }> =
-        await this.knex('apigee_usage_days')
-          .where({ organization, environment })
-          .where('day', '>=', addDays(asOf, 1 - window))
-          .groupBy('proxy')
-          .select('proxy')
-          .sum({ requests: 'requests', errors: 'errors' });
-      for (const r of rows) {
-        const of = out.get(r.proxy) ?? {};
-        out.set(r.proxy, of);
+    for (const row of (await query) as Array<Record<string, string | null>>) {
+      const of: Record<string, UsageWindow> = {};
+      windows.forEach((window, i) => {
+        if (row[`r${i}`] === null) return;
         of[String(window)] = {
-          requests: Number(r.requests),
-          errors: Number(r.errors),
+          requests: Number(row[`r${i}`]),
+          errors: Number(row[`e${i}`]),
         };
-      }
+      });
+      out.set(row.proxy!, of);
     }
     return out;
   }

@@ -779,7 +779,7 @@ export function readApigeeExplorerConfig(
     const p = `${ROOT}.usage`;
     const o = r.object(root.usage, p);
     if (!o) return out;
-    r.keys(o, ['enabled', 'toleranceHours'], p);
+    r.keys(o, ['enabled', 'toleranceHours', 'inventoryMaxAgeHours'], p);
     if (o.enabled !== undefined) {
       if (typeof o.enabled === 'boolean') out.enabled = o.enabled;
       else
@@ -788,6 +788,11 @@ export function readApigeeExplorerConfig(
     if (o.toleranceHours !== undefined) {
       out.toleranceHours =
         r.int(o.toleranceHours, `${p}.toleranceHours`, 1) ?? out.toleranceHours;
+    }
+    if (o.inventoryMaxAgeHours !== undefined) {
+      out.inventoryMaxAgeHours =
+        r.int(o.inventoryMaxAgeHours, `${p}.inventoryMaxAgeHours`, 1) ??
+        out.inventoryMaxAgeHours;
     }
     return out;
   });
