@@ -30,9 +30,7 @@ export function UsageCard(props: {
   if (!proxy) return null;
   return (
     <>
-      {summary(proxy) ? (
-        <Text as="p">{summary(proxy)} Check before you decide anything.</Text>
-      ) : null}
+      {summary(proxy) ? <Text as="p">{summary(proxy)}</Text> : null}
       <ul aria-label={`Traffic of ${name}`}>
         {proxy.environments.map(verdict => (
           <li key={verdict.environment}>

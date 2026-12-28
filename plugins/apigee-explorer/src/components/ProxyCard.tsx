@@ -75,6 +75,17 @@ export function ProxyCard(props: {
         <Flex direction="column" gap="2">
           {loading ? <Skeleton width="100%" height={24} /> : null}
           {error ? <LoadError error={error} onRetry={reload} /> : null}
+          {data?.some(
+            p =>
+              p.usage !== 'failed' &&
+              p.usage?.proxies.some(
+                x => x.name === p.name && x.unusedIn.length,
+              ),
+          ) ? (
+            <Text as="p">
+              Check before you decide anything about a proxy said unused.
+            </Text>
+          ) : null}
           <ul>
             {proxyNames.map(name => {
               const proxy = data?.find(p => p.name === name);

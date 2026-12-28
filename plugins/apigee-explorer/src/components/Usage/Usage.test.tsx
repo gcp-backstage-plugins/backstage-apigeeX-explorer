@@ -653,6 +653,15 @@ describe('the card of an entity', () => {
     ).toHaveLength(1);
   });
 
+  it('says "check first" once for the whole card', async () => {
+    const fake = api(answer, { getProxyUsage: async () => answer });
+    await render(fake, <ProxyCard proxyNames={['=old-api', 'half-api']} />);
+    await screen.findByRole('list', { name: 'Traffic of half-api' });
+    expect(
+      screen.getAllByText(/Check before you decide anything/),
+    ).toHaveLength(1);
+  });
+
   it('says that the traffic cannot be read, and reads it again on demand', async () => {
     let calls = 0;
     await card(

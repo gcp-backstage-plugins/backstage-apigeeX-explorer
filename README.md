@@ -113,7 +113,7 @@ With `usage.enabled`, the same Space says where its proxies show no call. A prox
 unused everywhere it is deployed, and whatever could not be read is listed with its reason
 ([what it can and cannot tell](docs/analytics.md)).
 
-<img src="docs/assets/unused.png" width="100%" alt="Traffic and unused proxies of a Space, on sample data with one environment refused: what counts as a call, the days read in each environment, why some verdicts cannot be told, then each proxy named by a rule with its environment, the calls and errors over 7, 30 and 90 days, the date of the reading, and whether it is a candidate to check.">
+<img src="docs/assets/unused.png" width="100%" alt="Traffic and unused proxies of a Space, on sample data with one environment refused: what counts as a call, what was read and when, why some verdicts cannot be told, then one line per proxy with the environments where it is unused, its last known call, the day no call is proved through, the period and its state, the third line opened on its figures.">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
