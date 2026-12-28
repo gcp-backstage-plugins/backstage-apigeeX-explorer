@@ -34,6 +34,28 @@ const why = (reason: string | undefined) =>
 const count = (n: number) => n.toLocaleString('en-US');
 const calls = (n: number) => `${count(n)} ${n === 1 ? 'call' : 'calls'}`;
 
+/** The words of a silence, the same everywhere: never without its period and the last call known. */
+export function noCalls(
+  days: number,
+  through: string | undefined,
+  lastCallDate: string | null,
+): string {
+  return `no calls in ${days} days, through ${through}; last call ${
+    lastCallDate ?? 'none known'
+  }`;
+}
+
+/** The period of the rule that names an environment with no call in it; undefined when it is not unused there. */
+export function silentDays(
+  verdict: Verdict,
+  rules: UsageResponse['rules'],
+): number | undefined {
+  const rule = rules.find(r => r.id === verdict.status);
+  return rule && verdict.windows[String(rule.windowDays)]?.requests === 0
+    ? rule.windowDays
+    : undefined;
+}
+
 /** A rule of the configuration names this proxy here. */
 export const isNamed = (verdict: Verdict) => verdict.severity !== undefined;
 
@@ -59,7 +81,11 @@ export function say(verdict: Verdict, rules: UsageResponse['rules']): string {
   }
   const window = verdict.windows[String(rule.windowDays)];
   if (window && window.requests === 0) {
-    return `Possibly unused (rule "${rule.id}"): no calls through ${through}, over the ${rule.windowDays} days read back from it. Check before you decide anything. ${last}`;
+    return `Possibly unused (rule "${rule.id}"): ${noCalls(
+      rule.windowDays,
+      through,
+      lastCallDate,
+    )}.`;
   }
   const seen = window
     ? `${calls(window.requests)}, ${count(window.errors)} in error, in the ${
@@ -101,7 +127,7 @@ export function figures(verdict: Verdict, windows: number[]): string {
     .join('; ');
 }
 
-/** The few words of a cell of the matrix. About this environment only, and "unused" with its day. */
+/** The few words of a cell of the matrix. About this environment only. */
 export function badge(
   proxy: UsageProxy,
   verdict: Verdict,
@@ -109,8 +135,13 @@ export function badge(
 ): string {
   if (verdict.status === 'unknown') return 'Traffic: cannot tell';
   if (verdict.status === 'exempt') return 'Traffic: exempt';
-  if (proxy.unusedIn.includes(verdict.environment)) {
-    return `Possibly unused here: no calls through ${verdict.through}`;
+  const days = silentDays(verdict, rules);
+  if (days !== undefined && proxy.unusedIn.includes(verdict.environment)) {
+    return `Possibly unused here: ${noCalls(
+      days,
+      verdict.through,
+      verdict.lastCallDate,
+    )}`;
   }
   if (rules.some(r => r.id === verdict.status)) {
     return `Named by "${verdict.status}"`;
@@ -123,7 +154,7 @@ export function badge(
 export const SEVERITIES = ['info', 'low', 'medium', 'high'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-const lastCall = (proxy: UsageProxy) =>
+export const lastCall = (proxy: UsageProxy) =>
   proxy.environments
     .map(e => e.lastCallDate ?? '')
     .reduce((a, b) => (a > b ? a : b), '');
@@ -153,12 +184,65 @@ export function summary(proxy: UsageProxy): string | undefined {
   if (!proxy.unusedIn.length) return undefined;
   const unused = `unused in ${proxy.unusedIn.join(', ')}`;
   if (proxy.candidate) {
-    return `Candidate: ${unused}, everywhere it is deployed. Check before you decide anything.`;
+    return `Candidate: ${unused}, everywhere it is deployed.`;
   }
   const used = proxy.usedIn.length
     ? `used in ${proxy.usedIn.join(', ')}`
     : 'not shown unused elsewhere';
   return `Not a candidate: ${unused}, ${used}. Removing the proxy removes it everywhere.`;
+}
+
+export type State =
+  | 'candidate'
+  | 'partly'
+  | 'not-told'
+  | 'named'
+  | 'exempt'
+  | 'in-use';
+
+/** What a proxy is as a whole. What cannot be told somewhere comes before "partly unused". */
+export function stateOf(proxy: UsageProxy): State {
+  if (proxy.candidate) return 'candidate';
+  if (proxy.environments.some(e => e.status === 'unknown')) return 'not-told';
+  if (proxy.unusedIn.length) return 'partly';
+  if (proxy.environments.some(isNamed)) return 'named';
+  return proxy.environments.some(e => e.status === 'exempt')
+    ? 'exempt'
+    : 'in-use';
+}
+
+export const STATES: Record<State, string> = {
+  candidate: 'Candidate',
+  partly: 'Partly unused',
+  'not-told': 'Not told',
+  named: 'Named by a rule',
+  exempt: 'Exempt',
+  'in-use': 'In use',
+};
+
+/** The columns of the line of a proxy: what the weakest of its silences proves. */
+export function lineOf(proxy: UsageProxy, rules: UsageResponse['rules']) {
+  const silent = proxy.environments.flatMap(e => {
+    const days = proxy.unusedIn.includes(e.environment)
+      ? silentDays(e, rules)
+      : undefined;
+    return days === undefined ? [] : [{ days, through: e.through }];
+  });
+  const days = silent.map(s => s.days);
+  const least = Math.min(...days);
+  return {
+    unusedIn: proxy.unusedIn.join(', '),
+    lastCall: lastCall(proxy) || 'none known',
+    through: silent
+      .map(s => s.through ?? '')
+      .sort()
+      .find(Boolean),
+    period:
+      days.length === 0
+        ? undefined
+        : `${days.some(d => d !== least) ? 'at least ' : ''}${least} days`,
+    state: stateOf(proxy),
+  };
 }
 
 /** A cell that a spreadsheet would take for a formula is kept as text. */
@@ -171,6 +255,7 @@ const cell = (value: unknown) => {
 export function csv(
   proxies: UsageProxy[],
   windows: number[],
+  rules: UsageResponse['rules'],
   inventoryReadAt?: string,
 ): string {
   const head = [
@@ -184,12 +269,23 @@ export function csv(
     'severity',
     'exception class',
     'read through',
+    'no calls',
+    'no calls in days',
+    'days read',
     'covered from',
     'read at',
     'last call known',
     'inventory read at',
     ...windows.flatMap(w => [`calls ${w}d`, `errors ${w}d`]),
   ];
+  const silence = (proxy: UsageProxy, v: Verdict) => {
+    const days = proxy.unusedIn.includes(v.environment)
+      ? silentDays(v, rules)
+      : undefined;
+    return days === undefined
+      ? [undefined, undefined]
+      : [noCalls(days, v.through, v.lastCallDate), days];
+  };
   const rows = proxies.flatMap(proxy =>
     proxy.environments.map(v => [
       proxy.name,
@@ -202,6 +298,8 @@ export function csv(
       v.severity,
       v.exceptionClass,
       v.through,
+      ...silence(proxy, v),
+      v.dataCoverageDays,
       v.from,
       v.readAt,
       v.lastCallDate,

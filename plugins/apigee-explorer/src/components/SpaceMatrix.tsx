@@ -17,7 +17,8 @@ import { UnplacedCount } from './Drift/UnplacedDrift';
 import { minute } from './format';
 import { allFindings, LoadedSpace } from './loadSpace';
 import { useLoad } from './useLoad';
-import { UsagePanel, useSpaceUsage } from './Usage/UsagePanel';
+import { UsagePanel } from './Usage/UsagePanel';
+import { useSpaceUsage } from './Usage/useSpaceUsage';
 import { badge } from './Usage/usageModel';
 import {
   driftMarks,

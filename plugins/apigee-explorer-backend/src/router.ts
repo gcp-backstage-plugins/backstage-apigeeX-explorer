@@ -399,6 +399,7 @@ export function createRouter(options: RouterOptions): Router {
       invalidKeys: bounded(options.invalidKeys),
       storage: { status: storageStatus, reason: storage.problem },
       collector: { enabled: !collectorOff, reason: collectorOff },
+      usage: { enabled: config?.usage.enabled ?? false },
       organizations: organizations.map((o, i) => ({
         name: o.name,
         environments: o.environments,

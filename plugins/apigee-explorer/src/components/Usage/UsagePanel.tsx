@@ -1,37 +1,31 @@
 /** The traffic of the proxies of a Space, and those a dormancy rule names: each with what it stands on. */
-import { useApi } from '@backstage/core-plugin-api';
-import { Flex, Select, Skeleton, Text } from '@backstage/ui';
+import { Button, Flex, Select, Text } from '@backstage/ui';
 import type { UsageResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import { useCallback, useState } from 'react';
-import { apigeeExplorerApiRef } from '../../api';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PAGE, Pager } from '../Drift/DriftList';
 import { minute } from '../format';
 import { LoadError } from '../LoadError';
-import { useLoad } from '../useLoad';
 import {
-  namedOf,
   csv,
-  summary,
-  figures,
-  isNamed,
-  say,
+  lastCall,
+  namedOf,
   SEVERITIES,
   Severity,
-  standsOn,
+  stateOf,
+  UsageProxy,
 } from './usageModel';
+import { NOTHING } from './words';
+import type { SpaceUsage } from './useSpaceUsage';
+import { UsageTable } from './UsageTable';
 
-const NOTHING: Record<string, string> = {
-  'not-configured': 'The traffic is not read: no organisation is configured.',
-  unavailable: 'The traffic cannot be read: nothing can be concluded.',
-  collecting:
-    'The inventory is not collected yet: nothing can be concluded from the traffic.',
-};
+/** The choice of the list, in the address: a link gives the same list. */
+const PARAM = 'traffic';
 
 const list = { listStyle: 'none', margin: 0, padding: 0 } as const;
 
 function environmentLine(e: UsageResponse['environments'][number]): string {
   if (e.status === 'not-read') return `${e.environment}: not read yet.`;
-  // The reasons are listed below, with everything else that silences a verdict.
   if (e.status === 'failed') return `${e.environment}: not read.`;
   if (e.status === 'partial') {
     return `${e.environment}: not read whole, nothing is concluded.`;
@@ -43,89 +37,122 @@ function environmentLine(e: UsageResponse['environments'][number]): string {
     : `${e.environment}: read, but no day can be relied on (no call seen lately).`;
 }
 
-const BATCH = 200;
-
-/** Every proxy of the Space with its verdicts: the matrix and the panel read the same answer. */
-export function useSpaceUsage(spaceId: string, organization?: string) {
-  const api = useApi(apigeeExplorerApiRef);
-  const read = useCallback(async () => {
-    const first = await api.getSpaceUsage(spaceId, {
-      organization,
-      limit: BATCH,
-    });
-    const proxies = [...first.proxies];
-    while (proxies.length < first.page.total) {
-      const next = await api.getSpaceUsage(spaceId, {
-        organization,
-        limit: BATCH,
-        offset: proxies.length,
-      });
-      // Half a list would read as a whole one.
-      if (!next.proxies.length) throw new Error('The list changed: retry');
-      proxies.push(...next.proxies);
-    }
-    return { ...first, proxies };
-  }, [api, spaceId, organization]);
-  return useLoad(read);
+function save(text: string) {
+  const url = URL.createObjectURL(
+    new Blob([text], { type: 'text/csv;charset=utf-8' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'apigee-proxy-traffic.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export function UsagePanel({
   usage,
 }: {
-  usage: ReturnType<typeof useSpaceUsage>;
+  usage: SpaceUsage & { reload: () => void };
 }) {
-  const { loading, data, error, reload } = usage;
+  const { phase, data, error, reload } = usage;
   // Off, the page is as it was.
-  if (data?.status === 'disabled') return null;
+  if (phase === 'off' || phase === 'unknown') return null;
   return (
     <section aria-label="Traffic and unused proxies">
       <Flex direction="column" gap="2">
         <Text as="h3" variant="title-x-small" weight="bold">
           Traffic and unused proxies
         </Text>
-        {loading ? <Skeleton width="100%" height={24} /> : null}
+        {phase === 'reading' ? (
+          <div role="status">
+            <Text>Reading the traffic…</Text>
+          </div>
+        ) : null}
         {error ? <LoadError error={error} onRetry={reload} /> : null}
-        {data && data.status !== 'ok' ? (
+        {data && data.status !== 'ok' && data.status !== 'disabled' ? (
           <Text as="p">{NOTHING[data.status]}</Text>
         ) : null}
-        {data?.status === 'ok' ? <Usage answer={data} /> : null}
+        {data?.status === 'ok' ? (
+          <Usage answer={data} complete={phase === 'done'} />
+        ) : null}
       </Flex>
     </section>
   );
 }
 
-function Usage({ answer }: { answer: UsageResponse }) {
-  const all = namedOf(answer.proxies, 'info');
-  const candidates = all.filter(p => p.candidate).length;
-  const hidden = answer.proxies.filter(
-    p => p.environments.some(isNamed) && !all.includes(p),
-  ).length;
+const byLastCall = (a: UsageProxy, b: UsageProxy) =>
+  lastCall(a).localeCompare(lastCall(b)) || a.name.localeCompare(b.name);
+
+function Usage(props: { answer: UsageResponse; complete: boolean }) {
+  const { answer, complete } = props;
+  const [params, setParams] = useSearchParams();
+  const [first, setFirst] = useState(0);
+  const states = answer.proxies.map(stateOf);
+  const count = (state: string) => states.filter(s => s === state).length;
+  const candidates = count('candidate');
+  const partly = count('partly');
+  const notTold = count('not-told');
   const offered = SEVERITIES.filter(s =>
     answer.rules.some(r => r.severity === s),
   );
-  const [show, setShow] = useState<Severity | 'all'>(
-    all.length ? offered[0] : 'all',
-  );
-  const [first, setFirst] = useState(0);
-  const listed =
-    show === 'all' ? answer.proxies : namedOf(answer.proxies, show);
-  const asked = Math.max(...answer.windows);
+  const options = [
+    { id: 'unused', label: 'Candidates and partly unused' },
+    ...offered.map(s => ({
+      id: `named-${s}`,
+      label: `Named by a rule, ${s} and above`,
+    })),
+    { id: 'not-told', label: 'Not told' },
+    { id: 'all', label: 'All proxies' },
+  ];
+  let fallback = 'all';
+  if (candidates + partly) fallback = 'unused';
+  else if (notTold) fallback = 'not-told';
+  const asked = params.get(PARAM);
+  const show = options.some(o => o.id === asked) ? asked! : fallback;
+  let listed = answer.proxies;
+  if (show === 'unused') {
+    listed = answer.proxies
+      .filter((_, i) => states[i] === 'candidate' || states[i] === 'partly')
+      .sort(byLastCall);
+  } else if (show === 'not-told') {
+    listed = answer.proxies.filter((_, i) => states[i] === 'not-told');
+  } else if (show !== 'all') {
+    listed = namedOf(answer.proxies, show.slice('named-'.length) as Severity);
+  }
+  const from = first < listed.length ? first : 0;
+  const trouble =
+    answer.silencedBy.length > 0 ||
+    answer.environments.some(e => e.status !== 'ok' || !e.from) ||
+    answer.proxies.some(p =>
+      p.environments.some(e => e.reason === 'usage-run-stale'),
+    );
   return (
     <>
-      <Text as="p">A call is {answer.traffic.replace(/^E/, 'e')}</Text>
-      <ul style={list}>
-        {answer.environments.map(e => (
-          <li key={e.environment} style={{ overflowWrap: 'anywhere' }}>
-            <Text>{environmentLine(e)}</Text>
-          </li>
-        ))}
-      </ul>
-      {answer.inventoryReadAt ? (
-        <Text as="p">
-          Inventory read {minute(answer.inventoryReadAt)}. A call may show a day
-          late: {asked} days is the longest period looked at.
-        </Text>
-      ) : null}
+      <Text as="p">
+        A call is {answer.traffic.replace(/^E/, 'e')} A candidate has no call
+        everywhere it is deployed: check before you decide anything, it is not
+        an order to delete.
+      </Text>
+      <details open={trouble}>
+        <summary>
+          <Text>What was read, and when</Text>
+        </summary>
+        <ul style={list}>
+          {answer.environments.map(e => (
+            <li key={e.environment} style={{ overflowWrap: 'anywhere' }}>
+              <Text>{environmentLine(e)}</Text>
+            </li>
+          ))}
+        </ul>
+        {answer.inventoryReadAt ? (
+          <Text as="p">
+            Inventory read {minute(answer.inventoryReadAt)}. A call may show a
+            day late: {Math.max(...answer.windows)} days is the longest period
+            looked at.
+          </Text>
+        ) : null}
+      </details>
       {answer.silencedBy.length ? (
         <>
           <Text as="p" weight="bold">
@@ -146,100 +173,66 @@ function Usage({ answer }: { answer: UsageResponse }) {
           </ul>
         </>
       ) : null}
-      {answer.undefinedExceptionClasses.length ? (
-        <Text as="p">
-          Exception classes that the configuration does not define, and that
-          exempt nothing:{' '}
-          {answer.undefinedExceptionClasses
-            .map(c => `${c.class} (${c.proxy})`)
-            .join(', ')}
-          .
-        </Text>
-      ) : null}
+      {complete ? null : (
+        <div role="status">
+          <Text as="p">
+            Reading the traffic… {answer.proxies.length} of {answer.page.total}{' '}
+            proxies read: the counts, the order and the list are not complete
+            yet.
+          </Text>
+        </div>
+      )}
       <Text as="p" weight="bold">
         {answer.rules.length
-          ? `Of ${answer.proxies.length} proxies, ${
-              candidates === 1
-                ? '1 is a candidate to check (unused everywhere it is deployed)'
-                : `${candidates} are candidates to check (unused everywhere they are deployed)`
-            }; ${all.length - candidates} more ${
-              all.length - candidates === 1 ? 'is' : 'are'
-            } named by a rule in some environments only. A candidate is an invitation to check, not an order to delete.`
+          ? `Of ${answer.proxies.length} proxies: ${candidates} ${
+              candidates === 1 ? 'candidate' : 'candidates'
+            }, ${partly} partly unused, ${notTold} not told.`
           : 'No dormancy rule is configured: nothing is called unused.'}
       </Text>
-      {hidden ? (
-        <Text as="p">
-          {hidden === 1
-            ? '1 proxy named by a rule is not listed: it cannot be told everywhere.'
-            : `${hidden} proxies named by a rule are not listed: they cannot be told everywhere.`}
-        </Text>
-      ) : null}
-      <Select
-        label="Show"
-        value={show}
-        onChange={key => {
-          setShow(key as Severity | 'all');
-          setFirst(0);
-        }}
-        options={[
-          ...offered.map(s => ({
-            id: s,
-            label: `Named by a rule, ${s} and above`,
-          })),
-          { id: 'all', label: 'All proxies' },
-        ]}
-      />
-      {listed.length ? (
-        // A plain anchor: the Link of the design system takes a data: address for a script and empties it.
-        <a
-          href={`data:text/csv;charset=utf-8,${encodeURIComponent(
-            csv(listed, answer.windows, answer.inventoryReadAt),
-          )}`}
-          download="apigee-proxy-traffic.csv"
-          style={{ textDecoration: 'underline' }}
-        >
-          Download these {listed.length} as CSV
-        </a>
-      ) : null}
-      <ul style={list}>
-        {listed.slice(first, first + PAGE).map(proxy => (
-          <li
-            key={proxy.name}
-            style={{ overflowWrap: 'anywhere', marginBottom: 12 }}
+      <Flex gap="3" align="end" style={{ flexWrap: 'wrap' }}>
+        <Select
+          style={{ flex: '1 1 14rem', minWidth: 0 }}
+          label="Show"
+          value={show}
+          onChange={key => {
+            setParams(
+              current => {
+                const next = new URLSearchParams(current);
+                next.set(PARAM, String(key));
+                return next;
+              },
+              { replace: true },
+            );
+            setFirst(0);
+          }}
+          options={options}
+        />
+        {listed.length ? (
+          <Button
+            variant="secondary"
+            isDisabled={!complete}
+            onPress={() =>
+              save(
+                csv(
+                  listed,
+                  answer.windows,
+                  answer.rules,
+                  answer.inventoryReadAt,
+                ),
+              )
+            }
           >
-            <Text as="h4" weight="bold">
-              {proxy.name}
-            </Text>
-            <ul style={list}>
-              {proxy.environments.map(verdict => (
-                <li key={verdict.environment}>
-                  <Text as="p">
-                    <strong>{verdict.environment}</strong>:{' '}
-                    {say(verdict, answer.rules)}
-                  </Text>
-                  {figures(verdict, answer.windows) ? (
-                    <Text as="p" variant="body-small">
-                      {figures(verdict, answer.windows)}
-                    </Text>
-                  ) : null}
-                  {standsOn(verdict) ? (
-                    <Text as="p" variant="body-small">
-                      {standsOn(verdict)}
-                    </Text>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            {summary(proxy) ? (
-              <Text as="p" weight="bold">
-                {summary(proxy)}
-              </Text>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+            Download these {listed.length} as CSV
+          </Button>
+        ) : null}
+      </Flex>
+      {listed.length ? (
+        <UsageTable proxies={listed.slice(from, from + PAGE)} answer={answer} />
+      ) : (
+        <Text as="p">No proxy in this list.</Text>
+      )}
       <Pager
-        first={first}
+        first={from}
         total={listed.length}
         onFirst={setFirst}
         what="proxies"

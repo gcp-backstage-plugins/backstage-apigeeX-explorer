@@ -351,6 +351,7 @@ export function statusAnswer(): StatusResponse {
     invalidKeys: [],
     storage: { status: 'ok' },
     collector: { enabled: true },
+    usage: { enabled: false },
     organizations: [{ name: 'example-org', environments: ['dev'] }],
     sources: {
       spaces: { status: 'ok', errorCount: 0, errors: [], warningCount: 0 },

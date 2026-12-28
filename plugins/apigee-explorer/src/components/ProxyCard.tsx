@@ -31,13 +31,17 @@ export function ProxyCard(props: {
   const { proxyNames, organization } = props;
   const names = proxyNames.join('\n');
   const read = useCallback(async () => {
-    await api.getStatus();
+    const status = await api.getStatus();
+    const reading = status.usage?.enabled ?? false;
     return Promise.all(
       names.split('\n').map(async name => {
         // Beside the rest: a traffic that cannot be read hides nothing else.
-        const usage = await api
-          .getProxyUsage(name, { organization })
-          .catch(() => undefined);
+        const usage = reading
+          ? await api
+              .getProxyUsage(name, { organization })
+              // Said on the card, never taken for "off".
+              .catch(() => 'failed' as const)
+          : undefined;
         return api.getProxy(name, { organization }).then(
           answer => ({
             name,
@@ -78,8 +82,14 @@ export function ProxyCard(props: {
                 <li key={name} style={{ overflowWrap: 'anywhere' }}>
                   <Text>{name}</Text>
                   {proxy?.drift ? <CardDrift drift={proxy.drift} /> : null}
-                  {proxy?.usage?.status === 'ok' ? (
-                    <UsageCard name={name} answer={proxy.usage} />
+                  {proxy?.usage ? (
+                    <UsageCard
+                      name={name}
+                      answer={
+                        proxy.usage === 'failed' ? undefined : proxy.usage
+                      }
+                      onRetry={reload}
+                    />
                   ) : null}
                   {proxy?.why ? (
                     <div>

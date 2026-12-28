@@ -546,6 +546,8 @@ export const statusResponseSchema = z.object({
       ])
       .optional(),
   }),
+  /** Whether the traffic is read: the pages ask for it only then. */
+  usage: z.object({ enabled: z.boolean() }).optional(),
   organizations: z.array(
     z.object({
       name: z.string(),
