@@ -30,6 +30,9 @@ runner or against a real Google Cloud project**: see [What was proven](#what-was
    `apigee-explorer-export`, `apigee-explorer-check` and `apigee-explorer-publish`, in that order, among yours.
 3. **Fill the adapter step.** Each adapter script fails until you do. It writes one file to `$OUTPUT`. Change the
    `image` of the `.apigee-explorer-export` job to the one that holds your tool, **by digest** (`name@sha256:…`).
+   That image needs `bash`, and must not start your tool as its entrypoint: the job's script runs in a shell. Where it
+   does, write `image: { name: <name@sha256:…>, entrypoint: [""] }`
+   ([override the entrypoint](https://docs.gitlab.com/ci/docker/using_docker_images/#override-the-entrypoint-of-an-image)).
 4. Set the CI/CD variables named at the top of the publisher file. None is a secret.
 5. **Protect the default branch** (Settings, Repository, Protected branches), and check it: only it publishes, and
    the job `apigee-explorer-guard` fails while it is not protected.
