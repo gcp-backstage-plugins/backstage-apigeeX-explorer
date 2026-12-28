@@ -10,6 +10,9 @@ if args[:3] == ["iam", "workload-identity-pools", "create-cred-config"]:
     out = next(a.split("=", 1)[1] for a in args if a.startswith("--output-file="))
     pathlib.Path(out).write_text("{}")
     sys.exit(0)
+if args[:1] == ["info"]:
+    print(os.environ.get("FAKE_PYTHON", sys.executable))
+    sys.exit(0)
 if args[:2] == ["auth", "login"]:
     sys.exit(0)
 

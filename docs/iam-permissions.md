@@ -127,9 +127,15 @@ bucket only, for example `roles/storage.objectUser`, which lets it replace a fil
 
 For GitHub Actions, use Workload Identity Federation instead of a key
 ([deployment pipelines](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)),
-with an attribute condition on the **numeric** ids of the owner and of the repository, and on the branch. The guide
-says why: a name can be taken again by someone else after a deletion, an id cannot. GitHub's REST API gives both ids
-(`GET /repos/<owner>/<repository>`: `id` and `owner.id`).
+with an attribute condition on the **numeric** ids of the owner and of the repository, on the branch and on the
+workflow. The guide says why ids: a name can be taken again by someone else after a deletion, an id cannot. GitHub's
+REST API gives both ids (`GET /repos/<owner>/<repository>`: `id` and `owner.id`). Bind the identity to the workflow
+that needs it, at the branch that publishes, and protect that branch.
+
+The workflow is the `workflow_ref` claim, "the ref path to the workflow"
+([GitHub's OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)): the workflow file and its
+ref, as `<owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main`. It holds names: update it after a
+rename of the owner, the repository, the file or the branch.
 
 ```sh
 gcloud iam workload-identity-pools create <pool-id> --location="global"
@@ -137,12 +143,15 @@ gcloud iam workload-identity-pools create <pool-id> --location="global"
 gcloud iam workload-identity-pools providers create-oidc <provider-id> \
   --location="global" --workload-identity-pool="<pool-id>" \
   --issuer-uri="https://token.actions.githubusercontent.com/" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main'"
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository_owner_id=assertion.repository_owner_id,attribute.repository_id=assertion.repository_id,attribute.ref=assertion.ref,attribute.workflow_ref=assertion.workflow_ref,attribute.environment=assertion.environment" \
+  --attribute-condition="assertion.repository_owner_id=='<owner-id>' && assertion.repository_id=='<repository-id>' && assertion.ref=='refs/heads/main' && assertion.environment=='apigee-explorer-publish' && assertion.workflow_ref in ['<owner>/<repository>/.github/workflows/sync-spaces.yml@refs/heads/main', '<owner>/<repository>/.github/workflows/export-iac-state.yml@refs/heads/main']"
 ```
 
-Then grant the bucket role to
-`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.repository_id/<repository-id>`.
+This is the **publisher**, in a pool of its own: the two templates publish, and only their publish jobs name the
+environment `apigee-explorer-publish`. Then grant the bucket role once for each workflow, to
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/sync-spaces.yml@refs/heads/main`
+and to
+`principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.workflow_ref/<owner>/<repository>/.github/workflows/export-iac-state.yml@refs/heads/main`.
 
 The guide asks for "an attribute mapping for all attribute condition fields": the command maps each claim its
 condition names.
@@ -160,6 +169,14 @@ gcloud iam workload-identity-pools providers create-oidc <provider-id> \
 
 The bucket role then goes to
 `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool-id>/attribute.project_id/<project-id-number>`.
+**Reading and publishing are two identities.** The one of the step that reads your infrastructure state only reads; it
+is never the one that writes the bucket. Give the publisher a **pool of its own**, and a
+tighter condition: only the publish jobs of the templates declare the environment `apigee-explorer-publish`, so add
+`attribute.environment=assertion.environment` to the publisher's mapping and
+`&& assertion.environment=='apigee-explorer-publish'` to its condition. Grant the bucket role to that pool only, and
+read access to the state to the other one ([`templates/terraform`](../templates/terraform), `ci.tf`). Never declare
+that environment on another job.
+
 Neither command has been run. Without `--allowed-audiences`, the provider accepts its own resource name, prefixed with
 `https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
 

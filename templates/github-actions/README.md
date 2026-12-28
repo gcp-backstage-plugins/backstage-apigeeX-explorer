@@ -21,6 +21,9 @@ The repository variables are listed at the top of each workflow.
 2. **Fill the adapter step**: each script fails until you do, and writes one file to `$OUTPUT`. Add the setup of your
    tool to the `export` job, its actions pinned by commit SHA.
 3. Set the repository variables. No secret is needed.
+   **Protect the branch that publishes** (`PUBLISH_BRANCH`, a branch protection rule or a ruleset) and check it: the
+   workflows fail while it is not protected. You may also restrict the environment `apigee-explorer-publish` to it
+   (Settings, Environments).
 4. Publishing by a commit: the branch in `INVENTORY_BRANCH` must exist and let the workflow's token push. A push made
    with that token starts no other workflow.
 
@@ -32,14 +35,26 @@ optional**: every repository of GitHub gets tokens from the same issuer
 ([Google's warning](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)). If
 you set `PUBLISH_BRANCH` to another branch than `main`, the condition must name it.
 
-The identity needs **no Apigee role** to publish; it needs `roles/storage.objectUser` on the bucket.
+The publisher needs **no Apigee role**; it needs `roles/storage.objectUser` on the bucket. Its condition names **both
+workflow files** at that branch and the environment `apigee-explorer-publish`, and the bucket role is granted once for
+each workflow.
+
+**Two identities.** If an adapter step reads Google Cloud, it gets another one, that only reads, from another pool: never
+the publisher's.
+
+The bucket is the recommended publication.
 
 ## What protects the last good file
 
 As in the [GitLab README](../gitlab-ci/README.md#what-protects-the-last-good-file): the check comes before the
-publication; an empty, invalid, older or foreign export never replaces the published one; the upload names the version it
-replaces; a push is never forced. Only the branch in `PUBLISH_BRANCH` runs the jobs. A schedule runs on the default
-branch: keep the two the same, or the schedule does nothing.
+publication; an empty, invalid, oversized, older or foreign export never replaces the published one; only an export of
+the **present commit** of `PUBLISH_BRANCH` is published, so a re-run of an earlier run fails; the upload names the
+version it replaces; a push is never forced. A missing variable or an unprotected branch fails the run and is named:
+a green run has published, or had nothing new to publish. Only the branch in `PUBLISH_BRANCH` runs the jobs. A schedule
+runs on the default branch: keep the two the same, or the schedule does nothing.
+
+**The desired state** is stale for the plugin after `drift.maxDesiredAgeHours` (48): keep the daily schedule of
+`export-iac-state.yml`.
 
 ## "Refresh now"
 

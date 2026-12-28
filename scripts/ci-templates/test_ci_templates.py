@@ -27,6 +27,8 @@ def run(args, **kwargs):
 
 
 def check(kind, path, *extra):
+    if kind == "desired-state" and not extra:
+        extra = ["--organization", "my-org"]
     return run([sys.executable, INVENTORY, "check", kind, path, "--schema", schema(kind), *extra])
 
 
@@ -93,6 +95,40 @@ class Verdicts(Temporary):
         self.assertIn("wrote nothing", missing.stderr)
 
 
+def git(*args, cwd=None):
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    done = run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd, env=env)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
+
+
+def repository(tmp, work):
+    """`work` becomes a clone with one commit on `main`; gives the variables that say what is published from."""
+    remote = tmp / "origin.git"
+    git("init", "--quiet", "--bare", "-b", "main", remote)
+    work.mkdir(exist_ok=True)
+    git("init", "--quiet", "-b", "main", cwd=work)
+    git("remote", "add", "origin", remote, cwd=work)
+    git("commit", "--quiet", "--allow-empty", "-m", "start", cwd=work)
+    git("push", "--quiet", "origin", "HEAD:main", cwd=work)
+    return {"SOURCE_BRANCH": "main", "SOURCE_COMMIT": git("rev-parse", "HEAD", cwd=work)}
+
+
+def move_branch(tmp, path="other.txt", text="x"):
+    """Somebody else pushes to the branch."""
+    other = tmp / f"other-{len(list(tmp.iterdir()))}"
+    git("clone", "--quiet", tmp / "origin.git", other)
+    (other / path).parent.mkdir(parents=True, exist_ok=True)
+    (other / path).write_text(text)
+    git("add", "-A", cwd=other)
+    git("commit", "--quiet", "-m", "moved", cwd=other)
+    git("push", "--quiet", "origin", "HEAD:main", cwd=other)
+
+
+def stamped(document, at):
+    return {**document, "extensions": {"apigeeExplorerCi": {"exportedAt": at}}}
+
+
 class Bucket(Temporary):
     """publish-bucket.sh against a fake gcloud that keeps generations, as Cloud Storage does."""
 
@@ -104,11 +140,21 @@ class Bucket(Temporary):
         os.chmod(bin_dir / "gcloud", 0o755)
         self.store = self.tmp / "store"
         self.store.mkdir()
-        self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_GCS": str(self.store)}
+        self.work = self.tmp / "work"
+        self.env = {
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "FAKE_GCS": str(self.store),
+            **repository(self.tmp, self.work),
+        }
 
     def publish(self, kind, document, **env):
         path = self.write("new.json", document)
-        return run(["bash", CI / "publish-bucket.sh", kind, path, "gs://<bucket>/o.json"], env={**self.env, **env})
+        return run(
+            ["bash", CI / "publish-bucket.sh", kind, path, "gs://<bucket>/o.json"],
+            env={**self.env, **env},
+            cwd=self.work,
+        )
 
     def published(self):
         path = self.store / "object"
@@ -147,6 +193,47 @@ class Bucket(Temporary):
         self.assertEqual(self.published(), spaces("a"))
         self.assertIn("permission", done.stderr)
 
+    def test_publishes_only_from_the_present_commit_of_the_branch(self):
+        self.publish("spaces", spaces("a"))
+        move_branch(self.tmp)
+        done = self.publish("spaces", spaces("b"))
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("main has moved", done.stderr)
+        self.assertEqual(self.published(), spaces("a"))
+
+    def test_fails_without_the_branch_and_the_commit(self):
+        for name in ("SOURCE_BRANCH", "SOURCE_COMMIT"):
+            done = self.publish("spaces", spaces("a"), **{name: ""})
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn(name, done.stderr)
+        self.assertIsNone(self.published())
+
+    def test_never_replaces_the_spaces_of_a_later_export(self):
+        self.publish("spaces", stamped(spaces("a"), 200))
+        for older in (stamped(spaces("b"), 100), spaces("b")):
+            done = self.publish("spaces", older)
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertIn("more recent export", done.stderr)
+        same = self.publish("spaces", stamped(spaces("a"), 300))
+        self.assertIn("Nothing changed", same.stdout)
+        self.assertEqual(self.publish("spaces", stamped(spaces("b"), 300)).returncode, 0)
+
+    def test_publishes_where_only_gcloud_brings_python(self):
+        only = self.tmp / "only"
+        only.mkdir()
+        for tool in ("bash", "git", "mktemp", "cat", "dirname"):
+            (only / tool).symlink_to(shutil.which(tool))
+        # The script tidies its own temporary directory: here it stays under self.tmp, which the test removes.
+        (only / "rm").write_text(f"#!{shutil.which('bash')}\nexit 0\n")
+        (only / "rm").chmod(0o755)
+        fake = only / "gcloud"
+        fake.write_text(FAKE_GCLOUD.read_text().replace("#!/usr/bin/env python3", f"#!{sys.executable}"))
+        fake.chmod(0o755)
+        done = self.publish(
+            "spaces", spaces("a"), PATH=str(only), FAKE_PYTHON=sys.executable, TMPDIR=str(self.tmp)
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_keeps_the_change_made_between_the_read_and_the_upload(self):
         self.publish("spaces", spaces("a"))
         done = self.publish("spaces", spaces("b"), FAKE_GCS_RACE=json.dumps(spaces("other")))
@@ -165,6 +252,8 @@ class Git(Temporary):
         self.git("-C", self.clone, "-c", "user.name=t", "-c", "user.email=t@example.com",
                  "commit", "--quiet", "--allow-empty", "-m", "start")
         self.git("-C", self.clone, "push", "--quiet", "origin", "HEAD:main")
+        self.env["SOURCE_BRANCH"] = "main"
+        self.env["SOURCE_COMMIT"] = self.git("-C", self.clone, "rev-parse", "HEAD").strip()
 
     def git(self, *args):
         done = run(["git", *args], env=self.env)
@@ -192,6 +281,67 @@ class Git(Temporary):
         self.assertIn("could not be pushed", done.stderr)
         self.assertNotIn("Publish", self.git("-C", self.remote, "log", "--format=%s", "main"))
 
+    def other(self, path, text):
+        clone = self.tmp / f"other-{path.replace('/', '-')}"
+        self.git("clone", "--quiet", self.remote, clone)
+        (clone / path).parent.mkdir(parents=True, exist_ok=True)
+        (clone / path).write_text(text)
+        self.git("-C", clone, "add", "-A")
+        self.git("-C", clone, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "other")
+        self.git("-C", clone, "push", "--quiet", "origin", "HEAD:main")
+
+    def test_refuses_an_export_of_a_commit_the_branch_has_left(self):
+        self.other("main.tf", "changed")
+        done = self.publish(spaces("a"))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("main has moved", done.stderr)
+
+    def test_refuses_when_anything_else_than_the_published_files_moved(self):
+        self.other("main.tf", "changed")
+        self.env["PUBLISHED_PATHS"] = "inventory/spaces.json inventory/state.json"
+        self.assertEqual(self.publish(spaces("a")).returncode, 1)
+
+    def test_lets_the_other_publication_of_the_same_commit_through(self):
+        self.assertEqual(self.publish(spaces("a")).returncode, 0)
+        env = {**self.env, "PUBLISHED_PATHS": "inventory/spaces.json inventory/state.json"}
+        file = self.write("state.json", desired())
+        done = run(
+            ["bash", CI / "publish-git.sh", "desired-state", file, "inventory/state.json", "main"],
+            cwd=self.clone,
+            env=env,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_reads_again_and_never_overwrites_what_was_pushed_meanwhile(self):
+        # Somebody pushes between the read of the branch and the push that follows.
+        hook = self.clone / ".git" / "hooks" / "post-commit"
+        other = self.tmp / "racer"
+        self.git("clone", "--quiet", self.remote, other)
+        hook.write_text(
+            "#!/bin/sh\n"
+            f'[ -e "{self.tmp}/raced" ] && exit 0\n'
+            f'touch "{self.tmp}/raced"\n'
+            "unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
+            f'mkdir -p "{other}/inventory"\n'
+            f'echo "{{}}" > "{other}/inventory/state.json"\n'
+            f'git -C "{other}" add -A\n'
+            f'git -C "{other}" -c user.name=t -c user.email=t@example.com commit --quiet -m racer\n'
+            f'git -C "{other}" push --quiet --no-verify origin HEAD:main\n'
+        )
+        hook.chmod(0o755)
+        self.env["PUBLISHED_PATHS"] = "inventory/spaces.json inventory/state.json"
+        done = self.publish(spaces("a"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("attempt 1 of 3", done.stderr)
+        log = self.git("-C", self.remote, "log", "--format=%s", "main")
+        self.assertIn("racer", log)
+        self.assertIn("Publish inventory/spaces.json", log)
+
+    def test_keeps_what_is_published_when_the_check_refuses(self):
+        self.assertEqual(self.publish(stamped(spaces("a"), 200)).returncode, 0)
+        self.env["SOURCE_COMMIT"] = self.git("-C", self.remote, "rev-parse", "main").strip()
+        self.assertEqual(self.publish(stamped(spaces("b"), 100)).returncode, 1)
+
     def test_refuses_a_path_outside_the_repository(self):
         self.assertEqual(self.publish(spaces("a"), "../spaces.json").returncode, 2)
 
@@ -213,6 +363,30 @@ def gitlab(*names):
         return merge(extended(whole[parent]), {k: v for k, v in job.items() if k != "extends"}) if parent else job
 
     return whole, {name: extended(job) for name, job in whole.items() if isinstance(job, dict) and "script" in job}
+
+
+class Limits(Temporary):
+    def test_refuses_a_file_over_the_limit_of_the_plugin(self):
+        document = spaces("a")
+        document["extensions"] = {"big": "x" * (10 * 1024 * 1024)}
+        done = check("spaces", self.write("big.json", document))
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("10 MB", done.stderr)
+
+    def test_refuses_a_desired_state_when_no_organisation_is_given(self):
+        for extra in (["--organization", ""], ["--organization", " "]):
+            done = check("desired-state", self.write("d.json", desired()), *extra)
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertIn("APIGEE_ORGANIZATION", done.stderr)
+
+    def test_stamps_the_spaces_with_the_time_of_their_export(self):
+        path = self.write("s.json", spaces("a"))
+        done = run([sys.executable, INVENTORY, "stamp", path, "--at", "123"])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(path.read_text()), stamped(spaces("a"), 123))
+        self.assertEqual(check("spaces", path).returncode, 0)
+        for wrong in ("", "soon"):
+            self.assertEqual(run([sys.executable, INVENTORY, "stamp", path, "--at", wrong]).returncode, 1)
 
 
 class Schemas(unittest.TestCase):
@@ -249,9 +423,14 @@ class GitLab(Temporary):
             "INVENTORY_BUCKET": "b",
             "INVENTORY_WIF_PROVIDER": "projects/<number>/locations/global/workloadIdentityPools/p/providers/q",
         }
+        commit = repository(self.tmp, self.work)
+        self.env.update(CI_COMMIT_SHA=commit["SOURCE_COMMIT"], CI_DEFAULT_BRANCH="main")
 
     def job(self, name, jobs, variables):
         job = jobs[name]
+        variables = {**variables, **job.get("variables", {})}
+        # The variables of a job may name predefined ones.
+        variables = {k: os.path.expandvars(v.replace("$CI_COMMIT_SHA", self.env["CI_COMMIT_SHA"]).replace("$CI_DEFAULT_BRANCH", "main")) if isinstance(v, str) else v for k, v in variables.items()}
         lines = ["set -e", *job.get("before_script", []), *job["script"]]
         done = run(["bash", "-c", "\n".join(lines)], cwd=self.work, env={**self.env, **variables})
         run(["bash", "-c", "\n".join(job.get("after_script", []) or ["true"])], cwd=self.work, env={**self.env, **variables})
@@ -263,7 +442,7 @@ class GitLab(Temporary):
 
     def test_stops_at_an_adapter_step_left_empty(self):
         whole, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
-        for name in ("export spaces", "export desired state"):
+        for name in ("apigee-explorer-export-spaces", "apigee-explorer-export-desired-state"):
             done = self.job(name, jobs, whole["variables"])
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("README", done.stderr)
@@ -271,36 +450,84 @@ class GitLab(Temporary):
     def test_exports_checks_and_publishes_to_the_bucket_and_leaves_no_token(self):
         whole, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
         self.adapter("spaces", EXAMPLES / "valid" / "spaces.full.json")
-        for name in ("export spaces", "publish spaces"):
+        jobs["apigee-explorer-check-spaces"].pop("before_script")
+        for name in ("apigee-explorer-export-spaces", "apigee-explorer-check-spaces", "apigee-explorer-publish-spaces"):
             done = self.job(name, jobs, whole["variables"])
             self.assertEqual(done.returncode, 0, f"{name}: {done.stderr}")
-        self.assertIn('"space-a"', (self.tmp / "store" / "object").read_text())
+        published = json.loads((self.tmp / "store" / "object").read_text())
+        self.assertEqual(published["spaces"][0]["id"], "space-a")
+        self.assertGreater(published["extensions"]["apigeeExplorerCi"]["exportedAt"], 1_000_000)
         self.assertEqual(list((self.tmp / "builds").iterdir()), [])
 
     def test_fails_the_check_of_an_invalid_export(self):
         whole, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
         bad = EXAMPLES / "invalid" / "semantic" / "spaces.duplicate-space-id.json"
         self.adapter("spaces", bad)
-        self.assertEqual(self.job("export spaces", jobs, whole["variables"]).returncode, 0)
+        self.assertEqual(self.job("apigee-explorer-export-spaces", jobs, whole["variables"]).returncode, 0)
         # The check job installs the validator first: here it is already installed.
-        jobs["check spaces"].pop("before_script")
-        done = self.job("check spaces", jobs, whole["variables"])
+        jobs["apigee-explorer-check-spaces"].pop("before_script")
+        done = self.job("apigee-explorer-check-spaces", jobs, whole["variables"])
         self.assertEqual(done.returncode, 1, done.stdout)
         # A job that needs a failed one does not start: publication needs the check.
-        self.assertIn("check spaces", jobs["publish spaces"]["needs"])
-        self.assertIn("check desired state", jobs["publish desired state"]["needs"])
+        self.assertEqual(jobs["apigee-explorer-publish-spaces"]["needs"], ["apigee-explorer-check-spaces"])
+        self.assertEqual(jobs["apigee-explorer-publish-desired-state"]["needs"], ["apigee-explorer-check-desired-state"])
+
+    def test_checks_the_desired_state_of_the_organisation_set_and_fails_without_one(self):
+        whole, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
+        jobs["apigee-explorer-check-desired-state"].pop("before_script")
+        self.adapter("desired-state", EXAMPLES / "valid" / "desired-state.full.json")
+        self.assertEqual(self.job("apigee-explorer-export-desired-state", jobs, whole["variables"]).returncode, 0)
+        self.assertEqual(self.job("apigee-explorer-check-desired-state", jobs, whole["variables"]).returncode, 0)
+        for organisation, why in (("theirs", "publishes"), ("", "APIGEE_ORGANIZATION")):
+            self.env["APIGEE_ORGANIZATION"] = organisation
+            done = self.job("apigee-explorer-check-desired-state", jobs, whole["variables"])
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertIn(why, done.stderr)
+
+    def test_names_the_missing_variable_instead_of_passing(self):
+        whole, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
+        (self.work / "spaces.json").write_text(json.dumps(spaces("a")))
+        for name in ("INVENTORY_BUCKET", "INVENTORY_WIF_PROVIDER"):
+            done = self.job("apigee-explorer-publish-spaces", jobs, {**whole["variables"], name: ""})
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn(name, done.stderr)
+
+    def test_prefixes_everything_it_could_share_with_the_adopter(self):
+        for publisher in ("publish-bucket.gitlab-ci.yml", "publish-commit.gitlab-ci.yml"):
+            whole, _ = gitlab("apigee-explorer.gitlab-ci.yml", publisher)
+            for name in whole:
+                if name not in ("stages", "variables"):
+                    self.assertTrue(name.lstrip(".").startswith("apigee-explorer"), name)
+            for name in whole["variables"]:
+                self.assertTrue(name.startswith("APIGEE_EXPLORER_"), name)
+            for stage in whole["stages"]:
+                self.assertTrue(stage.startswith("apigee-explorer-"), stage)
+
+    def test_fails_on_an_unprotected_default_branch_instead_of_staying_green(self):
+        whole, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
+        guard = jobs["apigee-explorer-guard"]
+        self.assertIn('!= "true"', guard["rules"][0]["if"])
+        done = self.job("apigee-explorer-guard", jobs, whole["variables"])
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("protect", done.stderr)
+
+    def test_reads_and_publishes_with_two_identities(self):
+        _, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
+        for name, job in jobs.items():
+            self.assertEqual(job.get("environment") == "apigee-explorer-publish", "publish-" in name, name)
 
     def test_pins_every_image_and_publishes_from_the_protected_default_branch_only(self):
         for publisher in ("publish-bucket.gitlab-ci.yml", "publish-commit.gitlab-ci.yml"):
             _, jobs = gitlab("apigee-explorer.gitlab-ci.yml", publisher)
-            self.assertEqual(len(jobs), 6)
+            self.assertEqual(len(jobs), 7)
+            jobs.pop("apigee-explorer-guard")
             for name, job in jobs.items():
                 with self.subTest(f"{publisher} {name}"):
                     self.assertRegex(job["image"], "@sha256:[0-9a-f]{64}$")
                     self.assertEqual(len(job["rules"]), 1)
                     self.assertIn("CI_COMMIT_REF_PROTECTED", job["rules"][0]["if"])
                     self.assertIn("CI_DEFAULT_BRANCH", job["rules"][0]["if"])
-                    self.assertEqual("id_tokens" in job, name.startswith("publish") and "bucket" in publisher)
+                    self.assertEqual("id_tokens" in job, "publish-" in name and "bucket" in publisher)
 
 
 def workflow(name):
@@ -362,6 +589,11 @@ class GitHub(Temporary):
             "APIGEE_ORGANIZATION": "my-org",
             "INVENTORY_BUCKET": "<bucket>",
             "INVENTORY_BRANCH": "main",
+            "INVENTORY_WIF_PROVIDER": "projects/<number>/locations/global/workloadIdentityPools/p/providers/q",
+            "INVENTORY_PROJECT_ID": "<project-id>",
+            "PUBLISH_BRANCH": "main",
+            "REF_PROTECTED": "true",
+            **repository(self.tmp, self.work),
         }
 
     def step(self, flow, job, name, **env):
@@ -370,6 +602,48 @@ class GitHub(Temporary):
         for key in step.get("env", {}):
             self.assertIn(key, {**self.env, **env})
         return run(["bash", "-e", "-c", step["run"]], cwd=self.work, env={**self.env, **env})
+
+    def test_names_what_is_missing_instead_of_ending_green(self):
+        for name, kind in WORKFLOWS.items():
+            flow = workflow(name)
+            self.assertEqual(self.step(flow, "export", "Settings").returncode, 0)
+            cases = [
+                ({"INVENTORY_BUCKET": "", "INVENTORY_BRANCH": ""}, "INVENTORY_BUCKET"),
+                ({"INVENTORY_WIF_PROVIDER": ""}, "INVENTORY_WIF_PROVIDER"),
+                ({"INVENTORY_PROJECT_ID": ""}, "INVENTORY_PROJECT_ID"),
+                ({"REF_PROTECTED": "false"}, "protect"),
+            ]
+            if kind == "desired-state":
+                cases.append(({"APIGEE_ORGANIZATION": ""}, "APIGEE_ORGANIZATION"))
+            for env, why in cases:
+                with self.subTest(f"{name} {env}"):
+                    done = self.step(flow, "export", "Settings", **env)
+                    self.assertEqual(done.returncode, 1, done.stdout)
+                    self.assertIn(why, done.stderr)
+
+    def test_publishes_nothing_once_the_branch_has_moved(self):
+        flow = workflow("sync-spaces.yml")
+        (self.work / "spaces.json").write_text(json.dumps(spaces("a")))
+        move_branch(self.tmp)
+        done = self.step(flow, "publish-bucket", "Publish")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("main has moved", done.stderr)
+        self.assertFalse((self.tmp / "store" / "object").exists())
+
+    def test_publishes_with_an_environment_the_export_job_never_has(self):
+        for name in WORKFLOWS:
+            jobs = workflow(name)["jobs"]
+            self.assertNotIn("environment", jobs["export"])
+            for job in ("publish-bucket", "publish-commit"):
+                self.assertEqual(jobs[job]["environment"], "apigee-explorer-publish")
+
+    def test_names_both_workflows_in_the_condition_of_the_identity(self):
+        page = (ROOT / "docs" / "iam-permissions.md").read_text()
+        self.assertIn("assertion.workflow_ref in [", page)
+        for name in WORKFLOWS:
+            ref = f".github/workflows/{name}@refs/heads/main"
+            # Once in the condition, once in its own grant.
+            self.assertGreaterEqual(page.count(ref), 2, name)
 
     def test_runs_export_check_and_publication(self):
         for name, kind in WORKFLOWS.items():
@@ -382,6 +656,8 @@ class GitHub(Temporary):
                 self.assertEqual(self.step(flow, "export", "Export", OUTPUT=f"{kind}.json").returncode, 0)
                 # The install line needs the network: the validator of these tests stands for the one it installs.
                 script = next(s for s in flow["jobs"]["export"]["steps"] if s.get("name") == "Check")["run"]
+                if kind == "spaces":
+                    self.assertIn("stamp spaces.json", script)
                 lines = script.replace('python3 -m venv "$RUNNER_TEMP/check"\n', "")
                 lines = "\n".join(line for line in lines.splitlines() if "pip\" install" not in line)
                 lines = lines.replace('"$RUNNER_TEMP/check/bin/python"', sys.executable)

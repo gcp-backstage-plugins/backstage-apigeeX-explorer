@@ -212,8 +212,14 @@ SHA, and authentication through workload identity federation.
 
 **Outputs**: a draft merge request or pull request with the files; no key, no secret.
 
-**Stop and ask the operator if**: a job needs a permission or a secret you were not told about, or an image digest or
-an action's commit cannot be verified.
+**Protect the publishing branch** and **check that it is protected** before the first run: what it holds decides what is
+published. On GitHub the workflows fail on a branch without protection rules; on GitLab a guard job does. The identity
+that reads your state and the one that publishes are two ([`docs/iam-permissions.md`](docs/iam-permissions.md)).
+Publish to the bucket; on GitLab, publish by commit only from a project made for these files, since "Allow Git push
+requests to the repository" applies to the whole project.
+
+**Stop and ask the operator if**: a job needs a permission or a secret you were not told about, an image digest or an
+action's commit cannot be verified, or the publishing branch cannot be protected.
 
 The templates have not run on a real runner: say so to the operator, and try them on a test bucket first.
 

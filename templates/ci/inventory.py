@@ -2,22 +2,28 @@
 """Checks an inventory file before it is published, and whether it may replace the published one.
 
   inventory.py check <spaces|desired-state> <file> --schema <schema.json> [--organization <name>]
-  inventory.py newer <spaces|desired-state> <new file> <published file> [--organization <name>]
+  inventory.py newer <spaces|desired-state> <new file> <published file>
+  inventory.py stamp <spaces.json> --at <seconds since 1970 of its export>
 
 Exit codes: 0 valid (check) or to be published (newer); 1 refused; 2 usage error; 3 nothing changed (newer).
 
 The schema is the repository's schemas/<kind>.schema.json. The rules JSON Schema cannot express (schemas/README.md) are
-checked here too, and two refusals that protect the last good export: a file that lists nothing, and a desired state
-older than the published one or of another organization.
+checked here too, and refusals that protect the last good export: a file that lists nothing or is over the plugin's
+limit, a desired state older than the published one or of another organization, Spaces of an earlier export.
 """
 import argparse
 import datetime
 import json
+import os
 import sys
 
 KINDS = ("spaces", "desired-state")
 # The clock of the plugin accepts this much (HOW_TO_INTEGRATE.md, phase 1.2).
 AHEAD = datetime.timedelta(minutes=5)
+# The plugin refuses a larger document (MAX_DOCUMENT_BYTES of its contracts).
+MAX_BYTES = 10 * 1024 * 1024
+# Where the time of the export travels in spaces.json: `extensions` is free, and the plugin never reads it.
+STAMP = "apigeeExplorerCi"
 
 
 class Refused(Exception):
@@ -83,6 +89,10 @@ def check(kind, path, schema_path, organization=None):
     # Imported here: `newer` runs where only the standard library is (the publishing image).
     from jsonschema import Draft202012Validator
 
+    if kind == "desired-state" and not (organization or "").strip():
+        raise Refused("APIGEE_ORGANIZATION is not set: whose export this is cannot be checked")
+    if os.path.exists(path) and os.path.getsize(path) > MAX_BYTES:
+        raise Refused(f"{path} is over 10 MB: the plugin refuses it")
     document = load(path)
     errors = sorted(Draft202012Validator(load(schema_path)).iter_errors(document), key=lambda e: list(e.path))
     if errors:
@@ -98,29 +108,61 @@ def check(kind, path, schema_path, organization=None):
     if date_of(document) > datetime.datetime.now(datetime.timezone.utc) + AHEAD:
         raise Refused("generatedAt is in the future: check the clock of the export job")
     name = document["organization"]
-    if organization and name != organization:
+    if name != organization:
         raise Refused(f"the export is of organization {name!r}, this job publishes {organization!r}")
     return document
 
 
+def exported_at(document):
+    try:
+        return int(document["extensions"][STAMP]["exportedAt"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def unstamped(document):
+    extensions = {k: v for k, v in document.get("extensions", {}).items() if k != STAMP}
+    rest = {k: v for k, v in document.items() if k != "extensions"}
+    return {**rest, **({"extensions": extensions} if extensions else {})}
+
+
+def stamp(path, at):
+    if not at.isdigit():
+        raise Refused(f"--at is not a number of seconds: {at!r}")
+    document = load(path)
+    if not isinstance(document, dict) or not isinstance(document.get("extensions", {}), dict):
+        raise Refused(f"{path} is not a spaces document")
+    document.setdefault("extensions", {})[STAMP] = {"exportedAt": int(at)}
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(document, handle, indent=2)
+
+
 def newer(kind, new_path, published_path):
-    """True when the new file is to be published; False when it is the published one."""
+    """True when the new file is to be published; False when it says what is published."""
     with open(new_path, "rb") as new, open(published_path, "rb") as published:
         if new.read() == published.read():
             return False
-    if kind == "desired-state":
-        try:
-            current = load(published_path)
-            current_date = date_of(current)
-            current_name = current["organization"]
-        except (Refused, KeyError, TypeError):
-            # What is published cannot be read: a valid export repairs it.
-            return True
-        document = load(new_path)
-        if document["organization"] != current_name:
-            raise Refused(f"the published file is of organization {current_name!r}: not replaced by another one")
-        if date_of(document) < current_date:
-            raise Refused("the published file is more recent: not replaced by an older one")
+    try:
+        current = load(published_path)
+        if kind == "spaces":
+            current_at, same = exported_at(current), unstamped(current)
+        else:
+            current_date, current_name = date_of(current), current["organization"]
+    except (Refused, KeyError, TypeError, AttributeError):
+        # What is published cannot be read: a valid export repairs it.
+        return True
+    document = load(new_path)
+    if kind == "spaces":
+        if unstamped(document) == same:
+            return False
+        at = exported_at(document)
+        if current_at is not None and (at is None or at < current_at):
+            raise Refused("the published file is from a more recent export: not replaced by an older one")
+        return True
+    if document["organization"] != current_name:
+        raise Refused(f"the published file is of organization {current_name!r}: not replaced by another one")
+    if date_of(document) < current_date:
+        raise Refused("the published file is more recent: not replaced by an older one")
     return True
 
 
@@ -136,8 +178,14 @@ def main(argv=None):
     comparing.add_argument("kind", choices=KINDS)
     comparing.add_argument("file")
     comparing.add_argument("published")
+    stamping = commands.add_parser("stamp")
+    stamping.add_argument("file")
+    stamping.add_argument("--at", required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "stamp":
+            stamp(args.file, args.at)
+            return 0
         if args.command == "check":
             check(args.kind, args.file, args.schema, args.organization)
             print(f"{args.file}: valid")
