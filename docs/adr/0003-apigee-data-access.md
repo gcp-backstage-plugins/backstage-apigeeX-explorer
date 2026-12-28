@@ -542,5 +542,6 @@ workflow runs. So the plugin verifies the token itself, GitLab first and GitHub 
 configured. `apigeeExplorer.refresh.callers` therefore holds an issuer and an audience, which section 11 kept out of
 the plugin's configuration; they are the adopter's values and no secret. `allowedSubjects` is read by nothing. The Google
 ID token and static token alternatives of section 11 are not accepted by this route. A request names a scope only:
-`environment` is not taken, the collector reading all of them.
+`environment` is not taken, the collector reading all of them. A token serves once per scope and is told the same run
+again. A request during a run gets the next one, which starts after the minimum interval.
 

@@ -169,7 +169,10 @@ export interface RefreshRoutes {
   service: RefreshService;
   /** Present when at least one CI caller is configured. */
   verify?: ReturnType<typeof createCiVerifier>;
-  limit: ReturnType<typeof createRateLimit>;
+  /** Refused requests of the CI route, by address: past it they are answered 429 and no longer logged. */
+  refusals: ReturnType<typeof createRateLimit>;
+  /** Requests of the users' route, by user. */
+  users: ReturnType<typeof createRateLimit>;
 }
 
 const refreshQuery = z.strictObject({
@@ -366,15 +369,20 @@ export function createRouter(options: RouterOptions): Router {
     const hasBody = (req: Request) =>
       req.headers['transfer-encoding'] !== undefined ||
       Number(req.headers['content-length'] ?? 0) !== 0;
-    const refused = (res: Response, reason: string) => {
-      logger.warn(`Refresh refused: ${reason}`);
-      res.status(401).json({ error: { code: 'REFUSED', message: 'Refused' } });
-    };
     const later = (res: Response, seconds: number) => {
       res
         .status(429)
         .set('Retry-After', String(seconds))
         .json({ error: { code: 'TOO_MANY_REQUESTS', message: 'Try later' } });
+    };
+    // Only what is refused counts: a valid token is never turned away for what others sent.
+    const refused = (req: Request, res: Response, reason: string) => {
+      if (!on.refusals(req.ip ?? '')) {
+        later(res, 60);
+        return;
+      }
+      logger.warn(`Refresh refused: ${reason}`);
+      res.status(401).json({ error: { code: 'REFUSED', message: 'Refused' } });
     };
     const scopeOf = (req: Request): RefreshScope => {
       const { scope } = input(refreshQuery, req.query);
@@ -402,10 +410,6 @@ export function createRouter(options: RouterOptions): Router {
         later(res, answer.retryAfterSeconds);
         return;
       }
-      if (answer.kind === 'replayed') {
-        refused(res, 'token already used');
-        return;
-      }
       res.status(202).json(
         refreshAcceptedSchema.parse({
           runId: answer.runId,
@@ -414,7 +418,7 @@ export function createRouter(options: RouterOptions): Router {
       );
       // Not waited for: the answer says it is asked, the run says how it ended.
       on.service
-        .tick()
+        .tick(scope)
         .catch(error =>
           logger.warn(`Refresh not run yet (${(error as Error)?.name})`),
         );
@@ -424,16 +428,14 @@ export function createRouter(options: RouterOptions): Router {
     if (verify) {
       target.post('/v1/refresh/ci', (req: Request, res: Response, next) => {
         const handle = async () => {
-          // Before anything is read or computed.
-          if (!on.limit(req.ip ?? '')) return later(res, 60);
-          if (hasBody(req)) return refused(res, 'a body');
+          if (hasBody(req)) return refused(req, res, 'a body');
           const [scheme, token, more] = (req.headers.authorization ?? '').split(
             ' ',
           );
           const verdict = await verify(
             scheme.toLowerCase() === 'bearer' && !more ? token : undefined,
           );
-          if (!verdict.ok) return refused(res, verdict.reason);
+          if (!verdict.ok) return refused(req, res, verdict.reason);
           const scope = scopeOf(req);
           logger.info(`Refresh of ${scope} asked by a ${verdict.provider} job`);
           return accept(res, scope, {
@@ -454,12 +456,14 @@ export function createRouter(options: RouterOptions): Router {
       if (decision.result !== AuthorizeResult.ALLOW) {
         throw new NotAllowedError('Not allowed to refresh the Apigee explorer');
       }
+      return credentials.principal.userEntityRef;
     };
     target.post('/v1/refresh', (req: Request, res: Response, next) => {
       const handle = async () => {
-        await allowed(req);
+        const user = await allowed(req);
+        if (!on.users(user)) return later(res, 60);
         if (hasBody(req)) throw new InputError('No body is accepted');
-        await accept(res, scopeOf(req));
+        return accept(res, scopeOf(req));
       };
       handle().catch(next);
     });

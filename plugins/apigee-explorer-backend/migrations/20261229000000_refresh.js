@@ -9,8 +9,6 @@ exports.up = async function up(knex) {
     table.text('id').primary();
     table.text('scope').notNullable();
     table.text('state').notNullable();
-    // How many asked for it: a request that joins a run already reading makes it read once more.
-    table.integer('requests').notNullable();
     table.text('error_class');
     table.timestamp('requested_at', { useTz: true }).notNullable();
     table.timestamp('started_at', { useTz: true });
@@ -19,7 +17,10 @@ exports.up = async function up(knex) {
   });
   await knex.schema.createTable('apigee_refresh_tokens', table => {
     // A digest of the issuer and the token id, never the token.
-    table.text('id').primary();
+    table.text('id').notNullable();
+    table.text('scope').notNullable();
+    table.text('run_id').notNullable();
+    table.primary(['id', 'scope']);
     table.timestamp('expires_at', { useTz: true }).notNullable();
   });
 };

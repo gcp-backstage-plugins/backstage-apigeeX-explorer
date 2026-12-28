@@ -11,6 +11,7 @@ import {
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 import fs from 'fs';
+import http from 'http';
 import os from 'os';
 import path from 'path';
 import request from 'supertest';
@@ -161,14 +162,15 @@ describePostgres('refresh now in the started plugin', () => {
         }),
       ],
     });
-    const http = request(server);
+    const api = request(server);
+    const port = () => (server.address() as { port: number }).port;
     const user = { authorization: mockCredentials.user.header() };
     const ci = (token: string | undefined, scope = 'spaces') => {
-      const call = http.post(`${BASE}/refresh/ci?scope=${scope}`);
+      const call = api.post(`${BASE}/refresh/ci?scope=${scope}`);
       return token ? call.set('authorization', `Bearer ${token}`) : call;
     };
     const spacesTitle = async () =>
-      (await http.get(`${BASE}/spaces`).set(user)).body.spaces[0].title;
+      (await api.get(`${BASE}/spaces`).set(user)).body.spaces[0].title;
     const logged = () =>
       JSON.stringify(
         [logger.info, logger.warn, logger.error, logger.debug].map(
@@ -176,7 +178,8 @@ describePostgres('refresh now in the started plugin', () => {
         ),
       );
     return {
-      http,
+      http: api,
+      port,
       ci,
       user,
       write,
@@ -200,8 +203,8 @@ describePostgres('refresh now in the started plugin', () => {
       runId: expect.any(String),
       coalesced: false,
     });
-    await t.run('refresh');
-    await t.run('refresh');
+    await t.run('refresh-spaces');
+    await t.run('refresh-spaces');
     expect(await t.spacesTitle()).toBe('After');
     const done = await t.http
       .get(`${BASE}/runs/${asked.body.runId}`)
@@ -214,15 +217,12 @@ describePostgres('refresh now in the started plugin', () => {
 
   it('answers every refusal the same, and tells the log alone why', async () => {
     const t = await start();
-    const used = await job();
-    expect((await t.ci(used)).status).toBe(202);
     const answers = [
       await t.ci(undefined),
       await t.ci('hello'),
       await t.ci(await job({ project_id: '43' })),
       await t.ci(await job({ ref_protected: 'false' })),
       await t.ci(await job({ aud: 'elsewhere' })),
-      await t.ci(used),
       await t.ci(await job()).send({ anything: true }),
       await t.ci(await job({ ref: 'x' }), 'nonsense'),
     ];
@@ -238,7 +238,6 @@ describePostgres('refresh now in the started plugin', () => {
       'project',
       'unprotected',
       'audience',
-      'token already used',
       'a body',
       'branch',
     ]) {
@@ -315,8 +314,8 @@ describePostgres('refresh now in the started plugin', () => {
     const t = await start();
     const asked = await t.ci(await job(), 'inventory');
     expect(asked.status).toBe(202);
-    await t.run('refresh');
-    await t.run('refresh');
+    await t.run('refresh-inventory');
+    await t.run('refresh-inventory');
     const done = await t.http
       .get(`${BASE}/runs/${asked.body.runId}`)
       .set(t.user);
@@ -327,22 +326,73 @@ describePostgres('refresh now in the started plugin', () => {
   it('says when to come back', async () => {
     const t = await start();
     await t.ci(await job());
-    await t.run('refresh');
-    await t.run('refresh');
+    await t.run('refresh-spaces');
+    await t.run('refresh-spaces');
     const soon = await t.ci(await job());
     expect(soon.status).toBe(429);
     expect(Number(soon.headers['retry-after'])).toBeGreaterThan(200);
   });
 
-  it('counts the requests before it looks at them', async () => {
+  it('limits the refusals of an address, never a valid token', async () => {
     const t = await start({ maxRequestsPerMinute: 2 });
-    await t.ci('a');
-    await t.ci('b');
-    t.keys.mockClear();
-    const third = await t.ci(await job());
-    expect(third.status).toBe(429);
-    expect(third.headers['retry-after']).toBe('60');
-    expect(t.keys).not.toHaveBeenCalled();
+    expect((await t.ci('a')).status).toBe(401);
+    expect((await t.ci('b')).status).toBe(401);
+    for (let i = 0; i < 5; i++) {
+      const more = await t.ci('c');
+      expect([more.status, more.headers['retry-after']]).toEqual([429, '60']);
+    }
+    expect((await t.ci(await job())).status).toBe(202);
+  });
+
+  it('limits what one signed-in user asks', async () => {
+    const t = await start({ maxRequestsPerMinute: 2 });
+    const post = (scope: string) =>
+      t.http.post(`${BASE}/refresh?scope=${scope}`).set(t.user);
+    // Counted whatever the answer.
+    expect((await post('usage')).status).toBe(400);
+    expect((await post('usage')).status).toBe(400);
+    const third = await post('spaces');
+    expect([third.status, third.headers['retry-after']]).toEqual([429, '60']);
+    expect((await t.ci(await job())).status).toBe(202);
+  });
+
+  it('gives the same run again to a job that lost the answer', async () => {
+    const t = await start();
+    const token = await job();
+    const first = await t.ci(token);
+    const again = await t.ci(token);
+    expect([again.status, again.body]).toEqual([
+      202,
+      { runId: first.body.runId, coalesced: true },
+    ]);
+  });
+
+  it('refuses a body sent in chunks', async () => {
+    const t = await start();
+    const token = await job();
+    // Without a length: what `transfer-encoding: chunked` announces.
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const call = http.request(
+        {
+          port: t.port(),
+          method: 'POST',
+          path: `${BASE}/refresh/ci?scope=spaces`,
+          headers: {
+            authorization: `Bearer ${token}`,
+            'transfer-encoding': 'chunked',
+          },
+        },
+        res => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      call.on('error', reject);
+      call.write('x');
+      call.end();
+    });
+    expect(status).toBe(401);
+    expect(t.logged()).toContain('Refresh refused: a body');
   });
 
   it.each([

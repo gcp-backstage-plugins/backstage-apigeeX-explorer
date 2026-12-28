@@ -101,7 +101,8 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   of them prevents it: a day of the read, today's figures even though the day is not over, a remembered last call, an
   error. Sums and a remembered call that disagree, or a date that cannot be read or is of the future, give `unknown`.
   A partial day proves a use, never an absence.
-- `refresh.verifier` (2026-12-28, #30): the plugin verifies the CI's ID token itself (RS256, issuer keys, exact
-  audience, project, branch and, on GitHub, workflow and event), accepts it once, and answers every refusal alike
-  (ADR 0003, amendment of #30). One run per scope, joined, at most every `minIntervalSeconds`.
+- `refresh.verifier` (**proposed**, not in force until the operator answers, 2026-12-28, #30): the plugin verifies the CI's ID token itself (RS256, issuer keys, exact
+  audience, project, branch and, on GitHub, workflow and event), accepts it once per
+  scope, and answers every refusal alike (ADR 0003, amendment of #30). Per scope,
+  one run reading and one waiting, never sooner than `minIntervalSeconds` after the last.
 

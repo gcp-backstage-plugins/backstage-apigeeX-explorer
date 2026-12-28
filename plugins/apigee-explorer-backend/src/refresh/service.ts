@@ -1,7 +1,7 @@
 /**
- * The requests to read again, and their runs (#30). The database holds them, so that several instances agree: one run of
- * a scope at a time, a second request joins it, and never more often than the minimum interval. A request carries no
- * data: it only brings the next read forward.
+ * The requests to read again, and their runs (#30). The database holds them, so that several instances agree. Each scope
+ * has at most one run reading and one waiting; a request joins the one waiting. A run starts no sooner than the minimum
+ * interval after the last one of its scope ended. A request carries no data: it only brings the next read forward.
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import type {
@@ -20,25 +20,28 @@ export interface Runner {
    * copy in memory and reads it itself.
    */
   where: 'shared' | 'local';
+  /** Past this, a run still said to be reading is given up. */
+  limitMs: number;
   run(): Promise<RunOutcome>;
 }
 
 export type Answer =
   | { kind: 'accepted'; runId: string; coalesced: boolean }
-  | { kind: 'too-soon'; retryAfterSeconds: number }
-  | { kind: 'replayed' };
+  | { kind: 'too-soon'; retryAfterSeconds: number };
 
-/** A run nobody finished: its instance stopped. */
-const ABANDONED_MS = 30 * 60_000;
+/** Ended runs are kept this long, or the minimum interval if that is longer. */
+const KEPT_MS = 7 * 24 * 3600_000;
+type Transaction = Parameters<Parameters<Knex['transaction']>[0]>[0];
 const RUNS = 'apigee_refresh_runs';
 const TOKENS = 'apigee_refresh_tokens';
 
 export class RefreshService {
-  private working: Promise<void> | undefined;
+  private readonly working = new Map<RefreshScope, Promise<void>>();
 
-  private readonly handled = new Map<string, string>();
+  /** For the local scopes: the last run whose reading this instance has done. */
+  private readonly read = new Map<RefreshScope, string>();
 
-  private started = false;
+  private readonly bootedAt: Date;
 
   constructor(
     private readonly options: {
@@ -48,7 +51,9 @@ export class RefreshService {
       logger: LoggerService;
       now?: () => Date;
     },
-  ) {}
+  ) {
+    this.bootedAt = this.now();
+  }
 
   private now() {
     return this.options.now?.() ?? new Date();
@@ -58,66 +63,85 @@ export class RefreshService {
     return Object.keys(this.options.runners) as RefreshScope[];
   }
 
+  /** One decision at a time, across instances. */
+  private decide<T>(fn: (trx: Transaction) => Promise<T>): Promise<T> {
+    return this.options.knex.transaction(async trx => {
+      await trx.raw('select pg_advisory_xact_lock(hashtext(?))', [
+        'apigee-explorer:refresh',
+      ]);
+      return fn(trx);
+    });
+  }
+
+  /** Milliseconds before a run of this scope may start. */
+  private async wait(trx: Transaction, scope: RefreshScope) {
+    const last = await trx(RUNS)
+      .where({ scope })
+      .whereNotNull('ended_at')
+      .orderBy('ended_at', 'desc')
+      .first();
+    return last
+      ? new Date(last.ended_at).getTime() +
+          this.options.minIntervalSeconds * 1000 -
+          this.now().getTime()
+      : 0;
+  }
+
+  /** A token serves once per scope: asked again, it is told the same run, and nothing more is read. */
   async request(
     scope: RefreshScope,
     token?: { id: string; expiresAt: Date },
   ): Promise<Answer> {
-    const { knex, minIntervalSeconds } = this.options;
     const now = this.now();
-    return knex.transaction(async trx => {
-      // One request is decided at a time, across instances.
-      await trx.raw('select pg_advisory_xact_lock(hashtext(?))', [
-        'apigee-explorer:refresh',
-      ]);
+    return this.decide(async (trx): Promise<Answer> => {
       await trx(TOKENS).where('expires_at', '<', now).delete();
-      if (token && (await trx(TOKENS).where({ id: token.id }).first())) {
-        return { kind: 'replayed' as const };
+      await trx(RUNS)
+        .where(
+          'ended_at',
+          '<',
+          new Date(
+            now.getTime() -
+              Math.max(KEPT_MS, this.options.minIntervalSeconds * 1000),
+          ),
+        )
+        .delete();
+      const served =
+        token && (await trx(TOKENS).where({ id: token.id, scope }).first());
+      if (served) {
+        return { kind: 'accepted', runId: served.run_id, coalesced: true };
       }
-      const consume = async () => {
+      const accept = async (runId: string, coalesced: boolean) => {
         if (token) {
           await trx(TOKENS).insert({
             id: token.id,
+            scope,
+            run_id: runId,
             expires_at: token.expiresAt,
           });
         }
+        return { kind: 'accepted' as const, runId, coalesced };
       };
-      const active = await trx(RUNS)
-        .where({ scope })
-        .whereIn('state', ['queued', 'running'])
-        .first();
-      if (active) {
-        // Joined; if it was already reading, it reads once more: what was just published is not missed.
-        await trx(RUNS).where({ id: active.id }).increment('requests', 1);
-        await consume();
-        return { kind: 'accepted' as const, runId: active.id, coalesced: true };
-      }
-      const last = await trx(RUNS)
-        .where({ scope })
-        .whereNotNull('ended_at')
-        .orderBy('ended_at', 'desc')
-        .first();
-      const wait = last
-        ? new Date(last.ended_at).getTime() +
-          minIntervalSeconds * 1000 -
-          now.getTime()
-        : 0;
-      // The token is kept for a later try.
-      if (wait > 0) {
-        return {
-          kind: 'too-soon' as const,
-          retryAfterSeconds: Math.ceil(wait / 1000),
-        };
+      const queued = await trx(RUNS).where({ scope, state: 'queued' }).first();
+      if (queued) return accept(queued.id, true);
+      // While one reads, the next is set down, to start after the interval. Otherwise, not too soon.
+      if (!(await trx(RUNS).where({ scope, state: 'running' }).first())) {
+        const wait = await this.wait(trx, scope);
+        // The token is kept for a later try.
+        if (wait > 0) {
+          return {
+            kind: 'too-soon',
+            retryAfterSeconds: Math.ceil(wait / 1000),
+          };
+        }
       }
       const id = randomUUID();
       await trx(RUNS).insert({
         id,
         scope,
         state: 'queued',
-        requests: 1,
         requested_at: now,
       });
-      await consume();
-      return { kind: 'accepted' as const, runId: id, coalesced: false };
+      return accept(id, false);
     });
   }
 
@@ -137,83 +161,90 @@ export class RefreshService {
     };
   }
 
-  /** Does what is waiting. Calls while it works share that work. */
-  tick(): Promise<void> {
-    this.working ??= this.work().finally(() => {
-      this.working = undefined;
-    });
-    return this.working;
+  /** Does what is waiting, each scope on its own. Calls while a scope works share that work. */
+  async tick(scope?: RefreshScope): Promise<void> {
+    if (!scope) {
+      await Promise.all(this.scopes().map(s => this.tick(s)));
+      return;
+    }
+    let working = this.working.get(scope);
+    if (!working) {
+      working = this.work(scope).finally(() => this.working.delete(scope));
+      this.working.set(scope, working);
+    }
+    await working;
   }
 
-  private async work() {
-    const { knex, runners } = this.options;
+  private async work(scope: RefreshScope) {
+    const { knex } = this.options;
+    const runner = this.options.runners[scope];
+    if (!runner) return;
     await knex(RUNS)
-      .where({ state: 'running' })
-      .where('started_at', '<', new Date(this.now().getTime() - ABANDONED_MS))
+      .where({ scope, state: 'running' })
+      .where('started_at', '<', new Date(this.now().getTime() - runner.limitMs))
       .update({
         state: 'failed',
         error_class: 'abandoned',
         ended_at: this.now(),
       });
-    for (const [scope, runner] of Object.entries(runners)) {
-      const latest = await knex(RUNS)
-        .where({ scope })
-        .orderBy('requested_at', 'desc')
-        .first();
-      if (!latest) continue;
-      const open = latest.state === 'queued' || latest.state === 'running';
-      if (runner!.where === 'shared') {
-        if (latest.state === 'queued') await this.execute(latest.id, runner!);
-        continue;
-      }
-      // A local copy: read it again for every request this instance has not answered yet.
-      const seen = `${latest.id}/${latest.requests}`;
-      if (this.handled.get(scope) === seen) continue;
-      this.handled.set(scope, seen);
-      // What was over before this instance started is already in what it read at start.
-      if (!this.started && !open) continue;
-      if (latest.state === 'queued') await this.execute(latest.id, runner!);
-      else await runner!.run().catch(() => undefined);
-    }
-    this.started = true;
+    if (runner.where === 'local') await this.catchUp(scope, runner);
+    const id = await this.claim(scope);
+    if (id) await this.execute(scope, id, runner);
   }
 
-  private async execute(id: string, runner: Runner) {
+  /** Reads this instance's own copy for a run another instance started. */
+  private async catchUp(scope: RefreshScope, runner: Runner) {
+    const latest = await this.options
+      .knex(RUNS)
+      .where({ scope })
+      .whereNotNull('started_at')
+      .orderBy('started_at', 'desc')
+      .first();
+    if (!latest || this.read.get(scope) === latest.id) return;
+    this.read.set(scope, latest.id);
+    // What was over before this instance started is already in what it read at start.
+    if (latest.ended_at && new Date(latest.ended_at) < this.bootedAt) return;
+    await runner.run().catch(() => undefined);
+  }
+
+  private claim(scope: RefreshScope): Promise<string | undefined> {
+    return this.decide(async trx => {
+      const queued = await trx(RUNS).where({ scope, state: 'queued' }).first();
+      if (
+        !queued ||
+        (await trx(RUNS).where({ scope, state: 'running' }).first()) ||
+        (await this.wait(trx, scope)) > 0
+      ) {
+        return undefined;
+      }
+      await trx(RUNS)
+        .where({ id: queued.id })
+        .update({ state: 'running', started_at: this.now() });
+      return queued.id as string;
+    });
+  }
+
+  private async execute(scope: RefreshScope, id: string, runner: Runner) {
     const { knex, logger } = this.options;
-    const claimed = await knex(RUNS)
-      .where({ id, state: 'queued' })
-      .update({ state: 'running', started_at: this.now() });
-    if (!claimed) {
-      // Another instance took it in between: a local copy is still to be read here.
-      if (runner.where === 'local') await runner.run().catch(() => undefined);
+    this.read.set(scope, id);
+    let outcome: RunOutcome;
+    try {
+      outcome = await runner.run();
+    } catch (error) {
+      outcome = { errorClass: (error as Error)?.name ?? 'unknown' };
+    }
+    // A run given up in the meantime stays as it was said.
+    const mine = knex(RUNS).where({ id, state: 'running' });
+    if (outcome === 'busy') {
+      await mine.update({ state: 'queued', started_at: null });
       return;
     }
-    for (;;) {
-      const { requests } = await knex(RUNS).where({ id }).first();
-      let outcome: RunOutcome;
-      try {
-        outcome = await runner.run();
-      } catch (error) {
-        outcome = { errorClass: (error as Error)?.name ?? 'unknown' };
-      }
-      if (outcome === 'busy') {
-        await knex(RUNS).where({ id }).update({ state: 'queued' });
-        return;
-      }
-      // Finished only if nobody joined while it read.
-      const done = await knex(RUNS)
-        .where({ id, requests })
-        .update({
-          state: outcome.errorClass ? 'failed' : 'succeeded',
-          error_class: outcome.errorClass ?? null,
-          ended_at: this.now(),
-        });
-      if (done) {
-        const row = await knex(RUNS).where({ id }).first();
-        this.handled.set(row.scope, `${id}/${requests}`);
-        logger.info(`Refresh of ${row.scope}: ${row.state}`);
-        return;
-      }
-    }
+    const state = outcome.errorClass ? 'failed' : 'succeeded';
+    const done = await mine.update({
+      state,
+      error_class: outcome.errorClass ?? null,
+      ended_at: this.now(),
+    });
+    if (done) logger.info(`Refresh of ${scope}: ${state}`);
   }
 }

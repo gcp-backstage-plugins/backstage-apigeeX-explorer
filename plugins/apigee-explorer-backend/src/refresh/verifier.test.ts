@@ -191,6 +191,21 @@ const refused: Array<[string, () => Promise<string | undefined>, Refusal]> = [
     'missing-claim',
   ],
   ['no token id', () => gitlab.sign(job({ jti: undefined })), 'missing-claim'],
+  [
+    'a token id that is not text',
+    () => gitlab.sign(job({ jti: 7 })),
+    'missing-claim',
+  ],
+  [
+    'a project that is not text',
+    () => gitlab.sign(job({ project_id: 42 })),
+    'missing-claim',
+  ],
+  [
+    'a protection claim that is not text',
+    () => gitlab.sign(job({ ref_protected: true })),
+    'missing-claim',
+  ],
   ['an empty token id', () => gitlab.sign(job({ jti: '' })), 'missing-claim'],
   [
     'no project',
@@ -276,6 +291,7 @@ describe('a token that is refused', () => {
 
   it('when the keys cannot be read, and tries again the next time', async () => {
     let up = false;
+    let now = Date.now();
     const behind = served(gitlab);
     const verify = createCiVerifier({
       callers: callers(),
@@ -283,12 +299,14 @@ describe('a token that is refused', () => {
         if (!up) throw new Error('down');
         return behind(input, init);
       }) as typeof fetch,
+      now: () => new Date(now),
     });
     expect(await verify(await gitlab.sign(job()))).toEqual({
       ok: false,
       reason: 'keys-unavailable',
     });
     up = true;
+    now += 31_000;
     expect(await verify(await gitlab.sign(job()))).toMatchObject({ ok: true });
   });
 
@@ -296,6 +314,7 @@ describe('a token that is refused', () => {
     // The keys are there, over http: they are not read.
     const documents = gitlab.documents();
     documents[`${gitlab.issuer}/.well-known/openid-configuration`] = {
+      issuer: gitlab.issuer,
       jwks_uri: 'http://x.example.com/keys',
     };
     documents['http://x.example.com/keys'] = { keys: gitlab.keys };
@@ -307,6 +326,61 @@ describe('a token that is refused', () => {
       ok: false,
       reason: 'keys-unavailable',
     });
+  });
+});
+
+describe('the identity of a token, and the reads of the keys', () => {
+  it('gives the issuer and the id, kept until it cannot be used', async () => {
+    const exp = NOW + 300;
+    const a = await verifier()(await gitlab.sign(job({ jti: 'same' })));
+    const b = await verifier()(await github.sign(run({ jti: 'same' })));
+    expect((a as any).tokenId).not.toBe((b as any).tokenId);
+    const c = await verifier()(await gitlab.sign(job({ exp })));
+    expect((c as any).expiresAt.getTime()).toBe((exp + 60) * 1000);
+  });
+
+  it('follows no redirection to discover the keys', async () => {
+    const fetching = served(gitlab);
+    const verify = createCiVerifier({
+      callers: callers(),
+      fetch: fetching as unknown as typeof fetch,
+    });
+    await verify(await gitlab.sign(job()));
+    expect((fetching.mock.calls[0] as any[])[1].redirect).toBe('error');
+  });
+
+  it('refuses a discovery document of another issuer', async () => {
+    const documents = gitlab.documents();
+    documents[`${gitlab.issuer}/.well-known/openid-configuration`] = {
+      issuer: 'https://other.example.com',
+      jwks_uri: `${gitlab.issuer}/keys`,
+    };
+    const verify = createCiVerifier({
+      callers: callers(),
+      fetch: served({ documents: () => documents }) as unknown as typeof fetch,
+    });
+    expect(await verify(await gitlab.sign(job()))).toEqual({
+      ok: false,
+      reason: 'keys-unavailable',
+    });
+  });
+
+  it('waits 30 seconds after a failed read before another', async () => {
+    let now = Date.now();
+    const down = jest.fn(async () => {
+      throw new Error('down');
+    });
+    const verify = createCiVerifier({
+      callers: callers(),
+      fetch: down as unknown as typeof fetch,
+      now: () => new Date(now),
+    });
+    const token = await gitlab.sign(job());
+    for (let i = 0; i < 20; i++) await verify(token);
+    expect(down).toHaveBeenCalledTimes(1);
+    now += 31_000;
+    await verify(token);
+    expect(down).toHaveBeenCalledTimes(2);
   });
 });
 

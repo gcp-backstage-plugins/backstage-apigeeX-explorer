@@ -10,10 +10,10 @@ import {
   ConfigSection,
   formatConfigIssue,
   readApigeeExplorerConfig,
-  RefreshScope,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { createApigeeInventoryClient } from './apigee';
 import { createRateLimit } from './refresh/rateLimit';
+import { buildRunners } from './refresh/runners';
 import { RefreshService, type Runner } from './refresh/service';
 import { createCiVerifier } from './refresh/verifier';
 import type { Knex } from './store/database';
@@ -202,7 +202,9 @@ export function createApigeeExplorerPlugin(
                     });
                   }
                   if (!collectorOff) {
-                    const inventoryRun: Parameters<typeof scheduleInventory>[2] = {
+                    const inventoryRun: Parameters<
+                      typeof scheduleInventory
+                    >[2] = {
                       knex,
                       store: storage.store,
                       client: apigeeClient({
@@ -305,57 +307,40 @@ export function createApigeeExplorerPlugin(
               drift?: DriftService;
             },
           ): Promise<RouterOptions['refresh']> {
-            // What was read is compared at once, not at the next turn of the drift task.
-            const compared = async (errorClass?: string) => {
-              await reads.drift?.run();
-              return { errorClass };
-            };
-            const runners: Partial<Record<RefreshScope, Runner>> = {};
-            const { spaces, desired: readDesired, inventory } = reads;
-            if (spaces) {
-              runners.spaces = {
-                where: 'local',
-                run: async () => {
-                  const { status } = await spaces();
-                  return compared(status === 'ok' ? undefined : status);
-                },
-              };
-            }
-            if (readDesired) {
-              runners['desired-state'] = {
-                where: 'local',
-                run: async () => compared(await readDesired()),
-              };
-            }
-            if (inventory) {
-              runners.inventory = {
-                where: 'shared',
-                run: async () => {
-                  const outcome = await inventory();
-                  return outcome === 'busy'
-                    ? outcome
-                    : compared(outcome.errorClass);
-                },
-              };
-            }
-            // `usage` joins here with the traffic collection (#34).
+            const { timeoutMinutes: inventoryMinutes } =
+              loaded.schedules.inventory;
+            const runners = buildRunners({
+              ...reads,
+              timeoutMinutes: {
+                // Each organisation has its own time, as in the scheduled collection.
+                inventory: inventoryMinutes * loaded.organizations.length + 1,
+                spaces: loaded.schedules.spaces.timeoutMinutes,
+                'desired-state': loaded.schedules.desiredState.timeoutMinutes,
+              },
+            });
             const service = new RefreshService({
               knex,
               runners,
               minIntervalSeconds: loaded.refresh.minIntervalSeconds,
               logger,
             });
-            await scheduler.scheduleTask({
-              id: REFRESH_TASK_ID,
-              // Every instance: the documents it keeps in memory are its own.
-              scope: 'local',
-              frequency: { seconds: 15 },
-              timeout: { minutes: 30 },
-              fn: () => service.tick(),
-            });
+            // A task for each scope: none waits for another.
+            for (const scope of service.scopes()) {
+              await scheduler.scheduleTask({
+                id: `${REFRESH_TASK_ID}-${scope}`,
+                // Every instance: the documents it keeps in memory are its own.
+                scope: 'local',
+                frequency: { seconds: 15 },
+                timeout: {
+                  milliseconds: runners[scope]!.limitMs,
+                },
+                fn: () => service.tick(scope),
+              });
+            }
             return {
               service,
-              limit: createRateLimit(loaded.refresh.maxRequestsPerMinute),
+              refusals: createRateLimit(loaded.refresh.maxRequestsPerMinute),
+              users: createRateLimit(loaded.refresh.maxRequestsPerMinute),
               ...(loaded.refresh.callers.length
                 ? {
                     verify: createCiVerifier({

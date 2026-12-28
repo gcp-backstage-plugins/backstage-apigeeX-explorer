@@ -109,7 +109,8 @@ apigeeExplorer:
       - inventory
       - spaces
       - desired-state
-    # Requests per minute and per calling address, checked before anything else.
+    # Refused CI requests per minute and per address, and requests per minute and per user. A valid CI token is not
+    # affected. Behind a proxy, set backend.trustProxy, or all callers share one address.
     maxRequestsPerMinute: 30
     # CI jobs that may ask with their own ID token (HOW_TO_INTEGRATE.md). Empty: none, and the route stays closed.
     # callers:

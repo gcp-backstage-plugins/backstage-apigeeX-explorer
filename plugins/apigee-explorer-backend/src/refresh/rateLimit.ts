@@ -1,24 +1,22 @@
-/** A bound on requests per minute, per caller address and for all of them, checked before any work. */
+/** Room for the keys of one minute. */
+const MAX_KEYS = 10_000;
+
+/** How many times each key may pass in a minute. No key takes anything from the share of another. */
 export function createRateLimit(
   perMinute: number,
   now: () => number = Date.now,
 ) {
   let window = 0;
-  let total = 0;
   const seen = new Map<string, number>();
-  return (address: string): boolean => {
+  return (key: string): boolean => {
     const current = Math.floor(now() / 60_000);
     if (current !== window) {
       window = current;
-      total = 0;
       seen.clear();
     }
-    // Ten callers at full rate at most: what is kept stays bounded.
-    if (total >= perMinute * 10) return false;
-    total++;
-    const count = seen.get(address) ?? 0;
-    if (count >= perMinute) return false;
-    seen.set(address, count + 1);
+    const count = seen.get(key) ?? 0;
+    if (count >= perMinute || (!count && seen.size >= MAX_KEYS)) return false;
+    seen.set(key, count + 1);
     return true;
   };
 }

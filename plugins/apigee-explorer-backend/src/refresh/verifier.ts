@@ -158,8 +158,25 @@ export function createCiVerifier(options: {
   fetch?: typeof fetch;
   now?: () => Date;
 }) {
-  const fetcher = options.fetch ?? fetch;
+  const raw = options.fetch ?? fetch;
   const now = options.now ?? (() => new Date());
+  // A read that failed is not tried again at once: a caller does not decide how often the issuer is called.
+  const failed = new Map<string, number>();
+  const failedAt = (url: string) => failed.set(url, now().getTime());
+  const paused = (url: string) =>
+    now().getTime() - (failed.get(url) ?? -Infinity) < KEYS.cooldownDuration;
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (paused(url)) throw new Error('paused');
+    try {
+      const response = await raw(input, init);
+      if (!response.ok) failedAt(url);
+      return response;
+    } catch (error) {
+      failedAt(url);
+      throw error;
+    }
+  };
   const sets = new Map<
     string,
     Promise<ReturnType<typeof createRemoteJWKSet>>
@@ -167,13 +184,25 @@ export function createCiVerifier(options: {
 
   async function discover(issuer: string): Promise<string> {
     const base = issuer.endsWith('/') ? issuer.slice(0, -1) : issuer;
-    const response = await fetcher(`${base}/.well-known/openid-configuration`, {
+    const address = `${base}/.well-known/openid-configuration`;
+    const response = await fetcher(address, {
       signal: AbortSignal.timeout(KEYS.timeoutDuration),
       redirect: 'error',
     });
     if (!response.ok) throw new Error('discovery');
-    const { jwks_uri: uri } = (await response.json()) as { jwks_uri?: string };
-    if (!uri || new URL(uri).protocol !== 'https:') throw new Error('keys');
+    const document = (await response.json()) as {
+      issuer?: string;
+      jwks_uri?: string;
+    };
+    const uri = document.jwks_uri;
+    if (
+      document.issuer !== issuer ||
+      !uri ||
+      new URL(uri).protocol !== 'https:'
+    ) {
+      failedAt(address);
+      throw new Error('discovery');
+    }
     return uri;
   }
 

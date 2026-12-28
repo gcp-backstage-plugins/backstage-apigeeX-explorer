@@ -154,7 +154,8 @@ export interface Config {
       /** Read by no release: `callers` says who may call. */
       allowedSubjects?: string[];
       /**
-       * Requests per minute and per calling address, checked before anything else.
+       * Refused CI requests per minute and per calling address, and requests per minute and per signed-in user. A
+       * valid CI token is not affected. Behind a proxy, set `backend.trustProxy`.
        * @default 30
        */
       maxRequestsPerMinute?: number;
