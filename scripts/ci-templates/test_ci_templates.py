@@ -722,6 +722,21 @@ class GitHub(Temporary):
             for job in ("publish-bucket", "publish-commit"):
                 self.assertEqual(jobs[job]["environment"], "apigee-explorer-publish")
 
+    def test_takes_the_commit_and_the_protection_from_the_run(self):
+        branch = "${{ vars.PUBLISH_BRANCH || 'main' }}"
+        for name in WORKFLOWS:
+            jobs = workflow(name)["jobs"]
+            steps = {(job, s.get("name")): s.get("env", {}) for job in jobs for s in jobs[job]["steps"]}
+            self.assertEqual(steps["export", "Settings"]["REF_PROTECTED"], "${{ github.ref_protected }}")
+            self.assertEqual(steps["export", "Settings"]["PUBLISH_BRANCH"], branch)
+            for job, step in (("publish-bucket", "Publish"), ("publish-commit", "Publish")):
+                with self.subTest(f"{name} {job}"):
+                    self.assertEqual(steps[job, step]["SOURCE_COMMIT"], "${{ github.sha }}")
+                    self.assertEqual(steps[job, step]["SOURCE_BRANCH"], branch)
+            paths = steps["publish-commit", "Publish"]["PUBLISHED_PATHS"]
+            self.assertIn("vars.SPACES_OBJECT || 'apigee-explorer/spaces.json'", paths)
+            self.assertIn("vars.DESIRED_STATE_OBJECT || 'apigee-explorer/desired-state.json'", paths)
+
     def test_names_both_workflows_in_the_condition_of_the_identity(self):
         page = (ROOT / "docs" / "iam-permissions.md").read_text()
         self.assertIn("assertion.workflow_ref in [", page)
