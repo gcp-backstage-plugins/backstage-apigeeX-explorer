@@ -117,8 +117,8 @@ export async function usageReport(options: {
   names: ReadonlySet<string>;
   /** Whether the exceptions of `spaces.json` and of the catalog were all read. */
   exceptionsRead: boolean;
-  /** Proxies whose exception annotation cannot be read, with the entity that carries it. */
-  unreadable?: Array<{ proxy: string; origin: string }>;
+  /** Proxies an exception annotation names that cannot be applied, and why. */
+  unreadable?: Array<{ proxy: string; cause: string }>;
   freshness?: Freshness;
   /** Keeps the candidates between two changes; without it they are computed each time. */
   cache?: CandidateCache;
@@ -149,9 +149,7 @@ export async function usageReport(options: {
   else if (!snapshot.notCheckedDeployments) {
     doubt = 'inventory-of-earlier-version';
   }
-  const unreadable = new Map<string, string>(
-    (options.unreadable ?? []).map(u => [u.proxy, u.origin]),
-  );
+  const unreadable = new Set((options.unreadable ?? []).map(u => u.proxy));
 
   const deployments = new Map<
     string,
@@ -297,7 +295,12 @@ export async function usageReport(options: {
       const figures = Object.fromEntries(
         Object.entries(verdict.windows).filter(([w]) => Number(w) <= readDays),
       );
-      const why = unreadable.has(proxy) ? 'exceptions-not-read' : doubt;
+      const mine = assigned.filter(a => a.proxy === proxy);
+      let why = doubt;
+      if (unreadable.has(proxy)) why = 'exceptions-not-read';
+      else if (mine.some(a => undefinedNow(config, a, now))) {
+        why = 'exception-class-undefined';
+      }
       of.get(proxy)!.push({
         ...rest,
         windows: figures,
@@ -393,7 +396,7 @@ export async function usageReport(options: {
       inventoryReadAt,
       [...reads.values()],
       doubt,
-      [...unreadable],
+      options.unreadable,
       assigned,
     ]);
     const result = options.cache
@@ -421,6 +424,14 @@ export async function usageReport(options: {
   }
 
   const silencedBy = silenced(options, doubt, reads, wanted);
+  const asked = new Set(wanted);
+  for (const a of assigned) {
+    if (asked.has(a.proxy) && undefinedNow(config, a, now)) {
+      silencedBy.push({
+        reason: `the exception class "${a.lifecycleException}" of ${a.proxy} is not defined: define it or remove it`,
+      });
+    }
+  }
 
   return {
     environments: environments.map(environment => {
@@ -462,6 +473,18 @@ function listed(proxies: UsageProxy[]): Listed['kept'] {
   });
 }
 
+/** An exception still running whose class the configuration does not define. */
+function undefinedNow(
+  config: ApigeeExplorerConfig,
+  exception: UsageException,
+  now: Date,
+): boolean {
+  if (Object.hasOwn(config.dormancy.exceptions, exception.lifecycleException)) {
+    return false;
+  }
+  return !(Date.parse(exception.expiresAt ?? '') + DAY_MS <= now.getTime());
+}
+
 /** Until when a list holds without anything changing: a day turns, a reading or the inventory gets too old. */
 function validUntil(
   config: ApigeeExplorerConfig,
@@ -496,7 +519,7 @@ function silenced(
   options: {
     view: OrganizationView;
     freshness?: Freshness;
-    unreadable?: Array<{ proxy: string; origin: string }>;
+    unreadable?: Array<{ proxy: string; cause: string }>;
   },
   doubt: string | undefined,
   reads: Map<string, UsageEnvironment>,
@@ -536,14 +559,12 @@ function silenced(
     }
   }
   const names = new Set(asked);
-  for (const entity of new Set(
+  for (const reason of new Set(
     (options.unreadable ?? [])
       .filter(u => names.has(u.proxy))
-      .map(u => u.origin),
+      .map(u => u.cause),
   )) {
-    out.push({
-      reason: `the exception annotation of ${entity} cannot be read: correct it`,
-    });
+    out.push({ reason });
   }
   return out;
 }

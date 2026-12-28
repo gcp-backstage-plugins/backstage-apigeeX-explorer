@@ -77,8 +77,11 @@ export interface OrganizationAnnotations {
   spaces: AnnotationSpaceClaim[];
   /** Claims only: `checkAnnotationClaims` says which count, once the proxies have their place. */
   lifecycleExceptionClaims: LifecycleExceptionClaim[];
-  /** The proxies of an entity whose exception annotation cannot be read: nothing is concluded about them. */
-  unreadableExceptions: Array<{ proxy: string; origin: string }>;
+  /**
+   * The proxies an exception annotation names that cannot be applied: nothing is concluded about them, and `cause`
+   * says why.
+   */
+  unreadableExceptions: Array<{ proxy: string; cause: string }>;
 }
 
 export interface CatalogAnnotations {
@@ -213,7 +216,22 @@ export function readAnnotations(
     if (organization === undefined && organizations.length === 1) {
       organization = organizations[0].name;
     }
+    // Whoever names a proxy in an exception means to keep it: when that cannot be applied, it is said.
+    const protect = (targets: Iterable<string>, why: string) => {
+      for (const target of targets) {
+        byOrganization.get(target)!.unreadableExceptions.push(
+          ...names.map(proxy => ({
+            proxy,
+            cause: `the exception annotation of ${ref} ${why}`,
+          })),
+        );
+      }
+    };
+    const asked = annotations[A.lifecycleException] !== undefined;
     if (organization !== undefined && !byOrganization.has(organization)) {
+      if (asked) {
+        protect(byOrganization.keys(), 'is for an organisation not configured');
+      }
       warn('unknown-organization', ref);
       continue;
     }
@@ -241,21 +259,21 @@ export function readAnnotations(
     }
 
     const exception = annotations[A.lifecycleException];
-    if (exception === undefined || isSystem) continue;
-    if (!EXCEPTION_CLASS.test(exception.trim())) {
-      warn('invalid-lifecycle-exception', ref);
-      for (const target of organization
-        ? [organization]
-        : byOrganization.keys()) {
-        byOrganization
-          .get(target)!
-          .unreadableExceptions.push(
-            ...names.map(proxy => ({ proxy, origin: ref })),
-          );
-      }
+    if (exception === undefined) continue;
+    const targets = organization ? [organization] : [...byOrganization.keys()];
+    if (isSystem) {
+      protect(targets, 'is on a System, which takes none: move it');
       continue;
     }
-    if (!organization) continue;
+    if (!EXCEPTION_CLASS.test(exception.trim())) {
+      warn('invalid-lifecycle-exception', ref);
+      protect(targets, 'cannot be read: correct it');
+      continue;
+    }
+    if (!organization) {
+      protect(targets, 'names no organisation');
+      continue;
+    }
     byOrganization.get(organization)!.lifecycleExceptionClaims.push(
       ...names.map(proxy => ({
         proxy,

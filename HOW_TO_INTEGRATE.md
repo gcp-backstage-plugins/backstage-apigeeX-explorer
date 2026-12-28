@@ -657,6 +657,10 @@ apigeeExplorer:
       - { id: dormant, windowDays: 30, maxRequests: 0, severity: medium }
 ```
 
+**Memory.** With 30 environments and 5,000 proxies, computing the candidates takes 0.6 to 0.9 GB more for some 10 s,
+once per change (measured, inside the test runner). Give the backend 1 GB of headroom above what it uses today at that
+size; a few hundred proxies need none.
+
 On Pay-as-you-go, the Analytics add-on must be enabled in each environment. The traffic is read every
 `schedules.usage.frequencyMinutes` (two requests and a total per environment) and served by
 `GET /api/apigee-explorer/v1/spaces/{id}/usage`, `GET /api/apigee-explorer/v1/usage/proxies/{name}` and

@@ -591,6 +591,108 @@ describePostgres('the traffic in the started plugin', () => {
       );
     });
 
+    const component = (name: string, proxies: string, more: object) => ({
+      apiVersion: 'backstage.io/v1alpha1',
+      kind: 'Component',
+      metadata: {
+        name,
+        annotations: { [APIGEE_ANNOTATIONS.proxyName]: proxies, ...more },
+      },
+      spec: { system: 'payments' },
+    });
+    const system = {
+      apiVersion: 'backstage.io/v1alpha1',
+      kind: 'System',
+      metadata: {
+        name: 'payments',
+        annotations: { [APIGEE_ANNOTATIONS.space]: 'payments' },
+      },
+      spec: { owner: 'x' },
+    };
+    const exception = (value: string) => ({
+      [APIGEE_ANNOTATIONS.lifecycleException]: value,
+    });
+
+    it.each([
+      [
+        'two entities that ask for different classes',
+        [
+          component('one', 'order-api', exception('batch')),
+          component('two', 'order-api', exception('quarterly')),
+        ],
+        ['component:default/one', 'component:default/two'],
+      ],
+      [
+        'an entity outside the Space of the proxy',
+        [
+          {
+            ...component('far', 'order-api', exception('batch')),
+            spec: { system: 'elsewhere' },
+          },
+        ],
+        ['component:default/far'],
+      ],
+      [
+        'an entity of an organisation that is not known',
+        [
+          component('lost', 'order-api', {
+            ...exception('batch'),
+            [APIGEE_ANNOTATIONS.organization]: 'another-org',
+          }),
+        ],
+        ['component:default/lost'],
+      ],
+      [
+        'a System, that takes no exception',
+        [
+          {
+            ...system,
+            metadata: {
+              name: 'payments',
+              annotations: {
+                ...system.metadata.annotations,
+                [APIGEE_ANNOTATIONS.proxyName]: 'order-api',
+                ...exception('batch'),
+              },
+            },
+          },
+        ],
+        ['system:default/payments'],
+      ],
+      [
+        'a class that nobody defined',
+        [component('typo', 'order-api', exception('batsh'))],
+        ['batsh'],
+      ],
+    ])(
+      'never lists a proxy named by an exception it cannot apply: %s',
+      async (_n, entities, told) => {
+        const { get } = await start({
+          extra: {
+            annotations: { lifecycleExceptions: true },
+            dormancy: {
+              ...DORMANCY,
+              exceptions: {
+                batch: { skipRules: 'all' },
+                quarterly: { skipRules: ['dormant'] },
+              },
+            },
+          },
+          entities: [
+            ...(entities.some(e => e.kind === 'System') ? [] : [system]),
+            ...entities,
+          ],
+        });
+        const { body } = await get('/v1/usage/proxies/order-api');
+        expect(verdicts(body, 'order-api')['env-prod'].status).toBe('unknown');
+        expect(body.proxies[0].candidate).toBe(false);
+        const reasons = body.silencedBy.map((x: any) => x.reason).join(' ');
+        for (const name of told) expect(reasons).toContain(name);
+        const { body: all } = await get('/v1/usage/candidates');
+        expect(all.proxies.map((p: any) => p.name)).not.toContain('order-api');
+      },
+    );
+
     it('does not depend on the catalog while exceptions by annotation are off', async () => {
       const { get } = await start({ catalogDown: true });
       const { body } = await get('/v1/usage/proxies/order-api');

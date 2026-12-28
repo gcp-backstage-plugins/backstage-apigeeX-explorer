@@ -463,6 +463,45 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
     await t.store.forget(ORG, NOW, []);
     expect(await t.store.lastSeen(ORG)).toHaveLength(1);
   });
+
+  it('reads again once half a period has passed, to the minute', async () => {
+    const t = await open();
+    const traffic = { prod: { a: daily(9) } };
+    await t.run(traffic);
+    t.later(3 - 1 / 60);
+    await t.run(traffic);
+    expect(t.read).toHaveLength(1);
+    t.later(1 / 60);
+    await t.run(traffic);
+    expect(t.read).toHaveLength(2);
+  });
+
+  it('forgets nobody and ends as failed when told to stop between two environments', async () => {
+    const t = await open();
+    const stop = new AbortController();
+    const forget = jest.spyOn(t.store, 'forget');
+    const save = t.store.save.bind(t.store);
+    jest.spyOn(t.store, 'save').mockImplementation(async options => {
+      await save(options);
+      stop.abort();
+    });
+    await runUsage({
+      knex: t.knex,
+      store: t.store,
+      source: createSimulatedUsageSource({ a: { p: daily(3) } }),
+      organizations: [{ name: ORG, environments: ['a'] }],
+      environmentsOf: async () => ['a'],
+      windows: [7],
+      proxiesOf: async () => ['p'],
+      everyMinutes: 360,
+      logger: mockServices.logger.mock(),
+      signal: stop.signal,
+      now: () => NOW,
+    });
+    expect(forget).not.toHaveBeenCalled();
+    const [row] = await t.knex('apigee_collector_runs');
+    expect(row.status).toBe('failed');
+  });
 });
 
 it('is scheduled once for all the instances', async () => {

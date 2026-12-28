@@ -117,3 +117,7 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   or exceptions not all read. An environment that is not configured, or whose **traffic** could not be read, silences
   only the proxies deployed there. An exception annotation that cannot be read silences only the proxies its entity
   names. With exceptions by annotation off, the catalog changes nothing.
+- `usage.exception-protects` (2026-12-28, #34): an exception by annotation that names a proxy and cannot be applied
+  (two entities asking different classes, outside the Space, on a System, unknown or missing organisation, unreadable)
+  or an exception of a class nobody defined makes the proxy `unknown`, never a candidate, and the answer says why. The
+  matrix rule "two different classes give none" does not hold for a deletion. One valid class applies on its own terms.

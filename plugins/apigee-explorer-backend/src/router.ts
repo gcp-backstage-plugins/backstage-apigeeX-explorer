@@ -719,6 +719,27 @@ export function createRouter(options: RouterOptions): Router {
 
   const candidateCache = new CandidateCache();
 
+  /** The exceptions by annotation that two entities disagree on, or that come from outside the Space. */
+  const notApplied = (view: OrganizationView) =>
+    view.claims.ignoredExceptions.flatMap(e => {
+      if (e.reason === 'conflicting') {
+        return [
+          {
+            proxy: e.proxy,
+            cause: `the exception annotations of ${e.other} and ${e.entity} disagree: keep one`,
+          },
+        ];
+      }
+      return e.reason === 'outside-space'
+        ? [
+            {
+              proxy: e.proxy,
+              cause: `the exception annotation of ${e.entity} is outside the Space of ${e.proxy}`,
+            },
+          ]
+        : [];
+    });
+
   /** The traffic of the proxies `names` picks, or why there is none. */
   async function usage(
     query: z.infer<typeof listQuery>,
@@ -771,7 +792,10 @@ export function createRouter(options: RouterOptions): Router {
       names: pick(view),
       exceptionsRead,
       unreadable: byAnnotation
-        ? seen.claimsOf(organization.name)?.unreadableExceptions
+        ? [
+            ...(seen.claimsOf(organization.name)?.unreadableExceptions ?? []),
+            ...notApplied(view),
+          ]
         : [],
       freshness: loaded.freshness,
       cache: candidateCache,

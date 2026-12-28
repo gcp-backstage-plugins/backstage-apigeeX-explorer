@@ -69,7 +69,7 @@ Verdicts are `unknown`, and every answer says why in `silencedBy`:
 | The inventory refused an environment, or may miss proxies (`inventory-partial`) | all |
 | Its oldest part older than `usage.inventoryMaxAgeHours` (36), or stored by an earlier release | all |
 | `spaces.json` not read; with exceptions by annotation on, the catalog late or down | all |
-| An exception annotation that cannot be read | those its entity names |
+| An exception annotation that cannot be applied (unreadable, disputed, outside the Space, on a System, unknown organisation), or a class nobody defined | those it names |
 
 A window longer than the days read has no figure at all: never "0 calls".
 
