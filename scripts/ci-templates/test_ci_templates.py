@@ -1,8 +1,10 @@
 """The CI templates (issue #68): their scripts run here, on synthetic data, against a fake bucket and a local git remote."""
+import datetime
 import json
 import os
 import pathlib
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -214,9 +216,15 @@ class Bucket(Temporary):
             done = self.publish("spaces", older)
             self.assertEqual(done.returncode, 1, done.stdout)
             self.assertIn("more recent export", done.stderr)
-        same = self.publish("spaces", stamped(spaces("a"), 300))
-        self.assertIn("Nothing changed", same.stdout)
+        # Without a change, a later export still says when it was made: an earlier one retried then loses.
+        again = self.publish("spaces", stamped(spaces("a"), 300))
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.published(), stamped(spaces("a"), 300))
+        self.assertEqual(self.publish("spaces", stamped(spaces("b"), 250)).returncode, 1)
+        self.assertIn("Nothing changed", self.publish("spaces", stamped(spaces("a"), 250)).stdout)
+        # Of the same export time, a change is published.
         self.assertEqual(self.publish("spaces", stamped(spaces("b"), 300)).returncode, 0)
+        self.assertEqual(self.published(), stamped(spaces("b"), 300))
 
     def test_publishes_where_only_gcloud_brings_python(self):
         only = self.tmp / "only"
@@ -268,7 +276,7 @@ class Git(Temporary):
         self.assertEqual(self.publish(spaces("a")).returncode, 0)
         self.assertEqual(self.publish(spaces("a")).returncode, 0)
         log = self.git("-C", self.remote, "log", "--format=%s", "main")
-        self.assertEqual(log.count("Publish inventory/spaces.json"), 1)
+        self.assertEqual(log.count("Publish inventory/spaces.json [skip ci]"), 1)
         files = self.git("-C", self.remote, "ls-tree", "-r", "--name-only", "main")
         self.assertEqual(files.split(), ["inventory/spaces.json"])
 
@@ -365,6 +373,25 @@ def gitlab(*names):
     return whole, {name: extended(job) for name, job in whole.items() if isinstance(job, dict) and "script" in job}
 
 
+class Readme(unittest.TestCase):
+    def test_names_only_the_stages_and_jobs_the_files_have(self):
+        whole, _ = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
+        other, _ = gitlab("apigee-explorer.gitlab-ci.yml", "publish-commit.gitlab-ci.yml")
+        known = {*whole, *other, *whole["stages"], "apigee-explorer-publish"}
+        readme = (ROOT / "templates" / "gitlab-ci" / "README.md").read_text()
+        named = set()
+        for piece in readme.split("`")[1::2]:
+            if "/" in piece or piece.endswith(".yml") or "\n" in piece:
+                continue
+            bare = piece.lstrip(".")
+            if bare in ("export", "check", "publish") or bare.startswith("apigee-explorer"):
+                named.add(piece)
+        self.assertEqual(sorted(named - known), [])
+        for stage in whole["stages"]:
+            self.assertIn(f"`{stage}`", readme)
+        self.assertIn("replaces", readme.split("stages")[1][:300])
+
+
 class Limits(Temporary):
     def test_refuses_a_file_over_the_limit_of_the_plugin(self):
         document = spaces("a")
@@ -372,6 +399,28 @@ class Limits(Temporary):
         done = check("spaces", self.write("big.json", document))
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("10 MB", done.stderr)
+
+    def test_allows_five_minutes_of_clock_difference_and_no_more(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for minutes, code in ((4, 0), (7, 1)):
+            later = now + datetime.timedelta(minutes=minutes)
+            text = later.strftime("%Y-%m-%dT%H:%M:%SZ")
+            done = check("desired-state", self.write("d.json", desired(text)))
+            self.assertEqual(done.returncode, code, f"{minutes} {done.stderr}")
+            done = check("spaces", self.write("s.json", stamped(spaces("a"), int(later.timestamp()))))
+            self.assertEqual(done.returncode, code, f"{minutes} {done.stderr}")
+
+    def test_publishes_a_desired_state_of_the_same_time_that_differs(self):
+        published = self.write("old.json", desired())
+        new = self.write("new.json", desired(environments=("dev", "prod")))
+        done = run([sys.executable, INVENTORY, "newer", "desired-state", new, published])
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_is_not_held_by_a_published_time_that_is_in_the_future(self):
+        published = self.write("old.json", stamped(spaces("a"), 99_999_999_999))
+        new = self.write("new.json", stamped(spaces("b"), 100))
+        done = run([sys.executable, INVENTORY, "newer", "spaces", new, published])
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_refuses_a_desired_state_when_no_organisation_is_given(self):
         for extra in (["--organization", ""], ["--organization", " "]):
@@ -429,8 +478,9 @@ class GitLab(Temporary):
     def job(self, name, jobs, variables):
         job = jobs[name]
         variables = {**variables, **job.get("variables", {})}
-        # The variables of a job may name predefined ones.
-        variables = {k: os.path.expandvars(v.replace("$CI_COMMIT_SHA", self.env["CI_COMMIT_SHA"]).replace("$CI_DEFAULT_BRANCH", "main")) if isinstance(v, str) else v for k, v in variables.items()}
+        # GitLab expands a variable that names others, predefined or of the pipeline, before the job starts.
+        known = {**self.env, **{k: v for k, v in variables.items() if "$" not in str(v)}}
+        variables = {k: string.Template(str(v)).safe_substitute(known) for k, v in variables.items()}
         lines = ["set -e", *job.get("before_script", []), *job["script"]]
         done = run(["bash", "-c", "\n".join(lines)], cwd=self.work, env={**self.env, **variables})
         run(["bash", "-c", "\n".join(job.get("after_script", []) or ["true"])], cwd=self.work, env={**self.env, **variables})
@@ -515,6 +565,41 @@ class GitLab(Temporary):
         _, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-bucket.gitlab-ci.yml")
         for name, job in jobs.items():
             self.assertEqual(job.get("environment") == "apigee-explorer-publish", "publish-" in name, name)
+
+    def test_asks_the_token_for_the_audience_of_the_publisher_and_never_publishes_twice_at_once(self):
+        for publisher in ("publish-bucket.gitlab-ci.yml", "publish-commit.gitlab-ci.yml"):
+            _, jobs = gitlab("apigee-explorer.gitlab-ci.yml", publisher)
+            for kind in ("spaces", "desired-state"):
+                job = jobs[f"apigee-explorer-publish-{kind}"]
+                self.assertEqual(job["resource_group"], f"apigee-explorer-{kind}")
+                if "bucket" in publisher:
+                    self.assertEqual(
+                        job["id_tokens"]["GCP_ID_TOKEN"]["aud"],
+                        "https://iam.googleapis.com/$INVENTORY_WIF_PROVIDER",
+                    )
+
+    def test_commits_both_files_of_one_commit_with_the_job_token(self):
+        whole, jobs = gitlab("apigee-explorer.gitlab-ci.yml", "publish-commit.gitlab-ci.yml")
+        url = "https://gitlab-ci-token:a-job-token@gitlab.example.com/group/project.git"
+        self.env.update(
+            CI_JOB_TOKEN="a-job-token",
+            CI_SERVER_FQDN="gitlab.example.com",
+            CI_PROJECT_PATH="group/project",
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0=f"url.{self.tmp / 'origin.git'}.insteadOf",
+            GIT_CONFIG_VALUE_0=url,
+        )
+        (self.work / "spaces.json").write_text(json.dumps(stamped(spaces("a"), 100)))
+        (self.work / "desired-state.json").write_text(json.dumps(desired()))
+        for name in ("apigee-explorer-publish-spaces", "apigee-explorer-publish-desired-state"):
+            done = self.job(name, jobs, whole["variables"])
+            self.assertEqual(done.returncode, 0, f"{name}: {done.stderr}")
+        self.assertEqual(git("config", "remote.origin.url", cwd=self.work), url)
+        files = git("-C", self.tmp / "origin.git", "ls-tree", "-r", "--name-only", "main")
+        self.assertEqual(
+            files.split(), ["apigee-explorer/desired-state.json", "apigee-explorer/spaces.json"]
+        )
 
     def test_pins_every_image_and_publishes_from_the_protected_default_branch_only(self):
         for publisher in ("publish-bucket.gitlab-ci.yml", "publish-commit.gitlab-ci.yml"):

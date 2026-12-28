@@ -85,6 +85,11 @@ def semantic(kind, document):
             once([m["name"] for m in proxy.get("keyValueMaps", [])], f"{where} key value map of {proxy['name']}")
 
 
+def in_the_future(seconds):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return seconds > (now + AHEAD).timestamp()
+
+
 def check(kind, path, schema_path, organization=None):
     # Imported here: `newer` runs where only the standard library is (the publishing image).
     from jsonschema import Draft202012Validator
@@ -102,6 +107,9 @@ def check(kind, path, schema_path, organization=None):
     if kind == "spaces":
         if not document["spaces"]:
             raise Refused("no Space is listed: an empty export never replaces the published one")
+        at = exported_at(document)
+        if at is not None and in_the_future(at):
+            raise Refused("the export time is in the future: check the clock of the export job")
         return document
     if not document["environments"]:
         raise Refused("no environment is listed: an empty export never replaces the published one")
@@ -138,7 +146,7 @@ def stamp(path, at):
 
 
 def newer(kind, new_path, published_path):
-    """True when the new file is to be published; False when it says what is published."""
+    """True when the new file is to be published; False when what is published says the same, as recently."""
     with open(new_path, "rb") as new, open(published_path, "rb") as published:
         if new.read() == published.read():
             return False
@@ -153,9 +161,13 @@ def newer(kind, new_path, published_path):
         return True
     document = load(new_path)
     if kind == "spaces":
-        if unstamped(document) == same:
-            return False
         at = exported_at(document)
+        # A published time in the future would hold everything back: it is not one.
+        if current_at is not None and in_the_future(current_at):
+            current_at = None
+        if unstamped(document) == same:
+            # Without a change a later export is still published, for its time: an earlier one retried then loses.
+            return at is not None and (current_at is None or at > current_at)
         if current_at is not None and (at is None or at < current_at):
             raise Refused("the published file is from a more recent export: not replaced by an older one")
         return True
