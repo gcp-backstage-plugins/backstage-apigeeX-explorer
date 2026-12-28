@@ -18,6 +18,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   real organization.
 - The page shows it: a line in each cell of a Space matrix, the proxies a rule names with their figures, what they
   stand on and why some cannot be told, a CSV, and the card of an entity (#35). Nothing changes while usage is off.
+- A demo, from a clone of the repository: `yarn install && yarn dev`, invented data, no Google account (#21). If you set
+  `apigeeExplorer.demo: true` to pause collection, remove `organizations` instead.
 
 ### To do when you upgrade
 

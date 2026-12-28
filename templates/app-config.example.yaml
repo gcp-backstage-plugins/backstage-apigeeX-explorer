@@ -23,8 +23,8 @@
 # apigee-explorer.read; it is not a key of this file but a rule of YOUR permission policy.
 
 apigeeExplorer:
-  # 🚧 Planned (LOT-012): serve synthetic data and require no organisation (zero-configuration trial). Default false.
-  # Today this key only validates: when true, the organizations requirement is skipped and no synthetic data is served.
+  # An invented organisation instead of yours, with no call to Google: to try the plugin from a clone of its repository
+  # (`yarn dev`). Your organisations and sources are then ignored. Never on a real instance. Default false.
   demo: false
 
   # Apigee API access (read-only).

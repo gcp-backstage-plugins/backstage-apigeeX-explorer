@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { ApigeeExplorerApi, apigeeExplorerApiRef } from '../api';
 import { DataWarnings } from './DataWarnings';
+import { DemoNotice } from './DemoNotice';
 import { UnplacedDrift } from './Drift/UnplacedDrift';
 import { LoadError } from './LoadError';
 import { OutsideSpaces } from './Notices';
@@ -84,6 +85,7 @@ export function ExplorerPage() {
         <Text as="h1" variant="title-medium" weight="bold">
           Apigee explorer
         </Text>
+        <DemoNotice />
         {organizations ? (
           <OrganizationChoice
             organizations={organizations}

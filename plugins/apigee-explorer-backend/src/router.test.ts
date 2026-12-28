@@ -326,6 +326,8 @@ describePostgres('the REST API of the started plugin', () => {
     const { server } = await startTestBackend({
       features: [
         createApigeeExplorerPlugin({
+          // `demo: true` is used here to keep the collector off: as in an installed package, without demo data.
+          demoData: '/no-demo-data',
           ...options.plugin,
           apigeeClient:
             options.client ??

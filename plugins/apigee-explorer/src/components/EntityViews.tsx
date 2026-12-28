@@ -8,6 +8,7 @@ import {
 import { APIGEE_ANNOTATIONS } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { organizationOf, proxyNamesOf, spaceOf } from '../entity';
 import { legacyRootRouteRef, rootRouteRef } from '../routes';
+import { DemoNotice } from './DemoNotice';
 import { PagePath } from './pagePath';
 import { ProxyCard } from './ProxyCard';
 import { SpaceView } from './SpaceView';
@@ -54,12 +55,15 @@ function EntitySpaceContent() {
   }
   const organization = organizationOf(entity);
   return (
-    // Another entity, another view: nothing of the previous one is kept.
-    <SpaceView
-      key={`${organization}/${spaceId}`}
-      spaceId={spaceId}
-      organization={organization}
-    />
+    <>
+      <DemoNotice />
+      {/* Another entity, another view: nothing of the previous one is kept. */}
+      <SpaceView
+        key={`${organization}/${spaceId}`}
+        spaceId={spaceId}
+        organization={organization}
+      />
+    </>
   );
 }
 

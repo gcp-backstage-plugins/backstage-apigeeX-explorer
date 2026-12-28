@@ -27,6 +27,7 @@ import {
 import { DriftService } from './service/drift';
 import { DriftStore } from './store/driftStore';
 import { CollectorOffReason, createRouter, RouterOptions } from './router';
+import { prepareDemo } from './demo/demo';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
 
@@ -42,6 +43,8 @@ export function createApigeeExplorerPlugin(
     spacesWaitMs?: number;
     /** Instead of the Analytics API: the tests and the demo. */
     usageSource?: typeof createApigeeUsageSource;
+    /** Where the demo data is, instead of looking for it: the tests. */
+    demoData?: string;
   } = {},
 ) {
   const apigeeClient = overrides.apigeeClient ?? createApigeeInventoryClient;
@@ -54,6 +57,7 @@ export function createApigeeExplorerPlugin(
         deps: {
           httpRouter: coreServices.httpRouter,
           config: coreServices.rootConfig,
+          lifecycle: coreServices.lifecycle,
           logger: coreServices.logger,
           database: coreServices.database,
           scheduler: coreServices.scheduler,
@@ -76,6 +80,7 @@ export function createApigeeExplorerPlugin(
           httpAuth,
           permissions,
           permissionsRegistry,
+          lifecycle,
         }) {
           permissionsRegistry.addPermissions(apigeeExplorerPermissions);
           let settings: ApigeeExplorerConfig | undefined;
@@ -103,7 +108,33 @@ export function createApigeeExplorerPlugin(
                 `Invalid configuration, ${formatConfigIssue(issue)}`,
               );
             }
-            const loaded = result.config;
+            let loaded = result.config;
+            let clientFactory = apigeeClient;
+            let usageFactory = usageSource;
+            let demoUnavailable = false;
+            if (loaded.demo) {
+              try {
+                const configured = loaded.organizations.map(o => o.name);
+                const demo = prepareDemo(loaded, { data: overrides.demoData });
+                lifecycle.addShutdownHook(() => demo.remove());
+                loaded = demo.config;
+                clientFactory = demo.apigeeClient;
+                usageFactory = demo.usageSource;
+                logger.warn(
+                  `Demo mode: every organisation, proxy and figure served is invented and nothing is asked of Google.${
+                    configured.length
+                      ? ` The configured organisations (${configured.join(
+                          ', ',
+                        )}) are ignored.`
+                      : ''
+                  }`,
+                );
+              } catch (error) {
+                // An installed package holds no demo data: as before, nothing is collected and what is stored is served.
+                demoUnavailable = true;
+                logger.error((error as Error).message);
+              }
+            }
             settings = loaded;
             invalidSections = result.invalidSections;
             invalidKeys = result.issues.map(issue => issue.path);
@@ -132,7 +163,7 @@ export function createApigeeExplorerPlugin(
             }
             // The collector needs the organisations and the API it was told to call. Demo mode calls no API.
             if (!loaded.organizations.length) collectorOff = 'no-organization';
-            else if (loaded.demo) collectorOff = 'demo-mode';
+            else if (demoUnavailable) collectorOff = 'demo-mode';
             else if (invalidSections.includes('apigee')) {
               collectorOff = 'invalid-apigee-section';
             } else collectorOff = undefined;
@@ -202,7 +233,7 @@ export function createApigeeExplorerPlugin(
                     await scheduleUsage(scheduler, loaded.schedules.usage, {
                       knex,
                       store: storage.usage,
-                      source: usageSource({
+                      source: usageFactory({
                         baseUrl: loaded.apigee.baseUrl,
                         analyticsPerMinute:
                           loaded.apigee.rateLimits.analyticsPerMinute,
@@ -246,7 +277,7 @@ export function createApigeeExplorerPlugin(
                       {
                         knex,
                         store: storage.store,
-                        client: apigeeClient({
+                        client: clientFactory({
                           baseUrl: loaded.apigee.baseUrl,
                           managementPerMinute:
                             loaded.apigee.rateLimits.managementPerMinute,

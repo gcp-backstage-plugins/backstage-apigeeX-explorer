@@ -87,7 +87,7 @@ Rows marked *planned* are not built yet.
 | It does | Not yet |
 |---|---|
 | Groups proxies into Spaces from `spaces.json` and catalog annotations | Native Apigee Spaces as a grouping source |
-| Stores, on a schedule, what runs in each environment of your organizations | A demo mode with sample data: `demo: true` serves nothing |
+| Stores, on a schedule, what runs in each environment of your organizations | The demo from the published packages: it runs from a clone |
 | Shows the cross-environment matrix of a Space, on its page and on the `System` tab | What each proxy runs where on the entity card |
 | Compares a desired state you publish with Apigee, and shows every difference | The CI templates that export it from your IaC, and a tool that validates it |
 | Compares the service account of a deployment, and API products when you switch it on | Operation groups of API products |
@@ -176,7 +176,7 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 | LOT-009 | Spaces resolver (pure) | 🟢 shipped | #16, PR #83 |
 | LOT-010 | Matrix builder (pure) | 🟢 shipped | #17, PR #82 |
 | LOT-011 | Backend plugin: wiring and REST API (spaces, matrix, proxy detail, status) | 🟢 shipped | #20, PR #150 |
-| LOT-012 | Demo mode: fixture-backed client and local dev entry, no GCP needed | 🔴 blocked | #21 |
+| LOT-012 | Demo mode: fixture-backed client and local dev entry, no GCP needed | 🟠 in review | #21 |
 | LOT-013 | Frontend scaffold: plugin, API client, both frontend systems | 🟢 shipped | #22, PR #152 |
 | LOT-014 | Space tab: cross-environment matrix | 🟢 shipped | #23, PR #152 |
 | LOT-015 | Entity card and action links (console, owner) | 🔴 blocked | #24 |
@@ -210,6 +210,22 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped (on `master`; nothing is released yet).
 
 ## Quick start
+
+### Try it
+
+On your own machine, with invented data and no Google account:
+
+```bash
+yarn install --immutable
+yarn dev
+```
+
+Then open <http://localhost:3000/apigee-explorer>: two Spaces of a made-up organisation, their matrix, the differences
+with a desired state, and proxies with and without traffic. Every screen says that the data is invented. It starts a
+throwaway PostgreSQL, which does not run as `root`; the first install downloads it. Node as below; without a `yarn`
+command, see the end of this section.
+
+### Work on it
 
 To use the plugin in a Backstage app, see [Install](#install). Nothing is published to npm.
 

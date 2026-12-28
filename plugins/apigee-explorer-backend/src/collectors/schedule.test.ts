@@ -27,6 +27,8 @@ describePostgres('the inventory task in the started plugin', () => {
     await startTestBackend({
       features: [
         createApigeeExplorerPlugin({
+          // `demo: true` is used here to keep the collector off: as in an installed package, without demo data.
+          demoData: '/no-demo-data',
           apigeeClient: options =>
             createApigeeInventoryClient({
               ...options,

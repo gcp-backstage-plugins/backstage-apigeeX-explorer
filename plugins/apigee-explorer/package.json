@@ -33,6 +33,7 @@
   },
   "sideEffects": false,
   "scripts": {
+    "start": "backstage-cli package start",
     "build": "backstage-cli package build",
     "lint": "backstage-cli package lint",
     "test": "backstage-cli package test",
@@ -55,6 +56,7 @@
   },
   "devDependencies": {
     "@backstage/cli": "^0.36.8",
+    "@backstage/frontend-dev-utils": "^1.0.1",
     "@backstage/test-utils": "^1.8.0",
     "@backstage/ui": "^0.20.0",
     "@testing-library/dom": "^10.0.0",
