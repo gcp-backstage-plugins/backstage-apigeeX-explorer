@@ -54,22 +54,27 @@ An API with no data for a day, for lack of retention or of the add-on, answers l
 
 The last call of a proxy that left the inventory is kept 180 days.
 
-## A candidate needs everything
+## Per environment, and a candidate only everywhere
 
-A proxy is a `candidate` for removal only when a rule names it somewhere and **everything needed was read, recently,
-everywhere it is deployed** (proposed, `docs/DECISIONS.md` › `usage.candidate`). Otherwise its verdicts are
-`unknown`, with the reason:
+A verdict is about one proxy in one environment. Each proxy says where a rule names it with no call read
+(`unusedIn`) and where calls are known (`usedIn`). It is a `candidate` only when unused **everywhere** it is deployed
+(proposed, `docs/DECISIONS.md` › `usage.candidate`): what is used in one place is not to be removed everywhere.
 
-- it is deployed in an environment the inventory did not read (not configured, refused, failed):
-  `environment-not-read`, with the name of the environment;
-- the inventory may miss proxies or deployments: `inventory-partial`;
-- its oldest part is older than `usage.inventoryMaxAgeHours` (36): `inventory-too-old`;
-- `spaces.json` or the catalog annotations were not all read, or an exception set by annotation is not valid:
-  `exceptions-not-read`, since an exception nobody sees would protect nothing.
+Verdicts are `unknown`, and every answer says why in `silencedBy`:
+
+| What happened | Which proxies |
+|---|---|
+| Deployed where the inventory reads nothing (environment not configured) | those deployed there, in that environment (`environment-not-read`) |
+| The traffic of an environment was refused, failed or not read whole | those deployed there, in that environment |
+| The inventory refused an environment, or may miss proxies (`inventory-partial`) | all |
+| Its oldest part older than `usage.inventoryMaxAgeHours` (36), or stored by an earlier release | all |
+| `spaces.json` not read; with exceptions by annotation on, the catalog late or down | all |
+| An exception annotation that cannot be read | those its entity names |
 
 A window longer than the days read has no figure at all: never "0 calls".
 
-A verdict is given with the first and last covered day, the environment and the time of the reading.
+The candidates are computed once at a time and kept until the inventory, the traffic or the exceptions change, or
+something gets too old.
 
 ## A number only when one was read
 
@@ -109,7 +114,7 @@ organisation ([#175](https://github.com/gcp-backstage-plugins/backstage-apigeeX-
 
 ## Size
 
-Measured on PostgreSQL 16 with 30 environments, 5,000 proxies and 90 days of calls (13.5 million rows, 1.9 GB): a
-page of 100 proxies of a Space answers in under half a second, a page of 1,000 in about 3 s, and the candidates of the
-whole organization in about 9 s, the process growing by about 0.6 GB (measured inside the test runner). The database
-adds the days up and proxies are judged 250 at a time.
+Measured on PostgreSQL 16 with 30 environments, 5,000 proxies and 90 days of calls (13.5 million rows, 1.9 GB),
+inside the test runner: a page of 100 proxies of a Space in under half a second, of 1,000 in about 3 s; the candidates
+of the whole organization about 10 s and 0.9 GB more the first time, whether one or six readers ask, then under 0.2 s
+a page until something changes. The database adds the days up and proxies are judged 250 at a time.

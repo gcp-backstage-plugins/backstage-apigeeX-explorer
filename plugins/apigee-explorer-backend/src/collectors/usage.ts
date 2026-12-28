@@ -148,6 +148,10 @@ export async function runUsage(run: UsageCollection): Promise<void> {
               environment,
               status: 'failed',
               errorClass: failure,
+              // The messages of the client carry no credential and no body: the status says what happened.
+              ...(error instanceof ApigeeClientError
+                ? { because: [error.message] }
+                : {}),
               at: now(),
             });
             logger.warn(

@@ -6,6 +6,7 @@ import {
   ApigeeExplorerConfig,
   classifyUsage,
   DormancySeverity,
+  Freshness,
   UsageException,
   UsageProxy,
   UsageResponse,
@@ -91,6 +92,7 @@ export interface UsageReport {
   total: number;
   inventoryReadAt: string;
   inventory: 'complete' | 'partial';
+  silencedBy: UsageResponse['silencedBy'];
   undefinedExceptionClasses: UsageResponse['undefinedExceptionClasses'];
 }
 
@@ -115,6 +117,11 @@ export async function usageReport(options: {
   names: ReadonlySet<string>;
   /** Whether the exceptions of `spaces.json` and of the catalog were all read. */
   exceptionsRead: boolean;
+  /** Proxies whose exception annotation cannot be read, with the entity that carries it. */
+  unreadable?: Array<{ proxy: string; origin: string }>;
+  freshness?: Freshness;
+  /** Keeps the candidates between two changes; without it they are computed each time. */
+  cache?: CandidateCache;
   /** Only the candidates of at least this severity, those silent the longest first. */
   lowest?: DormancySeverity;
   offset: number;
@@ -139,6 +146,12 @@ export async function usageReport(options: {
   ) {
     doubt = 'inventory-too-old';
   } else if (inventory === 'partial') doubt = 'inventory-partial';
+  else if (!snapshot.notCheckedDeployments) {
+    doubt = 'inventory-of-earlier-version';
+  }
+  const unreadable = new Map<string, string>(
+    (options.unreadable ?? []).map(u => [u.proxy, u.origin]),
+  );
 
   const deployments = new Map<
     string,
@@ -179,48 +192,46 @@ export async function usageReport(options: {
       ? daysFrom(read.coveredFrom, read.lastDay)
       : 0;
   const windows = windowsOf(config);
-  const sums = new Map<
-    string,
-    { all: number[]; of: Map<string, Record<string, UsageWindow>> }
-  >();
   const readable = environments.filter(e => {
     const read = reads.get(e);
     return read?.status === 'ok' && covered(read) > 0;
   });
-  // A few at a time: the pool of the database is shared with every other request.
-  for (let at = 0; at < readable.length; at += QUERIES) {
-    await Promise.all(
-      readable.slice(at, at + QUERIES).map(async environment => {
-        const read = reads.get(environment)!;
-        // The covered days are a window of their own: no sum straddles their start.
-        const all = [...new Set([...windows, covered(read)])].sort(
-          (a, b) => a - b,
-        );
-        sums.set(environment, {
-          all,
-          of: await store.windows(
-            organization,
-            environment,
-            read.lastDay!,
+  /** What is stored for these proxies, or for all of them. */
+  const load = async (proxies: string[] | undefined) => {
+    const sums: Sums = new Map();
+    // A few at a time: the pool of the database is shared with every other request.
+    for (let at = 0; at < readable.length; at += QUERIES) {
+      await Promise.all(
+        readable.slice(at, at + QUERIES).map(async environment => {
+          const read = reads.get(environment)!;
+          // The covered days are a window of their own: no sum straddles their start.
+          const all = [...new Set([...windows, covered(read)])].sort(
+            (a, b) => a - b,
+          );
+          sums.set(environment, {
             all,
-            options.lowest ? undefined : wanted,
-          ),
-        });
-      }),
-    );
-  }
-  const lastSeen = new Map<
-    string,
-    Awaited<ReturnType<UsageStore['lastSeen']>>
-  >();
-  for (const call of await store.lastSeen(
-    organization,
-    options.lowest ? undefined : wanted,
-  )) {
-    const of = lastSeen.get(call.proxy) ?? [];
-    lastSeen.set(call.proxy, of);
-    of.push(call);
-  }
+            of: await store.windows(
+              organization,
+              environment,
+              read.lastDay!,
+              all,
+              proxies,
+            ),
+          });
+        }),
+      );
+    }
+    const lastSeen = new Map<
+      string,
+      Awaited<ReturnType<UsageStore['lastSeen']>>
+    >();
+    for (const call of await store.lastSeen(organization, proxies)) {
+      const of = lastSeen.get(call.proxy) ?? [];
+      lastSeen.set(call.proxy, of);
+      of.push(call);
+    }
+    return { sums, lastSeen };
+  };
   const assigned = assignments(view);
   const runs = [...reads.values()].map(read => {
     const readAt = read.readAt ?? now.toISOString();
@@ -236,12 +247,18 @@ export async function usageReport(options: {
     };
   });
   const severity = new Map(config.dormancy.rules.map(r => [r.id, r.severity]));
+  const ruleDays = new Map(
+    config.dormancy.rules.map(r => [r.id, r.windowDays]),
+  );
   const column = (environment: string) => {
     const at = environments.indexOf(environment);
     return at < 0 ? environments.length : at;
   };
 
-  const classify = (chunk: string[]) => {
+  const classify = (
+    chunk: string[],
+    { sums, lastSeen }: Awaited<ReturnType<typeof load>>,
+  ) => {
     const inChunk = new Set(chunk);
     const result = classifyUsage({
       deployments: chunk.flatMap(name => deployments.get(name) ?? []),
@@ -280,17 +297,18 @@ export async function usageReport(options: {
       const figures = Object.fromEntries(
         Object.entries(verdict.windows).filter(([w]) => Number(w) <= readDays),
       );
+      const why = unreadable.has(proxy) ? 'exceptions-not-read' : doubt;
       of.get(proxy)!.push({
         ...rest,
         windows: figures,
-        ...(doubt
+        ...(why
           ? {
               status: 'unknown' as const,
-              reason: doubt,
+              reason: why,
               silencedRule: undefined,
             }
           : {}),
-        severity: doubt ? undefined : severity.get(verdict.status),
+        severity: why ? undefined : severity.get(verdict.status),
         ...(verdict.dataCoverageDays
           ? {
               from: read?.coveredFrom,
@@ -318,11 +336,30 @@ export async function usageReport(options: {
             column(a.environment) - column(b.environment) ||
             a.environment.localeCompare(b.environment),
         );
+      // Per environment: what is unused in one may be in use in another.
+      const unusedIn = verdicts
+        .filter(e => {
+          const days = ruleDays.get(e.status);
+          return (
+            e.severity !== undefined &&
+            days !== undefined &&
+            e.windows[String(days)]?.requests === 0
+          );
+        })
+        .map(e => e.environment);
+      const usedIn = verdicts
+        .filter(
+          e =>
+            !unusedIn.includes(e.environment) &&
+            (e.lastCallDate !== null ||
+              Object.values(e.windows).some(w => w.requests > 0)),
+        )
+        .map(e => e.environment);
       return {
         name,
-        candidate:
-          verdicts.some(e => e.severity !== undefined) &&
-          verdicts.every(e => e.status !== 'unknown'),
+        candidate: unusedIn.length > 0 && unusedIn.length === verdicts.length,
+        unusedIn,
+        usedIn,
         environments: verdicts,
       };
     });
@@ -330,33 +367,60 @@ export async function usageReport(options: {
   };
 
   let proxies: UsageProxy[] = [];
-  const undefinedClasses: UsageResponse['undefinedExceptionClasses'] = [];
+  let undefinedClasses: UsageResponse['undefinedExceptionClasses'] = [];
   let total = found.length;
   if (options.lowest) {
-    const kept: Array<{ name: string; last: string }> = [];
-    for (let at = 0; at < wanted.length; at += CHUNK) {
-      const chunk = classify(wanted.slice(at, at + CHUNK));
-      undefinedClasses.push(...chunk.undefinedClasses);
-      kept.push(...candidates(chunk.proxies, options.lowest));
-      // Classifying holds the only thread: other requests pass between two chunks.
-      await new Promise(resolve => setImmediate(resolve));
-    }
-    kept.sort((a, b) =>
-      a.last === b.last
-        ? a.name.localeCompare(b.name)
-        : a.last.localeCompare(b.last),
-    );
+    const compute = async (): Promise<Listed> => {
+      const data = await load(undefined);
+      const out: Listed = { kept: [], undefinedClasses: [] };
+      for (let at = 0; at < found.length; at += CHUNK) {
+        const chunk = classify(found.slice(at, at + CHUNK), data);
+        out.undefinedClasses.push(...chunk.undefinedClasses);
+        out.kept.push(...listed(chunk.proxies));
+        // Classifying holds the only thread: other requests pass between two chunks.
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      out.kept.sort((a, b) =>
+        a.last === b.last
+          ? a.name.localeCompare(b.name)
+          : a.last.localeCompare(b.last),
+      );
+      return out;
+    };
+    // Everything the list is made of: the inventory, the traffic, the exceptions and why nothing is concluded.
+    const key = JSON.stringify([
+      view.revision,
+      inventoryReadAt,
+      [...reads.values()],
+      doubt,
+      [...unreadable],
+      assigned,
+    ]);
+    const result = options.cache
+      ? await options.cache.get(
+          organization,
+          key,
+          now,
+          validUntil(config, now, inventoryReadAt, [...reads.values()]),
+          compute,
+        )
+      : await compute();
+    const rank = SEVERITIES.indexOf(options.lowest);
+    const kept = result.kept.filter(k => k.rank >= rank);
     total = kept.length;
+    undefinedClasses = result.undefinedClasses;
     const page = kept.slice(offset, offset + limit).map(k => k.name);
     const computed = new Map(
-      classify(page).proxies.map(p => [p.name, p] as const),
+      classify(page, await load(page)).proxies.map(p => [p.name, p] as const),
     );
     proxies = page.map(name => computed.get(name)!);
   } else {
-    const all = classify(wanted);
-    undefinedClasses.push(...all.undefinedClasses);
+    const all = classify(wanted, await load(wanted));
+    undefinedClasses = all.undefinedClasses;
     proxies = all.proxies;
   }
+
+  const silencedBy = silenced(options, doubt, reads, wanted);
 
   return {
     environments: environments.map(environment => {
@@ -376,25 +440,154 @@ export async function usageReport(options: {
     total,
     inventoryReadAt,
     inventory,
+    silencedBy,
     undefinedExceptionClasses: undefinedClasses,
   };
 }
 
-/** The candidates a rule of at least `lowest` names somewhere, with their last call. */
-function candidates(proxies: UsageProxy[], lowest: DormancySeverity) {
-  const rank = (s: DormancySeverity) => SEVERITIES.indexOf(s);
-  return proxies
-    .filter(
-      p =>
-        p.candidate &&
-        p.environments.some(
-          e => e.severity !== undefined && rank(e.severity) >= rank(lowest),
-        ),
-    )
-    .map(p => ({
-      name: p.name,
-      last: p.environments
-        .map(e => e.lastCallDate ?? '')
-        .reduce((a, b) => (a > b ? a : b), ''),
-    }));
+/** Those a rule names somewhere with everything needed read, with their last call and their highest severity. */
+function listed(proxies: UsageProxy[]): Listed['kept'] {
+  return proxies.flatMap(p => {
+    const rank = Math.max(
+      -1,
+      ...p.environments.map(e =>
+        e.severity ? SEVERITIES.indexOf(e.severity) : -1,
+      ),
+    );
+    if (rank < 0 || p.environments.some(e => e.status === 'unknown')) return [];
+    const last = p.environments
+      .map(e => e.lastCallDate ?? '')
+      .reduce((a, b) => (a > b ? a : b), '');
+    return [{ name: p.name, last, rank }];
+  });
+}
+
+/** Until when a list holds without anything changing: a day turns, a reading or the inventory gets too old. */
+function validUntil(
+  config: ApigeeExplorerConfig,
+  now: Date,
+  inventoryReadAt: string,
+  reads: UsageEnvironment[],
+): number {
+  const tolerance = config.usage.toleranceHours * HOUR_MS;
+  return Math.min(
+    ...[
+      (Math.floor(now.getTime() / DAY_MS) + 1) * DAY_MS,
+      Date.parse(inventoryReadAt) + config.usage.inventoryMaxAgeHours * HOUR_MS,
+      ...reads.flatMap(r =>
+        r.lastDay ? [Date.parse(`${r.lastDay}T23:59:00Z`) + tolerance] : [],
+      ),
+    ].filter(at => at > now.getTime()),
+  );
+}
+
+const DOUBTS: Record<string, string> = {
+  'exceptions-not-read':
+    'the exceptions of spaces.json or of the catalog were not all read',
+  'inventory-too-old': 'the inventory is too old',
+  'inventory-partial':
+    'the inventory is partial: proxies or deployments may be missing',
+  'inventory-of-earlier-version':
+    'the inventory was stored by an earlier version: wait for the next collection',
+};
+
+/** What silences verdicts, in words. */
+function silenced(
+  options: {
+    view: OrganizationView;
+    freshness?: Freshness;
+    unreadable?: Array<{ proxy: string; origin: string }>;
+  },
+  doubt: string | undefined,
+  reads: Map<string, UsageEnvironment>,
+  asked: string[],
+): UsageResponse['silencedBy'] {
+  const { view, freshness } = options;
+  const { snapshot, failedEnvironments } = view.stored;
+  const failed = new Map(
+    failedEnvironments.map(f => [f.environment, f.errorClass]),
+  );
+  const out: UsageResponse['silencedBy'] = [];
+  if (doubt) out.push({ reason: DOUBTS[doubt] });
+  if (freshness?.lastRun?.status === 'failed') {
+    out.push({ reason: 'the last collection of the inventory failed' });
+  }
+  for (const environment of new Set([
+    ...(snapshot.notCheckedEnvironments ?? []),
+    ...failed.keys(),
+  ])) {
+    const errorClass = failed.get(environment);
+    out.push({
+      environment,
+      reason: `not read by the inventory${
+        errorClass ? ` (${errorClass})` : ': not configured, or not found'
+      }`,
+    });
+  }
+  for (const environment of view.columns) {
+    const read = reads.get(environment);
+    if (read && read.status !== 'ok') {
+      out.push({
+        environment,
+        reason: `traffic not read${
+          read.status === 'partial' ? ' whole' : ''
+        }: ${read.because?.join(' ') ?? read.errorClass ?? 'no reason given'}`,
+      });
+    }
+  }
+  const names = new Set(asked);
+  for (const entity of new Set(
+    (options.unreadable ?? [])
+      .filter(u => names.has(u.proxy))
+      .map(u => u.origin),
+  )) {
+    out.push({
+      reason: `the exception annotation of ${entity} cannot be read: correct it`,
+    });
+  }
+  return out;
+}
+
+type Sums = Map<
+  string,
+  { all: number[]; of: Map<string, Record<string, UsageWindow>> }
+>;
+
+interface Listed {
+  kept: Array<{ name: string; last: string; rank: number }>;
+  undefinedClasses: UsageResponse['undefinedExceptionClasses'];
+}
+
+/**
+ * The candidates of each organisation, computed one at a time and kept until what they are made of changes. Those who
+ * ask together wait for the same computation.
+ */
+export class CandidateCache {
+  private readonly entries = new Map<
+    string,
+    { key: string; until: number; value: Promise<Listed> }
+  >();
+  private queue: Promise<unknown> = Promise.resolve();
+
+  get(
+    organization: string,
+    key: string,
+    now: Date,
+    until: number,
+    compute: () => Promise<Listed>,
+  ): Promise<Listed> {
+    const entry = this.entries.get(organization);
+    if (entry && entry.key === key && now.getTime() < entry.until) {
+      return entry.value;
+    }
+    const value = this.queue.then(compute);
+    this.queue = value.catch(() => {});
+    this.entries.set(organization, { key, until, value });
+    value.catch(() => {
+      if (this.entries.get(organization)?.value === value) {
+        this.entries.delete(organization);
+      }
+    });
+    return value;
+  }
 }

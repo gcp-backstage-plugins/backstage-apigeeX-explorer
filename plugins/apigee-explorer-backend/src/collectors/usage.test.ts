@@ -364,6 +364,13 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
     const t = await open();
     const runs = new SnapshotStore(t.knex);
     const left = await runs.startRun('usage', ORG, NOW);
+    // Seen long ago and no longer in the inventory: a run told to stop forgets nobody.
+    await t.knex('apigee_usage_seen').insert({
+      organization: ORG,
+      environment: 'prod',
+      proxy: 'long-gone',
+      last_call: date(400),
+    });
     const stop = new AbortController();
     const source = createSimulatedUsageSource({ prod: { a: daily(9) } });
     await runUsage({
@@ -383,18 +390,78 @@ describePostgres('the usage collector on PostgreSQL 16', () => {
       organizations: [{ name: ORG, environments: ['prod'] }],
       environmentsOf: async () => ['prod'],
       windows: [7],
-      proxiesOf: async () => [],
+      proxiesOf: async () => ['a'],
       everyMinutes: 360,
       logger: mockServices.logger.mock(),
       signal: stop.signal,
       now: () => NOW,
     });
     expect(await t.store.runs(ORG)).toEqual([]);
+    expect((await t.store.lastSeen(ORG)).map(x => x.proxy)).toEqual([
+      'long-gone',
+    ]);
     const rows = await t.knex('apigee_collector_runs').orderBy('id');
     expect(rows.map(r => [r.id === left, r.status, r.error_class])).toEqual([
       [true, 'failed', 'abandoned'],
       [false, 'failed', 'AbortError'],
     ]);
+  });
+
+  it('gives one environment its own time, and goes on', async () => {
+    const t = await open();
+    const source = createSimulatedUsageSource({ b: { p: daily(3) } });
+    await runUsage({
+      knex: t.knex,
+      store: t.store,
+      source: {
+        collectUsage: (organization, environment, range) =>
+          environment === 'a'
+            ? new Promise((_, reject) => {
+                range.signal!.addEventListener('abort', () =>
+                  reject(range.signal!.reason),
+                );
+              })
+            : source.collectUsage(organization, environment, range),
+      },
+      organizations: [{ name: ORG, environments: ['a', 'b'] }],
+      environmentsOf: async () => ['a', 'b'],
+      windows: [7],
+      proxiesOf: async () => [],
+      environmentTimeoutMs: 20,
+      everyMinutes: 360,
+      logger: mockServices.logger.mock(),
+      now: () => NOW,
+    });
+    expect(await t.state('a')).toMatchObject({
+      status: 'failed',
+      errorClass: 'TimeoutError',
+    });
+    expect((await t.state('b')).status).toBe('ok');
+    const [row] = await t.knex('apigee_collector_runs');
+    expect([row.status, row.error_class]).toEqual(['failed', 'TimeoutError']);
+  });
+
+  it('reads again at once an environment read a moment ago and then not whole', async () => {
+    const t = await open();
+    const traffic = { prod: { a: daily(9) } };
+    await t.run(traffic);
+    t.later(7);
+    await t.run(traffic, { total: () => ({}) });
+    const before = t.read.length;
+    await t.run(traffic);
+    expect(t.read.length).toBe(before + 1);
+  });
+
+  it('forgets nobody without an inventory, nor in a run told to stop', async () => {
+    const t = await open();
+    await t.run({ prod: { gone: daily(1) } });
+    t.later(24 * 400);
+    await t.run({ prod: {} }, {}, ['prod'], undefined, [], []);
+    expect(await t.store.lastSeen(ORG)).toHaveLength(1);
+    const stop = new AbortController();
+    stop.abort();
+    await t.store.forget(ORG, NOW, []);
+    expect(await t.store.lastSeen(ORG)).toHaveLength(1);
   });
 });
 

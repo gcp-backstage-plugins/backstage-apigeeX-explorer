@@ -5,7 +5,11 @@ import {
 } from '@backstage/backend-plugin-api';
 import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
-import type { ObservedSnapshot } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
+import { catalogServiceRef } from '@backstage/plugin-catalog-node';
+import {
+  APIGEE_ANNOTATIONS,
+  type ObservedSnapshot,
+} from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import Ajv2020 from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import fs from 'fs';
@@ -21,6 +25,8 @@ import { createApigeeExplorerPlugin } from './plugin';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
 import { describePostgres, postgres } from './store/__testUtils__/testDatabase';
+
+import { UsageStore } from './store/usageStore';
 
 jest.setTimeout(120_000);
 
@@ -75,6 +81,7 @@ function snapshot(): ObservedSnapshot {
     collectedAt: new Date().toISOString(),
     coverage: 'complete',
     unlisted: [],
+    notCheckedDeployments: [],
     proxies: ['pay-api', 'order-api', 'fresh-api'].map(name => ({
       name,
       revisions: ['1'],
@@ -177,6 +184,10 @@ describePostgres('the traffic in the started plugin', () => {
       inventory?: (s: ObservedSnapshot) => ObservedSnapshot;
       /** The spaces file as written; default the one of this suite. */
       spaces?: string;
+      /** The catalog entities. */
+      entities?: any[];
+      /** A catalog that answers nothing. */
+      catalogDown?: boolean;
     } = {},
   ) {
     const knex = await database();
@@ -225,7 +236,21 @@ describePostgres('the traffic in the started plugin', () => {
           deps: {},
           factory: () => ({ getClient: async () => knex }),
         }),
-        catalogServiceMock.factory({ entities: [] }),
+        options.catalogDown
+          ? createServiceFactory({
+              service: catalogServiceRef,
+              deps: {},
+              factory: () =>
+                ({
+                  getEntities: async () => {
+                    throw new Error('the catalog is down');
+                  },
+                  queryEntities: async () => {
+                    throw new Error('the catalog is down');
+                  },
+                } as any),
+            })
+          : catalogServiceMock.factory({ entities: options.entities ?? [] }),
         scheduler.factory,
         mockServices.rootConfig.factory({
           data: {
@@ -448,6 +473,139 @@ describePostgres('the traffic in the started plugin', () => {
       expect(
         (await get('/v1/usage/proxies/pay-api')).body.undefinedExceptionClasses,
       ).toEqual([{ proxy: 'pay-api', class: 'nobody-defined' }]);
+    });
+  });
+
+  describe('what an answer says of each environment', () => {
+    const only = (env: string) => ({
+      'env-dev': TRAFFIC['env-dev'],
+      'env-prod': TRAFFIC['env-prod'],
+      [env]: {},
+    });
+
+    it('says where a proxy is unused and where it is used, and calls it a candidate only when unused everywhere', async () => {
+      const { get } = await start({
+        traffic: {
+          'env-dev': { 'pay-api': daily(91), 'order-api': daily(91) },
+          'env-prod': { 'order-api': daily(91) },
+        },
+      });
+      const { body } = await get('/v1/usage/candidates');
+      const pay = body.proxies.find((p: any) => p.name === 'pay-api');
+      expect(pay).toMatchObject({
+        candidate: false,
+        unusedIn: ['env-prod'],
+        usedIn: ['env-dev'],
+      });
+      expect(only('env-dev')).toBeDefined();
+    });
+
+    it('says why nothing is listed: an inventory stored by an earlier version', async () => {
+      const { get } = await start({
+        inventory: ({ notCheckedDeployments, ...s }) => s,
+      });
+      const { body } = await get('/v1/usage/candidates');
+      expect(body.proxies).toEqual([]);
+      expect(body.silencedBy.map((s: any) => s.reason).join(' ')).toMatch(
+        /earlier version/,
+      );
+    });
+
+    it('names the environment that the inventory did not read', async () => {
+      const { get } = await start({
+        inventory: s => ({
+          ...s,
+          notCheckedEnvironments: ['env-staging'],
+          notCheckedDeployments: [],
+        }),
+      });
+      const { body } = await get('/v1/usage/candidates');
+      expect(body.silencedBy).toContainEqual({
+        environment: 'env-staging',
+        reason: expect.stringMatching(/not read by the inventory/),
+      });
+    });
+
+    it('names the environment whose traffic was refused, with the reason', async () => {
+      const { get } = await start({
+        faults: { 'env-dev': { disabled: true } },
+      });
+      const { body } = await get('/v1/usage/candidates');
+      expect(body.silencedBy).toContainEqual({
+        environment: 'env-dev',
+        reason: expect.stringMatching(/traffic not read/),
+      });
+    });
+
+    it('computes the candidates once for those who ask together, until something changes', async () => {
+      const windows = jest.spyOn(UsageStore.prototype, 'lastSeen');
+      const { get, knex } = await start();
+      windows.mockClear();
+      const all = await Promise.all(
+        Array.from({ length: 6 }, () => get('/v1/usage/candidates?limit=1')),
+      );
+      expect(new Set(all.map(r => JSON.stringify(r.body))).size).toBe(1);
+      const computed = () =>
+        windows.mock.calls.filter(c => c[1] === undefined).length;
+      expect(computed()).toBe(1);
+      await get('/v1/usage/candidates?severity=high');
+      expect(computed()).toBe(1);
+      await knex('apigee_usage_environments')
+        .where({ environment: 'env-dev' })
+        .update({ status: 'failed', tried_at: new Date() });
+      const after = await get('/v1/usage/candidates');
+      expect(computed()).toBe(2);
+      expect(after.body.proxies).toEqual([]);
+      windows.mockRestore();
+    });
+
+    it('lets an exception that cannot be read concern only the proxies its entity names', async () => {
+      const { get } = await start({
+        extra: { annotations: { lifecycleExceptions: true } },
+        entities: [
+          {
+            apiVersion: 'backstage.io/v1alpha1',
+            kind: 'Component',
+            metadata: {
+              name: 'orders',
+              annotations: {
+                [APIGEE_ANNOTATIONS.proxyName]: 'order-api',
+                [APIGEE_ANNOTATIONS.lifecycleException]: 'x'.repeat(64),
+              },
+            },
+            spec: {},
+          },
+        ],
+      });
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(body, 'order-api')['env-prod']).toMatchObject({
+        status: 'unknown',
+        reason: 'exceptions-not-read',
+      });
+      expect(body.silencedBy.map((s: any) => s.reason).join(' ')).toContain(
+        'component:default/orders',
+      );
+      const other = await get('/v1/usage/proxies/pay-api');
+      expect(verdicts(other.body, 'pay-api')['env-prod'].reason).not.toBe(
+        'exceptions-not-read',
+      );
+    });
+
+    it('does not depend on the catalog while exceptions by annotation are off', async () => {
+      const { get } = await start({ catalogDown: true });
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(body, 'order-api')['env-prod'].status).toBe('dead');
+    });
+
+    it('depends on it once they are on', async () => {
+      const { get } = await start({
+        catalogDown: true,
+        extra: { annotations: { lifecycleExceptions: true } },
+      });
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(body, 'order-api')['env-prod'].reason).toBe(
+        'exceptions-not-read',
+      );
     });
   });
 });

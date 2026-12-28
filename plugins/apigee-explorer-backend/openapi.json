@@ -4227,6 +4227,18 @@
                           "candidate": {
                             "type": "boolean"
                           },
+                          "unusedIn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "usedIn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "environments": {
                             "type": "array",
                             "items": {
@@ -4317,7 +4329,27 @@
                         "required": [
                           "name",
                           "candidate",
+                          "unusedIn",
+                          "usedIn",
                           "environments"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "silencedBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "environment": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "reason"
                         ],
                         "additionalProperties": false
                       }
@@ -4385,6 +4417,7 @@
                     "rules",
                     "environments",
                     "proxies",
+                    "silencedBy",
                     "inventory",
                     "undefinedExceptionClasses",
                     "page"
@@ -4555,6 +4588,18 @@
                           "candidate": {
                             "type": "boolean"
                           },
+                          "unusedIn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "usedIn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "environments": {
                             "type": "array",
                             "items": {
@@ -4645,7 +4690,27 @@
                         "required": [
                           "name",
                           "candidate",
+                          "unusedIn",
+                          "usedIn",
                           "environments"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "silencedBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "environment": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "reason"
                         ],
                         "additionalProperties": false
                       }
@@ -4713,6 +4778,7 @@
                     "rules",
                     "environments",
                     "proxies",
+                    "silencedBy",
                     "inventory",
                     "undefinedExceptionClasses",
                     "page"
@@ -4907,6 +4973,18 @@
                           "candidate": {
                             "type": "boolean"
                           },
+                          "unusedIn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "usedIn": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "environments": {
                             "type": "array",
                             "items": {
@@ -4997,7 +5075,27 @@
                         "required": [
                           "name",
                           "candidate",
+                          "unusedIn",
+                          "usedIn",
                           "environments"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "silencedBy": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "environment": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "reason"
                         ],
                         "additionalProperties": false
                       }
@@ -5065,6 +5163,7 @@
                     "rules",
                     "environments",
                     "proxies",
+                    "silencedBy",
                     "inventory",
                     "undefinedExceptionClasses",
                     "page"

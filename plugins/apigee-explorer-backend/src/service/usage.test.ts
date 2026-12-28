@@ -31,6 +31,7 @@ const deployment = (name: string) => ({
 async function report(
   over: {
     stale?: boolean;
+    staleDays?: number;
     status?: 'ok' | 'partial';
     lastDay?: string;
     lastSeen?: string;
@@ -43,12 +44,19 @@ async function report(
     columns: ['prod'],
     stored: {
       snapshot: {
+        notCheckedDeployments: [],
         collectedAt: instant(0),
         coverage: 'complete',
         deployments: over.stale ? [] : [deployment('a')],
       },
       staleEnvironments: over.stale
-        ? [{ collectedAt: instant(0), deployments: [deployment('a')] }]
+        ? [
+            {
+              environment: 'prod',
+              collectedAt: instant(over.staleDays ?? 0),
+              deployments: [deployment('a')],
+            },
+          ]
         : [],
       failedEnvironments: [],
     },
@@ -124,6 +132,12 @@ describe('usageReport', () => {
 
   it('reads the deployments of a stale environment', async () => {
     expect((await report({ stale: true })).total).toBe(1);
+  });
+
+  it('takes the age of the oldest part of the inventory', async () => {
+    expect((await prod({ stale: true, staleDays: 3 })).reason).toBe(
+      'inventory-too-old',
+    );
   });
 
   it('counts no covered day of a read in part', async () => {

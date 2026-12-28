@@ -77,6 +77,8 @@ export interface OrganizationAnnotations {
   spaces: AnnotationSpaceClaim[];
   /** Claims only: `checkAnnotationClaims` says which count, once the proxies have their place. */
   lifecycleExceptionClaims: LifecycleExceptionClaim[];
+  /** The proxies of an entity whose exception annotation cannot be read: nothing is concluded about them. */
+  unreadableExceptions: Array<{ proxy: string; origin: string }>;
 }
 
 export interface CatalogAnnotations {
@@ -131,7 +133,7 @@ export function readAnnotations(
   const byOrganization = new Map<string, OrganizationAnnotations>(
     organizations.map(o => [
       o.name,
-      { spaces: [], lifecycleExceptionClaims: [] },
+      { spaces: [], lifecycleExceptionClaims: [], unreadableExceptions: [] },
     ]),
   );
   /** Per kind, so that a frequent one does not push the others out. */
@@ -242,6 +244,15 @@ export function readAnnotations(
     if (exception === undefined || isSystem) continue;
     if (!EXCEPTION_CLASS.test(exception.trim())) {
       warn('invalid-lifecycle-exception', ref);
+      for (const target of organization
+        ? [organization]
+        : byOrganization.keys()) {
+        byOrganization
+          .get(target)!
+          .unreadableExceptions.push(
+            ...names.map(proxy => ({ proxy, origin: ref })),
+          );
+      }
       continue;
     }
     if (!organization) continue;
@@ -289,7 +300,10 @@ export interface CatalogAnnotationsState {
 
 const hasClaims = (annotations: CatalogAnnotations | undefined) =>
   [...(annotations?.byOrganization.values() ?? [])].some(
-    o => o.spaces.length || o.lifecycleExceptionClaims.length,
+    o =>
+      o.spaces.length ||
+      o.lifecycleExceptionClaims.length ||
+      o.unreadableExceptions.length,
   );
 
 export class TooManyEntitiesError extends Error {

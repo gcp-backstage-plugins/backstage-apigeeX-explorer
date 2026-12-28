@@ -776,13 +776,18 @@ export const usageResponseSchema = z.object({
   proxies: z.array(
     z.object({
       name: z.string(),
-      /**
-       * Whether it may be looked at for removal: a rule names it somewhere, and everything needed was read,
-       * recently, everywhere it is deployed.
-       */
+      /** Unused everywhere it is deployed: only then is the proxy as a whole to be looked at. */
       candidate: z.boolean(),
+      /** Where a rule names it and no call was read in the period of the rule. */
+      unusedIn: z.array(z.string()),
+      /** Where calls are known. */
+      usedIn: z.array(z.string()),
       environments: z.array(usageVerdict),
     }),
+  ),
+  /** Why some verdicts are unknown: the environment when it is one, and the reason. */
+  silencedBy: z.array(
+    z.object({ environment: z.string().optional(), reason: z.string() }),
   ),
   /** When the oldest part of the inventory used was read. */
   inventoryReadAt: z.string().optional(),

@@ -10,7 +10,7 @@ import type {
 } from '@backstage/backend-plugin-api';
 import { InputError, NotAllowedError, NotFoundError } from '@backstage/errors';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
-import { TRAFFIC, usageReport } from './service/usage';
+import { CandidateCache, TRAFFIC, usageReport } from './service/usage';
 import type { UsageStore } from './store/usageStore';
 import {
   ApigeeExplorerConfig,
@@ -717,6 +717,8 @@ export function createRouter(options: RouterOptions): Router {
     severity: z.enum(['info', 'low', 'medium', 'high']).optional(),
   });
 
+  const candidateCache = new CandidateCache();
+
   /** The traffic of the proxies `names` picks, or why there is none. */
   async function usage(
     query: z.infer<typeof listQuery>,
@@ -739,6 +741,7 @@ export function createRouter(options: RouterOptions): Router {
       proxies: [],
       inventory: 'partial' as const,
       undefinedExceptionClasses: [],
+      silencedBy: [],
       page: pageOf([], query).page,
     };
     if (!config?.usage.enabled) {
@@ -752,19 +755,13 @@ export function createRouter(options: RouterOptions): Router {
         loaded.status === 'unavailable' ? 'unavailable' : 'collecting';
       return { status: status as 'unavailable' | 'collecting', ...nothing };
     }
-    // A source that is late or lost may hold an exception nobody sees: nothing is concluded then.
+    // A source that is late or lost may hold an exception nobody sees: nothing is concluded then. The catalog
+    // counts only where exceptions by annotation are on.
     const { spaces, annotations } = seen.sources;
-    const claims = seen.claimsOf(organization.name);
+    const byAnnotation = config.annotations.lifecycleExceptions;
     const exceptionsRead =
       ['ok', 'not-configured'].includes(spaces.status) &&
-      ['ok', 'off'].includes(annotations.status) &&
-      !(
-        config.annotations.lifecycleExceptions &&
-        claims &&
-        seen.catalog?.annotations?.warnings.some(
-          w => w.code === 'invalid-lifecycle-exception',
-        )
-      );
+      (!byAnnotation || ['ok', 'off'].includes(annotations.status));
     const { offset, limit } = pageOf([], query).page;
     const report = await usageReport({
       config,
@@ -773,6 +770,11 @@ export function createRouter(options: RouterOptions): Router {
       store: storage.usage,
       names: pick(view),
       exceptionsRead,
+      unreadable: byAnnotation
+        ? seen.claimsOf(organization.name)?.unreadableExceptions
+        : [],
+      freshness: loaded.freshness,
+      cache: candidateCache,
       lowest,
       offset,
       limit,
@@ -785,6 +787,7 @@ export function createRouter(options: RouterOptions): Router {
       proxies: report.proxies,
       inventory: report.inventory,
       inventoryReadAt: report.inventoryReadAt,
+      silencedBy: report.silencedBy,
       undefinedExceptionClasses: report.undefinedExceptionClasses,
       page: { limit, offset, total: report.total },
     };
@@ -813,13 +816,7 @@ export function createRouter(options: RouterOptions): Router {
     return usage(
       query,
       'proxy',
-      view =>
-        new Set([
-          ...view.proxyRows.keys(),
-          ...(view.stored.snapshot.notCheckedDeployments ?? []).map(
-            d => d.name,
-          ),
-        ]),
+      view => new Set(view.proxyRows.keys()),
       severity ?? 'info',
     );
   });

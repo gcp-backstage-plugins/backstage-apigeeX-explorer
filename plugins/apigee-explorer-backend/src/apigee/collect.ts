@@ -549,7 +549,8 @@ export async function collectInventory(
       });
     const snapshot: ObservedSnapshot = {
       ...base,
-      ...(notCheckedDeployments.length ? { notCheckedDeployments } : {}),
+      // Written even when empty: its absence marks an inventory of an earlier release.
+      notCheckedDeployments,
       ...(notChecked.length ? { notCheckedEnvironments: notChecked } : {}),
       unlisted,
       coverage:
