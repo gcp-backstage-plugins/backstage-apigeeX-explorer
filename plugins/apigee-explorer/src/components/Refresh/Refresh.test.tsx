@@ -8,12 +8,21 @@ import {
   ApigeeExplorerApi,
   apigeeExplorerApiRef,
 } from '../../api';
-import { fakeApi, matrixAnswer, statusAnswer } from '../../testData';
+import {
+  driftAnswer,
+  fakeApi,
+  matrixAnswer,
+  matrixDrift,
+  statusAnswer,
+} from '../../testData';
 import { SpaceView } from '../SpaceView';
 import { refreshTiming } from './RefreshAction';
 
+jest.setTimeout(30_000);
+
 beforeAll(() => {
   refreshTiming.pollMs = 20;
+  refreshTiming.rereadMs = 150;
 });
 
 const offered = () => ({
@@ -27,6 +36,7 @@ const run = (change: Partial<RefreshRun> = {}): RefreshRun => ({
   scope: 'inventory',
   state: 'running',
   requestedAt: '2026-01-15T09:00:00.000Z',
+  startedAt: '2026-01-15T09:00:00.000Z',
   ...change,
 });
 
@@ -128,7 +138,7 @@ describe('the action', () => {
 describe('a run is followed to its end', () => {
   it('says each step, then reads the page again, with the filter and the focus kept', async () => {
     const s = scripted(
-      run({ state: 'queued', startsAt: '2026-01-15T09:05:00.000Z' }),
+      run({ state: 'queued', startsAt: '2026-01-15T09:05:12.345Z' }),
     );
     let collected = '2026-01-15T08:30:00.000Z';
     const { api } = await render({
@@ -144,15 +154,15 @@ describe('a run is followed to its end', () => {
     });
     (await button()).focus();
     await press();
-    await said(
-      /Waiting for the minimum interval: not before 2026-01-15 09:05 UTC/,
-    );
+    await said(/Waiting for the minimum interval: not before 09:05:13 UTC/);
     s.now.run = run();
     await said(/Reading the Apigee inventory/);
     const reads = api.getSpaceMatrix.mock.calls.length;
     collected = '2026-01-15T09:06:00.000Z';
     s.now.run = run({ state: 'succeeded', endedAt: collected });
-    await said(/Done/);
+    await said(
+      /Done: the Apigee inventory was read again, and the page shows it/,
+    );
     expect(
       await screen.findByText(/Data from 2026-01-15 09:06 UTC/),
     ).toBeVisible();
@@ -189,7 +199,10 @@ describe('a run is followed to its end', () => {
         run({ state: 'failed', errorClass: 'ApigeeAuthError' }),
     });
     await press();
-    await said(/failed \(ApigeeAuthError\).*previous data/);
+    await said(/reading failed: Apigee refused the access.*previous data/);
+    expect(
+      screen.getByRole('status', { name: 'Refresh' }),
+    ).not.toHaveTextContent('ApigeeAuthError');
     expect(screen.getByText(/Data from 2026-01-15 08:30 UTC/)).toBeVisible();
   });
 
@@ -329,5 +342,185 @@ describe('accessibility', () => {
       rules: { region: { enabled: false } },
     });
     expect(result.violations).toEqual([]);
+  });
+});
+
+const answerReadAt = (collectedAt: string, spacesAt?: string) => {
+  const answer = matrixAnswer();
+  answer.freshness = { ...answer.freshness!, collectedAt };
+  answer.sources = {
+    ...answer.sources,
+    spaces: { status: 'ok', fetchedAt: spacesAt },
+  };
+  return answer;
+};
+const statusText = () => screen.getByRole('status', { name: 'Refresh' });
+
+describe('"the page shows it" is said only of data as recent as the run', () => {
+  const done = run({
+    state: 'succeeded',
+    startedAt: '2026-01-15T09:00:00.000Z',
+  });
+
+  it('says it may take a few seconds over old data, reads once more, and says it then', async () => {
+    let collected = '2026-01-15T08:30:00.000Z';
+    const { api } = await render({
+      getRefreshRun: async () => done,
+      getSpaceMatrix: async () => answerReadAt(collected),
+    });
+    await press();
+    await said(/was read again; it may take a few seconds to show here/);
+    expect(statusText()).not.toHaveTextContent('the page shows it');
+    const reads = api.getSpaceMatrix.mock.calls.length;
+    collected = '2026-01-15T09:00:05.000Z';
+    await said(/and the page shows it/);
+    expect(api.getSpaceMatrix.mock.calls.length).toBe(reads + 1);
+  });
+
+  it('reads once more only, and keeps saying what it knows', async () => {
+    const { api } = await render({
+      getRefreshRun: async () => done,
+      getSpaceMatrix: async () => answerReadAt('2026-01-15T08:30:00.000Z'),
+    });
+    const before = api.getSpaceMatrix.mock.calls.length;
+    await press();
+    await new Promise(r => setTimeout(r, 500));
+    expect(api.getSpaceMatrix.mock.calls.length).toBe(before + 2);
+    expect(statusText()).toHaveTextContent('it may take a few seconds');
+  });
+
+  it.each([
+    ['spaces', 'spaces.json'],
+    ['desired-state', 'the desired state'],
+  ] as const)(
+    'compares %s with the time its own data was read',
+    async (scope, name) => {
+      await render({
+        getRefreshRun: async () => ({ ...done, scope }),
+        getSpaceMatrix: async () =>
+          answerReadAt('2026-01-15T08:30:00.000Z', '2026-01-15T09:00:01.000Z'),
+        getSpaceDrift: async () => ({
+          ...driftAnswer(),
+          desired: {
+            ...driftAnswer().desired!,
+            fetchedAt: '2026-01-15T09:00:01.000Z',
+          },
+        }),
+      });
+      await button();
+      fireEvent.click(
+        screen.getByRole('button', { name: /What to read again/ }),
+      );
+      fireEvent.click(
+        await screen.findByRole('option', {
+          name: scope === 'spaces' ? 'spaces.json' : 'Desired state',
+        }),
+      );
+      await press();
+      await said(/and the page shows it/);
+      expect(statusText()).toHaveTextContent(name);
+    },
+  );
+});
+
+describe('the states nothing held', () => {
+  it.each([
+    [401, /your session has expired/],
+    [403, /you may no longer read it/],
+  ])('says why a run can no longer be read (%i)', async (status, text) => {
+    await render({
+      getRefreshRun: async () => {
+        throw new ApigeeApiError('X', 'no', status);
+      },
+    });
+    await press();
+    await said(text);
+  });
+
+  it('keeps the focus on the action when "Check again" goes', async () => {
+    const s = scripted(run());
+    s.now.run = new ApigeeApiError('HTTP_502', 'no', 502);
+    await render({ getRefreshRun: s.getRefreshRun });
+    await press();
+    await said(/Not known how the reading ended/);
+    const again = screen.getByRole('button', { name: 'Check again' });
+    again.focus();
+    s.now.run = run();
+    fireEvent.click(again);
+    await said(/Reading the Apigee inventory/);
+    expect(document.activeElement).toBe(await button());
+  });
+
+  it('says a run was given up, never its code', async () => {
+    await render({
+      getRefreshRun: async () =>
+        run({ state: 'failed', errorClass: 'abandoned' }),
+    });
+    await press();
+    await said(/reading was given up: it took too long/);
+    expect(statusText()).not.toHaveTextContent('abandoned');
+  });
+
+  it('asks for one read of a run at a time, however often the tab is shown', async () => {
+    let calls = 0;
+    await render({
+      getRefreshRun: () => {
+        calls += 1;
+        return new Promise(() => {});
+      },
+    });
+    await press();
+    await waitFor(() => expect(calls).toBe(1));
+    setHidden(false);
+    setHidden(false);
+    await new Promise(r => setTimeout(r, 60));
+    expect(calls).toBe(1);
+  });
+
+  it('reads no run once the Space is left', async () => {
+    let answer!: () => void;
+    let calls = 0;
+    const rendered = await render({
+      getRefreshRun: () => {
+        calls += 1;
+        return new Promise(resolve => {
+          answer = () => resolve(run());
+        });
+      },
+    });
+    await press();
+    await waitFor(() => expect(calls).toBe(1));
+    rendered.unmount();
+    await act(async () => answer());
+    await new Promise(r => setTimeout(r, 80));
+    expect(calls).toBe(1);
+  });
+
+  it('keeps the differences shown, and says they are read again, after a refresh', async () => {
+    let held = false;
+    const { api } = await render({
+      getRefreshRun: async () => run({ state: 'succeeded' }),
+      getSpaceMatrix: async () => {
+        return matrixAnswer({}, { drift: matrixDrift() });
+      },
+      getSpaceDrift: () => {
+        if (held) return new Promise(() => {});
+        return Promise.resolve(driftAnswer());
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Drift' });
+    held = true;
+    await press();
+    expect(await screen.findByText('Reading the differences')).toBeVisible();
+    expect(panel).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Drift' })).toBeInTheDocument();
+    expect(api.getSpaceDrift.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('offers nothing when the backend offers no source', async () => {
+    await render({
+      getStatus: async () => ({ ...statusAnswer(), refresh: { scopes: [] } }),
+    });
+    expect(screen.queryByRole('region', { name: 'Refresh' })).toBeNull();
   });
 });

@@ -22,7 +22,7 @@ export function useLoad<T>(read: () => Promise<T>) {
       current = false;
     };
   }, [read, attempt]);
-  // Read again with what is shown kept in place, so that nothing on it is lost; `false` when it cannot be read.
+  // Read again with what is shown kept in place, so that nothing on it is lost; `undefined` when it cannot be read.
   const refresh = useCallback(
     () =>
       read().then(
@@ -30,9 +30,9 @@ export function useLoad<T>(read: () => Promise<T>) {
           setResult(last =>
             last?.read === read ? { ...last, data, error: undefined } : last,
           );
-          return true;
+          return data;
         },
-        () => false,
+        () => undefined,
       ),
     [read],
   );

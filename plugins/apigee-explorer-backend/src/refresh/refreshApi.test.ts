@@ -59,7 +59,7 @@ describePostgres('refresh now in the started plugin', () => {
 
   async function start(
     refresh: object | null = {},
-    decision: AuthorizeResult = AuthorizeResult.ALLOW,
+    decision: AuthorizeResult | 'no answer' = AuthorizeResult.ALLOW,
   ) {
     const knex = await database();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-api-'));
@@ -107,6 +107,12 @@ describePostgres('refresh now in the started plugin', () => {
             ({
               authorize: async (requests: any[]) => {
                 authorize(requests[0].permission.name);
+                if (
+                  decision === 'no answer' &&
+                  requests[0].permission.name === 'apigee-explorer.refresh'
+                ) {
+                  throw new Error('the permission service does not answer');
+                }
                 return requests.map(r => ({
                   result:
                     r.permission.name === 'apigee-explorer.refresh'
@@ -323,6 +329,14 @@ describePostgres('refresh now in the started plugin', () => {
     expect((await status(denied)).refresh).toBeUndefined();
     const off = await start({ enabled: false });
     expect((await status(off)).refresh).toBeUndefined();
+  });
+
+  it('answers the status, without the action, when the permission service does not answer', async () => {
+    const t = await start({}, 'no answer');
+    const res = await t.http.get(`${BASE}/status`).set(t.user);
+    expect(res.status).toBe(200);
+    expect(res.body.configured).toBe(true);
+    expect(res.body.refresh).toBeUndefined();
   });
 
   it('collects the inventory again', async () => {
