@@ -79,6 +79,9 @@ function genTargetServer(r: Rnd, name: string): Json {
   return ts;
 }
 
+const genServiceAccount = (r: Rnd) =>
+  chance(r, 0.6) ? { serviceAccount: pick(r, ['sa-a', 'sa-b']) } : {};
+
 function genSnapshot(r: Rnd): ObservedSnapshot {
   const envs = ENVS.slice(0, int(r, 1, 3));
   const deployments: ObservedSnapshot['deployments'] = [];
@@ -91,6 +94,7 @@ function genSnapshot(r: Rnd): ObservedSnapshot {
           name: p,
           environment: e,
           revision: String(int(r, 1, 5)),
+          ...genServiceAccount(r),
         });
     if (chance(r, 0.4))
       proxyKeyValueMaps.push({ proxy: p, name: pick(r, KVMS) });
@@ -103,6 +107,7 @@ function genSnapshot(r: Rnd): ObservedSnapshot {
           name: f,
           environment: e,
           revision: String(int(r, 1, 5)),
+          ...genServiceAccount(r),
         });
   return {
     organization: 'my-org',
@@ -150,13 +155,18 @@ function desiredFrom(
       proxies: proxies.map(d => ({
         name: d.name,
         revision: d.revision,
+        ...(d.serviceAccount ? { serviceAccount: d.serviceAccount } : {}),
         keyValueMaps: o.proxyKeyValueMaps
           .filter(m => m.proxy === d.name)
           .map(m => ({ name: m.name })),
       })),
       sharedFlows: o.deployments
         .filter(d => d.kind === 'sharedFlow' && d.environment === e.environment)
-        .map(d => ({ name: d.name, revision: d.revision })),
+        .map(d => ({
+          name: d.name,
+          revision: d.revision,
+          ...(d.serviceAccount ? { serviceAccount: d.serviceAccount } : {}),
+        })),
       targetServers: e.targetServers.map(t => JSON.parse(JSON.stringify(t))),
       flowHooks: e.flowHooks
         .filter(h => h.sharedFlow)

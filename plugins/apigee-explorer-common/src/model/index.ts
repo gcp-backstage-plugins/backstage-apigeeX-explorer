@@ -1,4 +1,5 @@
 export type {
+  ApiProductInfo,
   Deployment,
   EnvironmentResources,
   FlowHook,
@@ -18,10 +19,12 @@ export type { RawOrganization } from './normalize';
 export { validateRaw, validateRawIssues } from './rawSchemas';
 export type { RawIssue } from './rawSchemas';
 export type {
+  RawApiProductsList,
   RawApiProxyRevision,
   RawApisList,
   RawDeploymentsList,
   RawFlowHook,
   RawSharedFlowsList,
+  RawStats,
   RawTargetServer,
 } from './rawSchemas';

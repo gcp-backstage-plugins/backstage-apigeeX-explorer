@@ -12,7 +12,7 @@
     "schemaVersion": {
       "type": "string",
       "pattern": "^1\\.(0|[1-9][0-9]*)$",
-      "description": "Version of this document format, \"<major>.<minor>\", starting at \"1.0\". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major 1."
+      "description": "Version of this document format, \"<major>.<minor>\", starting at \"1.0\"; this release writes \"1.1\". Minor: additive changes only. Major: anything a valid older document could fail on. This schema accepts major 1."
     },
     "spaces": {
       "type": "array",
@@ -76,6 +76,17 @@
               "description": "Pattern matched against the whole proxy name, case-sensitive. `*` matches any run of characters, including none; every other character is literal, and a pattern without `*` is an exact name. Allowed: visible ASCII characters only (a restriction of this plugin) except `? [ ] { } ( ) ! \\ | ^ $ +`; at most 4 `*`, never two in a row, and at least one other character; at most 128 characters."
             },
             "description": "Patterns that add proxies to this Space (`*` is the only wildcard, see each pattern). A proxy matched by the patterns of two Spaces, or named in two Spaces, is reported as a conflict by the resolver and assigned to neither."
+          },
+          "allowedEnvironments": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of an Apigee environment, as in Apigee (case-sensitive)."
+            },
+            "description": "Since schema 1.1. Environments the API proxies of this Space may be deployed in: each deployment of one of them in another environment is reported. Optional: without it there is no restriction. Not evaluated for a proxy in a conflict between Spaces.",
+            "uniqueItems": true
           }
         },
         "required": [

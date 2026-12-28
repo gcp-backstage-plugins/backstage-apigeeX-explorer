@@ -1,4 +1,5 @@
 import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
+import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 import request from 'supertest';
 import { apigeeExplorerPlugin } from './plugin';
 
@@ -34,6 +35,7 @@ describe('apigeeExplorerPlugin', () => {
       features: [
         apigeeExplorerPlugin,
         logger.factory,
+        catalogServiceMock.factory(),
         mockServices.rootConfig.factory({
           data: {
             apigeeExplorer: {

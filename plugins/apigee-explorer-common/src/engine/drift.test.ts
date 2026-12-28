@@ -145,7 +145,7 @@ describe('computeDrift: compared attributes', () => {
     'tls.clientAuthEnabled': true,
     'tls.ignoreValidationErrors': true,
     'tls.enforce': false,
-    'tls.protocols': ['TLSv1.3', 'TLSv1.2'],
+    'tls.protocols': ['TLSv1.3'],
     'tls.ciphers': ['CIPHER_A'],
     'tls.keyStore': 'other-keystore',
     'tls.keyAlias': 'other-alias',
@@ -279,20 +279,52 @@ describe('computeDrift: compared attributes', () => {
     ).toEqual(['port', 'enabled']);
   });
 
-  it('lists are compared element by element, order and length included', () => {
-    for (const actual of [
-      ['TLSv1.3', 'TLSv1.2'],
-      ['TLSv1.2'],
-      ['TLSv1.2', 'TLSv1.3', 'TLSv1.3'],
-    ]) {
-      const report = run(
-        doc({ [ENV]: { targetServers: [declaredTs(BASE)] } }),
-        withEnv({
-          targetServers: [observedTs(set(BASE, 'tls.protocols', actual))],
+  const withTls = (attribute: string, declared: string[], actual: string[]) =>
+    one(
+      run(
+        doc({
+          [ENV]: {
+            targetServers: [declaredTs(set(BASE, attribute, declared))],
+          },
         }),
-      );
-      expect(one(report, 'targetServer', 'ts').kind).toBe('changed');
-    }
+        withEnv({
+          targetServers: [observedTs(set(BASE, attribute, actual))],
+        }),
+      ),
+      'targetServer',
+      'ts',
+    );
+
+  it('the order of the TLS protocols is ignored', () => {
+    const f = withTls(
+      'tls.protocols',
+      ['TLSv1.2', 'TLSv1.3'],
+      ['TLSv1.3', 'TLSv1.2'],
+    );
+    expect(f.kind).toBe('in-sync');
+    expect(f.attributes).toEqual([]);
+  });
+
+  it.each([
+    ['one missing', ['TLSv1.2']],
+    ['another one', ['TLSv1.1', 'TLSv1.3']],
+    ['one repeated', ['TLSv1.3', 'TLSv1.2', 'TLSv1.3']],
+  ])('TLS protocols with %s differ, shown as written', (_n, actual) => {
+    const declared = ['TLSv1.3', 'TLSv1.2'];
+    const f = withTls('tls.protocols', declared, actual);
+    expect(f.attributes).toEqual([
+      { attribute: 'tls.protocols', expected: declared, actual },
+    ]);
+  });
+
+  it('the order of the TLS ciphers is kept', () => {
+    const declared = ['CIPHER_A', 'CIPHER_B'];
+    const actual = ['CIPHER_B', 'CIPHER_A'];
+    const f = withTls('tls.ciphers', declared, actual);
+    expect(f.kind).toBe('changed');
+    expect(f.attributes).toEqual([
+      { attribute: 'tls.ciphers', expected: declared, actual },
+    ]);
   });
 
   it('a type difference is a difference (port 443 against "443")', () => {
@@ -316,6 +348,8 @@ describe('computeDrift: compared attributes', () => {
       );
       const f = one(report, 'targetServer', 'ts');
       expect(f.kind).toBe('changed');
+      // test: word comes from the table above
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
       expect(f.attributes[0].hint).toMatch(new RegExp(`only in ${word}`));
     },
   );
@@ -368,7 +402,7 @@ describe('computeDrift: compared attributes', () => {
       );
       const f = one(report, resourceType, 'x');
       expect(f.kind).toBe('in-sync');
-      expect(f.notDeclared).toEqual(['revision']);
+      expect(f.notDeclared).toEqual(['revision', 'serviceAccount']);
       expect(report.counts.deviations).toBe(0);
     },
   );
@@ -1348,5 +1382,48 @@ describe('computeDrift: order and purity', () => {
       ),
     );
     expect(report.findings.map(f => f.name)).toEqual(['B', '_', 'a', 'b']);
+  });
+});
+
+describe('computeDrift, environments that were not checked', () => {
+  const drift = (observed: ObservedSnapshot, desired: DriftDesiredState) =>
+    computeDrift(desired, observed, { now: NOW, maxDesiredAgeHours: 24 });
+  const declaring = (...names: string[]): DriftDesiredState => ({
+    status: 'loaded',
+    document: {
+      schemaVersion: '1.0',
+      generatedAt: NOW,
+      generator: 'test',
+      organization: 'my-org',
+      environments: names.map(name => ({ name })),
+    },
+  });
+
+  it('lists the environments known and not observed, declared or deployed in', () => {
+    const report = drift(
+      snap({
+        notCheckedEnvironments: ['env-prod'],
+        deployments: [
+          { kind: 'proxy', name: 'p', environment: 'env-x', revision: '1' },
+        ],
+      }),
+      declaring(ENV, 'env-declared'),
+    );
+    expect(report.notCheckedEnvironments).toEqual([
+      'env-declared',
+      'env-prod',
+      'env-x',
+    ]);
+  });
+
+  it('lists them when there is no desired state to compare', () => {
+    const report = drift(snap({ notCheckedEnvironments: ['env-prod'] }), {
+      status: 'absent',
+    });
+    expect(report.notCheckedEnvironments).toEqual(['env-prod']);
+  });
+
+  it('lists none when every known environment was read', () => {
+    expect(drift(snap(), declaring(ENV)).notCheckedEnvironments).toEqual([]);
   });
 });

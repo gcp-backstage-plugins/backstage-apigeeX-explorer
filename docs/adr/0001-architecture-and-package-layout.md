@@ -142,3 +142,18 @@ specifier computed at run time (variable, template with an expression, concatena
 `common-library`; frontend plugins have no name suffix, `-react` is `web-library`, `-node` is `node-library`), proved by
 `plugins/apigee-explorer-common/src/importBoundary.test.ts`.
 
+
+## Amendment (LOT-013, 2026-12-25, issue #22): one entry point for both frontend systems
+
+- **One entry point, the package root.** The default export is the plugin of the new frontend system
+  (`createFrontendPlugin`); the legacy frontend system takes the named exports `EntityApigeeExplorerContent`,
+  `EntityApigeeExplorerCard`, `isApigeeExplorerAvailable` and `apigeeExplorerLegacyPlugin`. No `/alpha` entry point of
+  this package (the layout of the GCA plugin of the suite).
+- **Blueprints** of `@backstage/plugin-catalog-react/alpha`: `EntityContentBlueprint` (`path`, `title`, `filter`,
+  `loader`) and `EntityCardBlueprint` (`filter`, `loader`), both taking a function as `filter`, as their declarations
+  in the installed package say (`dist/alpha.d.ts` of `@backstage/plugin-catalog-react` 4.x;
+  [Frontend system](https://backstage.io/docs/frontend-system/)). This closes the two open questions above.
+- **UI** with `@backstage/ui` (issue #129), a peer dependency. `gcp-core-react` is not a dependency of this repository.
+- **Accepted** (`docs/DECISIONS.md` › `ui.explorer-page`, `deps.backstage-ui-packages`): besides the tab and the card,
+  the plugin has a page, `/apigee-explorer`, with an entry in the menu, and depends on `@backstage/ui`,
+  `@backstage/plugin-catalog-react`, `@backstage/catalog-model` and `@backstage/core-plugin-api`.

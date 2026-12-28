@@ -7,6 +7,7 @@
 url-host  *  docs.cloud.google.com  # Google Cloud and Apigee official documentation (current host)
 url-host  *  backstage.io  # Backstage official documentation
 url-host  *  docs.github.com  # GitHub official documentation
+url-host  *  docs.gitlab.com  # GitLab official documentation
 url-host  *  docs.npmjs.com  # npm official documentation (provenance, publishing)
 url-host  *  yarnpkg.com  # Yarn official documentation
 url-host  *  zod.dev  # Zod official documentation (contracts library, ADR 0002)
@@ -38,3 +39,13 @@ email  .github/workflows/backstage-bump.yml  41898282+github-actions[bot]@users.
 url-host  scripts/trivy-coverage-check.py  trivy.dev  # Trivy official documentation, cited for the JSON report format
 url-host  docs/assets/*.html  fonts.googleapis.com  # Google Fonts stylesheet (Roboto, Roboto Mono) loaded by the image sources of the banner and social preview (#73)
 url-host  .github/workflows/ci.yml  github.com/rhysd  # pinned actionlint release binary (GitHub Releases, sha256 verified), replaces the Docker Hub image
+url-host  docs/iam-permissions.md  www.googleapis.com  # OAuth scope identifier .../auth/cloud-platform, a documented constant
+url-host  docs/iam-permissions.md  token.actions.githubusercontent.com  # issuer of GitHub Actions OIDC tokens, a public constant cited from the Workload Identity Federation guide
+url-host  docs/iam-permissions.md  iam.googleapis.com  # format of a principalSet identifier, from the same guide, with placeholders
+url-host  .github/workflows/ci.yml  releases.hashicorp.com  # HashiCorp release archive of Terraform, sha256 verified before use
+url-host  docs/iam-permissions.md  gitlab.com  # issuer of GitLab.com ID tokens, a public constant cited from the Workload Identity Federation guide
+url-host  templates/gitlab-ci/*  iam.googleapis.com  # prefix of a workload identity provider's default audience, from the same guide; the rest is the adopter's variable
+url-host  templates/gitlab-ci/README.md  gitlab.com  # issuer of GitLab.com ID tokens, a public constant: the warning about its condition names it
+url-host  scripts/ci-templates/*  iam.googleapis.com  # the audience of the publisher's provider, as the template writes it, asserted by its test
+url-host  scripts/tests/test_iam_conditions.py  token.actions.githubusercontent.com  # issuer named by the test of the page's conditions
+url-host  scripts/tests/test_iam_conditions.py  gitlab.com  # issuer named by the test of the page's conditions

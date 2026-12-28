@@ -67,18 +67,20 @@ into the engine" (`.harness/docs/ESSENTIALS.md`).
 
      | Resource (per environment unless said) | Identity | Compared attributes |
      |---|---|---|
-     | API proxy deployment | proxy name | presence; `revision` |
-     | Shared-flow deployment | shared flow name | presence; `revision` |
+     | API proxy deployment | proxy name | presence; `revision`, `serviceAccount` |
+     | Shared-flow deployment | shared flow name | presence; `revision`, `serviceAccount` |
      | Target server | name | presence; `host`, `port`, `enabled`, `protocol`, `tls.enabled`, `tls.clientAuthEnabled`, `tls.ignoreValidationErrors`, `tls.enforce`, `tls.protocols`, `tls.ciphers`, `tls.keyStore`, `tls.keyAlias`, `tls.trustStore`, `tls.commonName.value`, `tls.commonName.wildcardMatch` |
      | Flow hook | hook point (`PreProxyFlowHook`, `PostProxyFlowHook`, `PreTargetFlowHook`, `PostTargetFlowHook`) | attached shared flow (or none) |
      | Key value map (names only; environment, organisation and proxy scope) | scope + name | presence |
+     | API product (organisation; only with `drift.compareApiProducts`) | name | presence; `displayName`, `approvalType`, `environments`, `proxies`, `quota.limit`, `quota.interval`, `quota.timeUnit` |
 
      Sources of the observed side:
      [TargetServer and TlsInfo](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.targetservers)
      (`host`, `port`, `isEnabled`, `protocol`, `sSLInfo.enabled`, `sSLInfo.clientAuthEnabled`,
      `sSLInfo.ignoreValidationErrors`, `sSLInfo.enforce`, `sSLInfo.protocols[]`, `sSLInfo.ciphers[]`,
      `sSLInfo.keyStore`, `sSLInfo.keyAlias`, `sSLInfo.trustStore`, `sSLInfo.commonName.value`,
-     `sSLInfo.commonName.wildcardMatch`; the two lists are compared element by element, order included),
+     `sSLInfo.commonName.wildcardMatch`; `sSLInfo.ciphers[]` is compared element by element, order included; the
+     order of `sSLInfo.protocols[]` is ignored since 2026-12-26, amendment at the end),
      [FlowHook](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.flowhooks)
      (`flowHookPoint`, `sharedFlow`), deployments and KVM lists (ADR 0003). KVM entries and the content of keystores
      and truststores (keys, certificates) are never read and therefore not compared: `keyStore`, `keyAlias` and
@@ -305,3 +307,98 @@ None changes the policy or the compared list; each is additive and can be revisi
   only in case or whitespace, and `reason` (the exclusion's, or the cause of an `unknown`). Report-level deviations count
   in the report's deviation total, not in the per-environment counts. Counts per Space are computed by LOT-019 from the
   findings (`countDriftFindings`) and the Spaces resolver (LOT-009), since the engine does not take the Spaces.
+
+## Amendment, issue #125 (2026-12-24): environments a Space may deploy in
+
+`spaces.json` 1.1 adds `spaces[].allowedEnvironments` (ADR 0002). `checkAllowedEnvironments(spaces, resolution,
+observed, { knownEnvironments })`, a pure function of `-common`, gives one finding per proxy and environment outside the
+list of the proxy's Space. It is an additional finding: `computeDrift`, its counts and the decision `drift.policy` are
+unchanged, and `drift.exclusions[]` does not apply to it.
+
+- A Space without the list has no restriction; neither has a Space known only from the catalog annotations.
+- A proxy in a conflict between Spaces, or unassigned, is not evaluated.
+- Shared flows are not in a Space and are not evaluated.
+- Environment names are compared exactly. A name of the list that is not in `knownEnvironments` (all the environments
+  of the organisation, not only the configured ones) is a warning with its JSON pointer.
+- The report lists in `notCheckedEnvironments` the environments that exist and that the snapshot did not read
+  (`knownEnvironments`, the snapshot's own list and those its deployments name): a deployment there gives no finding,
+  so they are "not checked". Its `coverage` is then `partial`, as with a partial snapshot: no finding does not mean no
+  deployment outside.
+
+The API serves it since LOT-011 (issue #20), with "not checked: conflict" for a proxy claimed by several Spaces; the
+screens are issue #23. The API gives the engine, as known environments, the configured ones and every one the collection
+names.
+
+## Amendment, issue #126 (2026-12-24): the service account of a deployment
+
+`serviceAccount` is a compared attribute of a proxy and of a shared-flow deployment (table of §5). The REST API
+definition writes one account two ways: `Deployment.serviceAccount` is `projects/-/serviceAccounts/{email}`, the
+`serviceAccount` parameter of `deploy` is the bare `{ACCOUNT_ID}@{PROJECT}.iam.gserviceaccount.com`. That exact prefix
+is removed on both sides and the e-mails are compared exactly; the report shows the values as written. A prefix that
+names a project (`projects/{PROJECT_ID}/serviceAccounts/…`, a form of the IAM API that the Apigee reference does not
+show) is not removed: it is `changed`, with a hint. **Accepted** (`docs/DECISIONS.md` › `drift.same-value`), a
+clarification of `drift.policy`. One difference from the other attributes: when the document declares it and the response has none, it is
+not `changed`, it is listed under `unobserved` on the finding, which is then `unknown` (`attribute-not-observed`)
+unless another attribute already makes it `changed`. Never `in-sync`. The reason: no reference says that the listings
+fill the field, so its absence proves neither a gap nor a match. It does not count as a deviation.
+
+## Amendment, issue #127 (2026-12-24): API products, behind a switch
+
+Decision `drift.api-products` (docs/DECISIONS.md). `computeDrift` takes `compareApiProducts`
+(`apigeeExplorer.drift.compareApiProducts`), **false by default**.
+
+- **Off:** observed and declared products are ignored; findings, counts and deviations are what they were. A document
+  that declares `apiProducts` gets the report warning `api-products-not-compared`.
+- **On:** products are items of the organisation scope (`environment: null`) with the attributes of the table of §5,
+  under `drift.policy`: `missing`, `unmanaged` (whatever `coverage` says), `changed`, exclusions as for any item.
+- **Partial:** a product list that was not read, refused or truncated (`apiProducts.coverage` of the snapshot, or no
+  `apiProducts` at all) gives `apiProducts.coverage: partial` in the report and the report deviation
+  `inventory-incomplete`; a declared product that is not observed is `unknown`. Other resources are unaffected.
+- **Lists:** `environments` and `proxies` are bindings and are compared as sets (order and repetition mean nothing):
+  **accepted** (`docs/DECISIONS.md` › `drift.same-value`), a clarification of `drift.policy`. The other compared lists,
+  `tls.protocols` and `tls.ciphers`, stay compared in order (§5; `tls.protocols` changed on 2026-12-26).
+- **Not compared:** operation groups and their quotas, `apiResources`, `scopes`, `attributes`, the description and the
+  other fields of `ApiProduct`. A product that binds its proxies through operation groups is not covered by `proxies`:
+  its finding has `notCompared: ['operationGroups']`.
+
+## Amendment, PR #140 (2026-12-24): environments that are not checked
+
+The plugin reads the configured environments only (ADR 0003). Nothing about the others is an all-clear:
+
+- The snapshot carries `notCheckedEnvironments` (absent when empty): the environments that a deployment listing names
+  and that the run did not read, and those that answered 404. It is part of the completeness of the snapshot and does
+  not change `coverage`, which says whether what was read is complete.
+- `computeDrift`, `buildMatrix` and `checkAllowedEnvironments` each give `notCheckedEnvironments`: the snapshot's
+  list, the environments of its deployments and those they are asked about (declared ones, columns, known ones) that
+  the snapshot did not read. `computeDrift` counts no deviation for one that is not declared.
+- Limit: the names come from the deployment listings, so an environment that holds no deployment (only target
+  servers, flow hooks or key value maps) is not listed unless it is named otherwise; with a truncated listing
+  (`coverage: partial`) a name may be missing too.
+
+## Amendment, LOT-034 (2026-12-25): exceptions set by annotation are a setting
+
+Section 6 takes a lifecycle exception from `spaces.json` or from the annotation of an entity. **Accepted**
+(`docs/DECISIONS.md` › `annotations.lifecycle-exception`): the annotation is taken only when
+`apigeeExplorer.annotations.lifecycleExceptions` is `true`, **off by default**, because it is for whoever can write a
+catalog entity to set. `spaces.json` is unchanged.
+
+**Proposed, awaiting the operator:** when on, it applies only to a proxy placed in the entity's own Space, and two
+different classes there apply neither.
+
+## Amendment (2026-12-26): order of the TLS lists
+
+Decision of the owner (`docs/DECISIONS.md` › `drift.tls-lists`,
+[#127](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/127#issuecomment-8097172885)): the
+order is ignored for `tls.protocols` and kept for `tls.ciphers`. Both sides of `tls.protocols` are sorted before they
+are compared; a value repeated on one side only is still a difference, and a finding shows the two lists as written.
+
+## Amendment (2026-12-28): when a proxy is called unused
+
+Proposed (`docs/DECISIONS.md` › `dormancy.too-recent`, `dormancy.read-date`, `dormancy.traffic`), issue #33. It
+narrows §6 and never widens it:
+
+- a rule with `maxRequests` holds only for a proxy deployed for its whole window (and `minDeployedDays`); when nothing
+  else holds, the verdict is `unknown` with `too-recent:<rule>`, or `deploy-date-unknown:<rule>` without a date;
+- windows and `dataCoverageDays` end at the day of the read; a read in part, failed, too old or absent gives no rule;
+- every call counted by Apigee is traffic, whatever its outcome or its caller.
+

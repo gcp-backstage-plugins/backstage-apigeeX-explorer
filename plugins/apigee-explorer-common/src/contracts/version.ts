@@ -3,7 +3,7 @@
  *
  * @public
  */
-export const SCHEMA_VERSION = '1.0';
+export const SCHEMA_VERSION = '1.1';
 
 /**
  * Major version of the documents the reader supports. A document of another major is refused, nothing is loaded.
@@ -18,7 +18,7 @@ export const SUPPORTED_SCHEMA_MAJOR = 1;
  *
  * @public
  */
-export const SUPPORTED_SCHEMA_MINOR = 0;
+export const SUPPORTED_SCHEMA_MINOR = 1;
 
 /**
  * Default size bound of a document read as text: 10 MB (ADR 0002, issue #10). Product constant, not a setting.

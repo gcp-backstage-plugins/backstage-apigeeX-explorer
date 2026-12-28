@@ -469,3 +469,66 @@ request when the answer omits them.
   the key value map names of such a proxy are still read when a configured environment deploys it; a name that only
   an unconfigured environment, or only the caller, names counts toward `unlisted` and the partial coverage and gets no
   detail read.
+
+## Amendment, LOT-008 (proposed, awaiting the operator): PostgreSQL only, and how a partial run is stored
+
+- **PostgreSQL only** (suite contract, SUITE.md §3: "SQLite is never a target"). Issue #15 asked for SQLite and
+  PostgreSQL in the test matrix; the migrations and the store are tested on PostgreSQL 16 only, and with another
+  client the plugin logs why and collects nothing. Consequence for demo mode (LOT-012): it needs PostgreSQL or a store
+  of its own.
+- **One row per organisation**, the snapshot as JSON with the previous content of the environments the last run could
+  not read (`staleEnvironments`, each with its date). A stale environment is **not** merged back into the snapshot: the
+  engines keep saying "not checked" or "unknown" for it, and the API (LOT-011) shows the old content as old.
+- **One lock** besides the global scheduler scope: a PostgreSQL session-level advisory lock, as `withAdvisoryLock` of
+  gcp-core does, so a task that outlives its scheduler timeout cannot write at the same time as the next one.
+- **One environment that fails** (403, a request that keeps failing or times out, on a read of that environment) does
+  not end the run: it is left out with its deployments, listed in `notCheckedEnvironments`, the snapshot is `partial`,
+  and the reason class is stored. A failure of an organisation-level or per-proxy read, a response of an unexpected
+  shape, or no readable environment still fails the run.
+
+## Amendment, issue #126 (2026-12-24): `Deployment.serviceAccount`
+
+Source: the REST API definition (`https://apigee.googleapis.com/$discovery/rest?version=v1`, revision 20261212).
+
+- `Deployment.serviceAccount`: "The full resource name of Cloud IAM Service Account that this deployment is using, eg,
+  `projects/-/serviceAccounts/{email}`."
+- `organizations.deployments.list` and `organizations.environments.deployments.list`, for proxies and, with
+  `sharedFlows=true`, for shared flows, answer with a list of `Deployment`. Unlike `state`, `errors`, `instances`,
+  `pods` and `routeConflicts`, the field is not marked "displayed only when viewing deployment status". No new call
+  and no new permission.
+- **Unverified:** whether those listings actually fill it. The items observed for M7 did not carry it, and it is not
+  known whether those deployments had a service account. To check with one recorded response of a deployment made with
+  a service account; until then an absent value is `unknown` in drift (ADR 0004).
+
+## Amendment, issue #127 (2026-12-24): API products
+
+Only with `apigeeExplorer.drift.compareApiProducts`, the collector reads (see the amendment of #154):
+
+| Call | Permission |
+|---|---|
+| `GET /v1/organizations/{org}/apiproducts?expand=true` | `apigee.apiproducts.list` |
+
+Source:
+[organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list)
+(read 2026-12-24): permission on the organisation, `expand=true` for the details, at most 1,000 products per answer,
+paged with `startKey` and `count`; the response carries no page token, so a full page means there may be more. "If the
+resource has the `space` attribute set, the response may not return all resources": grant at organisation level (§9).
+A refused or truncated read is `partial`, never `complete`.
+
+## Amendment, issue #154 (2026-12-25): the API products are listed when asked
+
+With `apigeeExplorer.drift.compareApiProducts` on, and only then, the client calls a fourteenth method,
+[`organizations.apiproducts.list`](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list)
+(`apigee.apiproducts.list` on the organisation), with `expand=true`, `count=1000` ("The limit is 1000") and, past a
+full page, `startKey`, the name of the product the next page starts with (the parameter "gets a list of API products
+starting with a specific API product"; the repeated product is counted once). A page that is not full is confirmed by one more call, the page not saying that a short
+answer is the last one. At most 21 calls, within a quarter of the run's time limit. A refused or failed
+read, a product whose compared field has another type, or the bound reached, leaves the products `partial` (warning `api-products-partial`) and the rest of the
+inventory whole. The page warns that a resource with the `space` attribute may be left out.
+
+## Amendment, issue #39 (2026-12-26): the permissions of the reference deployment
+
+[docs/iam-permissions.md](../iam-permissions.md) lists one row per method the client calls; a test ties it, the custom
+role and the Terraform example to the allow-list. Each of the eleven permissions is listed as `SUPPORTED` in custom
+roles ([support level](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support), read 2026-12-26),
+which closes the open question of §Open. That the role is enough has not been tried on a real organization.

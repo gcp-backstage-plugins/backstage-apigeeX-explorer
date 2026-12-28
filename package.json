@@ -13,9 +13,13 @@
     "test": "backstage-cli repo test --no-watch",
     "build": "backstage-cli repo build --all",
     "check:generated": "node scripts/generated-check.cjs",
+    "check:pack": "node scripts/pack-check.cjs",
     "check:generated:schemas": "yarn schemas:check",
     "schemas:generate": "node --require @backstage/cli/config/nodeTransform.cjs scripts/schemas.cjs generate",
     "schemas:check": "node --require @backstage/cli/config/nodeTransform.cjs scripts/schemas.cjs check",
+    "check:generated:openapi": "yarn openapi:check",
+    "openapi:generate": "node --require @backstage/cli/config/nodeTransform.cjs scripts/openapi.cjs generate",
+    "openapi:check": "node --require @backstage/cli/config/nodeTransform.cjs scripts/openapi.cjs check",
     "clean": "backstage-cli repo clean",
     "fix": "backstage-cli repo fix",
     "new": "backstage-cli new"

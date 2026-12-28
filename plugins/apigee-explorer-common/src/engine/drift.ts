@@ -5,7 +5,8 @@ import {
   type DesiredStateResourceType,
 } from '../contracts';
 import type { DriftExclusion } from '../config';
-import type { ObservedSnapshot } from '../model';
+import type { ObservedSnapshot, SnapshotCoverage } from '../model';
+import { environmentsNotChecked } from './environments';
 
 // The drift engine of ADR 0004 section 5, under the operator's standing decision `drift.policy`: Apigee X is the truth
 // of what runs, the desired state is compared to it, and the slightest gap on a declared attribute is a deviation.
@@ -38,6 +39,14 @@ export type DriftReportDeviation =
   | 'inventory-incomplete';
 
 /**
+ * A gap that is not a deviation: `api-products-not-compared`, the document declares API products and the comparison is
+ * switched off.
+ *
+ * @public
+ */
+export type DriftReportWarning = 'api-products-not-compared';
+
+/**
  * The desired state as the caller found it: a document that passed the contract reader, one that did not, or none
  * although drift is configured. "Drift is not configured" is not a case: the caller does not run the engine.
  *
@@ -60,6 +69,11 @@ export interface DriftOptions {
   maxDesiredAgeHours: number;
   /** `apigeeExplorer.drift.exclusions[]`, the only way to silence an item. Defaults to none. */
   exclusions?: readonly DriftExclusion[];
+  /**
+   * `apigeeExplorer.drift.compareApiProducts`. Off by default: API products are then neither compared nor reported
+   * (decision `drift.api-products`).
+   */
+  compareApiProducts?: boolean;
 }
 
 /**
@@ -98,8 +112,18 @@ export interface DriftFinding {
    */
   notDeclared: string[];
   /**
+   * API products only, when the observed product has operation groups: they bind proxies too and are not compared, so
+   * `in-sync` says nothing about them.
+   */
+  notCompared?: Array<'operationGroups'>;
+  /**
+   * Declared attributes Apigee does not report, so they could not be compared (the service account of a deployment).
+   * Absent when there is none. Without another difference the finding is `unknown`, never `in-sync`.
+   */
+  unobserved?: string[];
+  /**
    * `excluded`: the reason of the exclusion. `unknown`: the report-level cause (`desired-state-stale`,
-   * `desired-state-invalid`, `desired-state-absent` or `inventory-incomplete`).
+   * `desired-state-invalid`, `desired-state-absent` or `inventory-incomplete`), or `attribute-not-observed`.
    */
   reason?: string;
   /** `missing` and `unmanaged` only: the item differs only in case or whitespace from one on the other side. */
@@ -153,6 +177,16 @@ export interface DriftReport {
   findings: DriftFinding[];
   /** Report-level deviations, the staleness, invalidity or absence first. */
   deviations: DriftReportDeviation[];
+  /** Absent when there is none. */
+  warnings?: DriftReportWarning[];
+  /** Present only when API products are compared: whether the list read from Apigee was whole. */
+  apiProducts?: { coverage: SnapshotCoverage };
+  /**
+   * Environments that are known (declared, deployed in, or said so by the snapshot) and that the snapshot did not
+   * read: nothing of them is compared, so no finding about them is not "no drift". Sorted. A declared one also gives
+   * the deviation `inventory-incomplete`; one that is only known is not a deviation.
+   */
+  notCheckedEnvironments: string[];
   /** Exclusions that matched no item: visible, not fatal, not a deviation. */
   unusedExclusions: DriftExclusion[];
   desiredState: DriftDesiredStateInfo;
@@ -182,6 +216,17 @@ interface Item {
 
 const HOUR_MS = 3_600_000;
 
+const MAY_BE_INVISIBLE =
+  'it may only be invisible to the identity of the plugin (a product of a Space it may not list): check that its role is granted at organization level';
+
+/**
+ * Attributes whose absence from a response proves nothing: the reference does not say that a listing fills them, so a
+ * declared value is then unknown rather than changed.
+ */
+const UNKNOWN_WHEN_NOT_OBSERVED: ReadonlySet<string> = new Set([
+  'serviceAccount',
+]);
+
 /**
  * How far ahead of the plugin's clock a document's `generatedAt` may lie before the document is invalid
  * (`desired-state-invalid`, reason `generated-at-in-future`): five minutes, for the clocks of the CI runner that exports
@@ -191,6 +236,37 @@ const HOUR_MS = 3_600_000;
  * @public
  */
 export const GENERATED_AT_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * How old a desired state is at `nowMs`, and whether that is usable: the one rule the engine and the loader share
+ * (ADR 0004, amendment LOT-018).
+ *
+ * @public
+ */
+export function desiredStateAge(
+  generatedAt: string,
+  nowMs: number,
+  maxAgeHours: number,
+):
+  | { status: 'loaded' | 'stale'; ageHours: number }
+  | {
+      status: 'invalid';
+      reason: 'unreadable-generated-at' | 'generated-at-in-future';
+    } {
+  const generated = Date.parse(generatedAt);
+  if (Number.isNaN(generated)) {
+    return { status: 'invalid', reason: 'unreadable-generated-at' };
+  }
+  if (generated - nowMs > GENERATED_AT_FUTURE_SKEW_MS) {
+    return { status: 'invalid', reason: 'generated-at-in-future' };
+  }
+  // Within the allowance a date ahead of `now` counts as generated now.
+  const ageMs = Math.max(0, nowMs - generated);
+  return {
+    status: ageMs > maxAgeHours * HOUR_MS ? 'stale' : 'loaded',
+    ageHours: ageMs / HOUR_MS,
+  };
+}
 const TYPES = Object.keys(
   DESIRED_STATE_COMPARED_RESOURCES,
 ) as DesiredStateResourceType[];
@@ -226,12 +302,14 @@ function valueAt(value: Json, path: string): Json {
   let at: Json = value;
   for (const part of path.split('.')) {
     if (typeof at !== 'object' || at === null) return undefined;
+    // read only, nothing is assigned; the path is from DESIRED_STATE_COMPARED_RESOURCES
+    // nosemgrep: javascript.lang.security.audit.prototype-pollution.prototype-pollution-loop.prototype-pollution-loop
     at = (at as Record<string, Json>)[part];
   }
   return at;
 }
 
-/** Exact equality: no coercion, lists element by element, order included. */
+/** Exact equality: no coercion, lists element by element, order included (what ignores order is sorted before). */
 function same(a: Json, b: Json): boolean {
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
@@ -284,15 +362,23 @@ function proxyEnvironments(o: ObservedSnapshot): Map<string, Set<string>> {
 }
 
 /** The observed items, from the snapshot alone. */
-function observedItems(o: ObservedSnapshot): Item[] {
+function observedItems(o: ObservedSnapshot, products: boolean): Item[] {
   const items: Item[] = [];
   const add = (i: Item) => items.push(i);
+  for (const p of products ? o.apiProducts?.items ?? [] : []) {
+    add({
+      resourceType: 'apiProduct',
+      environment: null,
+      name: p.name,
+      value: p as unknown as Record<string, Json>,
+    });
+  }
   for (const d of o.deployments) {
     add({
       resourceType: d.kind,
       environment: d.environment,
       name: d.name,
-      value: { revision: d.revision },
+      value: { revision: d.revision, serviceAccount: d.serviceAccount },
     });
   }
   const deployed = proxyEnvironments(o);
@@ -359,6 +445,7 @@ function observedItems(o: ObservedSnapshot): Item[] {
 function declaredItems(
   doc: DesiredStateDocument,
   observed: ObservedSnapshot,
+  products: boolean,
 ): Item[] {
   const deployed = proxyEnvironments(observed);
   const listedProxyMaps = new Set(
@@ -372,6 +459,14 @@ function declaredItems(
       scope: 'organization',
       name: m.name,
       value: {},
+    });
+  }
+  for (const p of products ? doc.apiProducts ?? [] : []) {
+    items.push({
+      resourceType: 'apiProduct',
+      environment: null,
+      name: p.name,
+      value: p as unknown as Record<string, Json>,
     });
   }
   for (const env of doc.environments) {
@@ -498,6 +593,11 @@ export function countDriftFindings(
  * - An item observed and not declared is `unmanaged`, whatever `coverage` says; a declared item not observed is
  *   `missing`; both present with a declared attribute that differs is `changed` (one entry per attribute); otherwise
  *   `in-sync`. An attribute the document omits is not managed: it is listed under `notDeclared` and never compared.
+ *   A declared service account that the deployment does not report is listed under `unobserved` and, without another
+ *   difference, makes the item `unknown` (`attribute-not-observed`).
+ * - API products (organisation scope) are compared only with `compareApiProducts`; without it a document that declares
+ *   some gets the warning `api-products-not-compared`. A product list that was not read, refused or truncated makes a
+ *   declared and not observed product `unknown`.
  * - An explicit exclusion (resource type, optional environment, exact name or `*` pattern; the first match gives the
  *   reason) turns an item into `excluded`; an exclusion matching no item is returned in `unusedExclusions`.
  * - A stale, invalid or absent desired state makes every item `unknown`, with the report-level deviation. With an
@@ -530,27 +630,25 @@ export function computeDrift(
   let unknownReason: DriftReportDeviation | undefined;
   if (desired.status === 'loaded') {
     doc = desired.document;
-    const generated = Date.parse(doc.generatedAt);
-    if (
-      Number.isNaN(generated) ||
-      generated - nowMs > GENERATED_AT_FUTURE_SKEW_MS
-    ) {
+    const age = desiredStateAge(
+      doc.generatedAt,
+      nowMs,
+      options.maxDesiredAgeHours,
+    );
+    if (age.status === 'invalid') {
       // A document must carry a readable timestamp that is not after `now` by more than the allowance: a stale one
       // cannot be told from a fresh one, and clamping a distant future date would hide a broken export clock.
       info.status = 'invalid';
-      info.reason = Number.isNaN(generated)
-        ? 'unreadable-generated-at'
-        : 'generated-at-in-future';
-      if (!Number.isNaN(generated)) info.generatedAt = doc.generatedAt;
+      info.reason = age.reason;
+      if (age.reason !== 'unreadable-generated-at') {
+        info.generatedAt = doc.generatedAt;
+      }
       unknownReason = 'desired-state-invalid';
       doc = undefined;
     } else {
-      // Within the allowance a date ahead of `now` counts as generated now.
-      const ageMs = Math.max(0, nowMs - generated);
-      info.status =
-        ageMs > options.maxDesiredAgeHours * HOUR_MS ? 'stale' : 'loaded';
+      info.status = age.status;
       info.generatedAt = doc.generatedAt;
-      info.ageHours = ageMs / HOUR_MS;
+      info.ageHours = age.ageHours;
       info.generator = doc.generator;
       info.organization = doc.organization;
       if (doc.source) info.source = doc.source;
@@ -567,8 +665,9 @@ export function computeDrift(
   if (unknownReason) deviations.push(unknownReason);
 
   // 2. Items of both sides.
-  const obs = indexItems(observedItems(observed));
-  const dec = indexItems(doc ? declaredItems(doc, observed) : []);
+  const products = options.compareApiProducts === true;
+  const obs = indexItems(observedItems(observed, products));
+  const dec = indexItems(doc ? declaredItems(doc, observed, products) : []);
 
   // 3. Is the inventory complete? Partial coverage, or a declared environment the snapshot did not observe.
   const observedEnvs = new Set(observed.environments.map(e => e.environment));
@@ -580,10 +679,14 @@ export function computeDrift(
       : [],
   );
   const partial = observed.coverage === 'partial';
-  if (partial || unobservedDeclaredEnvs.size)
+  // A product list not read, refused or truncated is never complete; it says nothing about the other resources.
+  const productsPartial =
+    products && observed.apiProducts?.coverage !== 'complete';
+  if (partial || unobservedDeclaredEnvs.size || productsPartial)
     deviations.push('inventory-incomplete');
-  const incompleteAt = (environment: string | null) =>
+  const incompleteAt = ({ environment, resourceType }: Item) =>
     partial ||
+    (productsPartial && resourceType === 'apiProduct') ||
     (environment !== null && unobservedDeclaredEnvs.has(environment));
 
   // 4. One finding per item.
@@ -625,7 +728,7 @@ export function computeDrift(
     } else if (o && !d) {
       findings.push(finding('unmanaged'));
     } else if (d && !o) {
-      findings.push(declaredOnly(d, finding, incompleteAt(d.environment)));
+      findings.push(declaredOnly(d, finding, incompleteAt(d)));
     } else if (o && d) {
       findings.push(compare(o, d, finding));
     }
@@ -658,6 +761,7 @@ export function computeDrift(
   );
 
   addNameHints(findings);
+  addVisibilityHints(findings);
 
   // 6. Counts.
   const byKind = countDriftFindings(findings);
@@ -665,6 +769,24 @@ export function computeDrift(
   return {
     findings,
     deviations,
+    notCheckedEnvironments: environmentsNotChecked(
+      observed,
+      doc?.environments.map(e => e.name),
+    ),
+    ...(!products &&
+    desired.status === 'loaded' &&
+    desired.document.apiProducts?.length
+      ? { warnings: ['api-products-not-compared' as const] }
+      : {}),
+    ...(products
+      ? {
+          apiProducts: {
+            coverage: productsPartial
+              ? ('partial' as const)
+              : ('complete' as const),
+          },
+        }
+      : {}),
     unusedExclusions: exclusions.filter(x => !used.has(x)).map(x => ({ ...x })),
     desiredState: info,
     counts: {
@@ -698,10 +820,64 @@ function declaredOnly(d: Item, make: Make, incomplete: boolean): DriftFinding {
     : make('missing');
 }
 
+/**
+ * The attributes of an API product that are bindings: sets, where neither order nor repetition means anything.
+ */
+const SETS = new Set(['apiProduct.environments', 'apiProduct.proxies']);
+
+/** The lists whose order is ignored, repetition kept. Every other one (`tls.ciphers`) is compared in order. */
+const UNORDERED = new Set(['targetServer.tls.protocols']);
+
+/** The members of a list, once each, in code-point order; anything else as it is. */
+function members(value: Json): Json {
+  return Array.isArray(value) ? [...new Set(value)].sort() : value;
+}
+
+/** A list in code-point order, every item kept; anything else as it is. */
+function sorted(value: Json): Json {
+  return Array.isArray(value) ? [...value].sort() : value;
+}
+
+/**
+ * The prefix of `Deployment.serviceAccount` in the REST API definition (`projects/-/serviceAccounts/{email}`). The
+ * `deploy` method, and so IaC tools, take the bare e-mail: the two are one value written two ways.
+ */
+const ACCOUNT_PREFIX = 'projects/-/serviceAccounts/';
+/** The IAM resource name that names a project instead of the `-` wildcard: not a form Apigee documents. */
+const PROJECT_ACCOUNT = /^projects\/[^/]+\/serviceAccounts\//;
+
+/** The value that is compared: the service account without its exact prefix, every other value as it is. */
+function comparable(attribute: string, value: Json): Json {
+  return attribute === 'serviceAccount' &&
+    typeof value === 'string' &&
+    value.startsWith(ACCOUNT_PREFIX)
+    ? value.slice(ACCOUNT_PREFIX.length)
+    : value;
+}
+
+/** Why two different strings may be meant as one; they stay a difference. */
+function valueHint(
+  attribute: string,
+  expected: string,
+  actual: string,
+): string | undefined {
+  const a = comparable(attribute, expected) as string;
+  const b = comparable(attribute, actual) as string;
+  if (
+    attribute === 'serviceAccount' &&
+    a.replace(PROJECT_ACCOUNT, '') === b.replace(PROJECT_ACCOUNT, '')
+  ) {
+    return `the same e-mail, but one value names a project in the resource name: declare the bare e-mail or \`${ACCOUNT_PREFIX}<email>\``;
+  }
+  const how = nearMiss(a, b);
+  return how && `differs only in ${how} from the observed value`;
+}
+
 /** Both present: every declared attribute is compared exactly; an omitted one is listed, never compared. */
 function compare(o: Item, d: Item, make: Make): DriftFinding {
   const attributes: DriftAttributeChange[] = [];
   const notDeclared: string[] = [];
+  const unobserved: string[] = [];
   for (const attribute of DESIRED_STATE_COMPARED_RESOURCES[o.resourceType]
     .attributes) {
     const expected = valueAt(d.value, attribute);
@@ -710,18 +886,48 @@ function compare(o: Item, d: Item, make: Make): DriftFinding {
       continue;
     }
     const actual = valueAt(o.value, attribute);
-    if (same(expected, actual)) continue;
+    if (actual === undefined && UNKNOWN_WHEN_NOT_OBSERVED.has(attribute)) {
+      unobserved.push(attribute);
+      continue;
+    }
+    const list = `${o.resourceType}.${attribute}`;
+    const read = (value: Json) => {
+      if (SETS.has(list)) return members(value);
+      if (UNORDERED.has(list)) return sorted(value);
+      return comparable(attribute, value);
+    };
+    if (same(read(expected), read(actual))) continue;
     const change: DriftAttributeChange = { attribute, expected, actual };
     if (typeof expected === 'string' && typeof actual === 'string') {
-      const how = nearMiss(expected, actual);
-      if (how) change.hint = `differs only in ${how} from the observed value`;
+      const hint = valueHint(attribute, expected, actual);
+      if (hint) change.hint = hint;
     }
     attributes.push(change);
   }
-  return make(attributes.length ? 'changed' : 'in-sync', {
+  const extra = {
     attributes,
     notDeclared,
-  });
+    ...(unobserved.length ? { unobserved } : {}),
+    // Operation groups bind proxies too: `proxies` alone does not say what such a product gives access to.
+    ...(o.value.operationGroups
+      ? { notCompared: ['operationGroups' as const] }
+      : {}),
+  };
+  if (attributes.length) return make('changed', extra);
+  if (unobserved.length)
+    return make('unknown', { ...extra, reason: 'attribute-not-observed' });
+  return make('in-sync', extra);
+}
+
+/**
+ * The listing leaves out, without saying so, the products of a Space the identity may not list: a product reported
+ * missing may exist.
+ */
+function addVisibilityHints(findings: DriftFinding[]): void {
+  for (const f of findings) {
+    if (f.resourceType !== 'apiProduct' || f.kind !== 'missing') continue;
+    f.hint = f.hint ? `${f.hint}; ${MAY_BE_INVISIBLE}` : MAY_BE_INVISIBLE;
+  }
 }
 
 /** Marks a `missing` and an `unmanaged` item whose names differ only in case or whitespace (both are reported). */

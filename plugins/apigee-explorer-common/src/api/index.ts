@@ -10,3 +10,4 @@ export type {
   MatrixSpacesInput,
   MatrixUnknownReason,
 } from './matrix';
+export * from './rest';

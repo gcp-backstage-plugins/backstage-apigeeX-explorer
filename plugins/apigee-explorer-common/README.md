@@ -8,5 +8,7 @@ Isomorphic package shared by the frontend, the backend and the catalog module: c
   located errors; `generateContractSchemas` produces the JSON Schemas committed in `schemas/` (`yarn schemas:generate`,
   `yarn schemas:check`). `DESIRED_STATE_COMPARED_RESOURCES` is the table of compared attributes shared with the drift
   engine.
+- `src/engine/`: pure engines. `checkAllowedEnvironments` reports the deployments of a proxy outside the
+  `allowedEnvironments` of its Space.
 
 Package layout and import boundaries: [ADR 0001](../../docs/adr/0001-architecture-and-package-layout.md). Not published yet.

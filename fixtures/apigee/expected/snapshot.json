@@ -1012,7 +1012,8 @@
       "name": "orders-api",
       "environment": "env-prod",
       "revision": "6",
-      "deployStartTime": "2026-08-02T12:00:00.000Z"
+      "deployStartTime": "2026-08-02T12:00:00.000Z",
+      "serviceAccount": "projects/-/serviceAccounts/<service-account-email>"
     },
     {
       "kind": "proxy",
@@ -1033,7 +1034,8 @@
       "name": "legacy-orders-api",
       "environment": "env-prod",
       "revision": "12",
-      "deployStartTime": "2025-10-26T12:00:00.000Z"
+      "deployStartTime": "2025-10-26T12:00:00.000Z",
+      "serviceAccount": "projects/-/serviceAccounts/<other-service-account-email>"
     },
     {
       "kind": "proxy",
@@ -1285,7 +1287,8 @@
       "name": "common-auth",
       "environment": "env-prod",
       "revision": "3",
-      "deployStartTime": "2026-10-11T12:00:00.000Z"
+      "deployStartTime": "2026-10-11T12:00:00.000Z",
+      "serviceAccount": "projects/-/serviceAccounts/<service-account-email>"
     },
     {
       "kind": "sharedFlow",

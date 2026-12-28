@@ -29,6 +29,11 @@ export interface Deployment {
   name: string;
   environment: string;
   revision: string;
+  /**
+   * `Deployment.serviceAccount` as returned, `projects/-/serviceAccounts/{email}`. Absent when the response has none:
+   * whether the deployment then has no service account or the listing omits it is not documented.
+   */
+  serviceAccount?: string;
   /** Absent when the API did not return it: the age of the deployment is then unknown (never assume 1970). */
   deployStartTime?: string;
 }
@@ -87,6 +92,21 @@ export interface EnvironmentResources {
   keyValueMaps: string[];
 }
 
+/**
+ * An API product, the fields drift compares. Read with `apiproducts.list?expand=true`: a list the response omits is
+ * empty (protobuf JSON mapping), a value it omits is absent.
+ */
+export interface ApiProductInfo {
+  name: string;
+  displayName?: string;
+  approvalType?: string;
+  environments: string[];
+  proxies: string[];
+  /** Set when the product has an operation group of any kind; its content is not kept. */
+  operationGroups?: boolean;
+  quota?: { limit?: string; interval?: string; timeUnit?: string };
+}
+
 /** The observed state of one organisation at `collectedAt`. */
 export interface ObservedSnapshot {
   organization: string;
@@ -98,6 +118,12 @@ export interface ObservedSnapshot {
    * (ADR 0003 section 9).
    */
   unlisted: string[];
+  /**
+   * Environments the collection knows to exist and did not read: a deployment names them and they are not configured,
+   * or they answered 404. Part of the completeness of the snapshot: nothing may be concluded about them. Absent when
+   * there is none.
+   */
+  notCheckedEnvironments?: string[];
   proxies: ProxyInfo[];
   sharedFlows: SharedFlowInfo[];
   deployments: Deployment[];
@@ -105,6 +131,11 @@ export interface ObservedSnapshot {
   organizationKeyValueMaps: string[];
   proxyKeyValueMaps: Array<{ proxy: string; name: string }>;
   environments: EnvironmentResources[];
+  /**
+   * Present only when API products were asked for (`apigeeExplorer.drift.compareApiProducts`). `partial` when the read
+   * was refused or truncated; it says nothing about the coverage of the rest of the snapshot.
+   */
+  apiProducts?: { coverage: SnapshotCoverage; items: ApiProductInfo[] };
 }
 
 /** Requests and errors of one UTC day. */
@@ -112,6 +143,8 @@ export interface UsageDay {
   date: string;
   requests: number;
   errors: number;
+  /** The day was not over when it was read. */
+  partial?: boolean;
 }
 
 /** Daily usage of one proxy in one environment, newest day first; a day with no bucket is absent. */

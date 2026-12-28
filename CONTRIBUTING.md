@@ -21,6 +21,9 @@ file is the way in for everyone. The project is **pre-alpha**: the code is built
    The Node step needs Node `^24.15.0 || ^26.13.0` (`engines` in `package.json`, set by the Backstage release pinned in
    `backstage.json`): `yarn install --immutable && yarn tsc && yarn lint && yarn test --coverage && yarn build && yarn check:generated`,
    from the root.
+   The database tests run against a real PostgreSQL 16, never SQLite: set
+   `BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING` (`postgres://<user>:<password>@<host>:<port>/postgres`, a user
+   that may create databases). Without it they are skipped and `local-check.sh` ends INCOMPLETE.
    Yarn 4 does not enforce `engines`, so the root `preinstall` runs `scripts/check-node-version.cjs`; on an unsupported
    Node `yarn install` fails and prints its message in the terminal (`enableInlineBuilds: true` in `.yarnrc.yml`).
    The message comes after the dependency build output, just above the `YN0009` line.
@@ -32,13 +35,13 @@ file is the way in for everyone. The project is **pre-alpha**: the code is built
 
    | Job | Checks |
    |---|---|
-   | `Repository checks` | markdownlint, actionlint, JSON validity of `schemas/*.json`, README standard, diagrams up to date, genericity guard and its tests |
+   | `Repository checks` | markdownlint, actionlint, JSON validity of `schemas/*.json`, README standard, diagrams up to date, relative links, genericity guard and its tests |
    | `Node (install, tsc, lint, test, build)` | Node version (`engines`), `yarn install --immutable` (fails if `yarn.lock` is stale, with the cache of `actions/setup-node`), `yarn tsc`, `yarn lint` (with the ADR 0001 import boundaries), `yarn test --coverage` (coverage table in the log, no threshold yet), `yarn build`, `yarn check:generated` |
 
    `yarn check:generated` is the slot for generated files kept in the repository (a schema built from its type, an API
    report): it runs every root script named `check:generated:<name>` (all of them, then fails if one did) and passes
    with a message while none is registered. A lot that adds a generated file adds its check there.
-   `harness.yml` adds the `docs` job (zizmor, relative links, operator decisions, job timeouts) and the `security` job
+   `harness.yml` adds the `docs` job (zizmor, operator decisions, job timeouts) and the `security` job
    (SAST, dependency scan, secrets). Every workflow pins its actions by full SHA, declares
    `permissions` and a `timeout-minutes` per job (`contents: read` only for these two jobs).
 5. **A draft PR**, `Closes #n` per issue, what was verified, what was not. "Ready for review"

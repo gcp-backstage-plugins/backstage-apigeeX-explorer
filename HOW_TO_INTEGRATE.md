@@ -84,6 +84,37 @@ kind can be left out (for example flow hooks, if they are not codified): none of
 But an item that exists in Apigee and is absent from the document is still reported as `unmanaged`, a deviation,
 unless you exclude it explicitly in the plugin configuration (`apigeeExplorer.drift.exclusions[]`, with a reason).
 
+If your IaC sets the service account a proxy or a shared flow is deployed with, declare it as `serviceAccount`
+(schema 1.1), as the bare e-mail your IaC holds or as `projects/-/serviceAccounts/<service-account-email>`: both are
+the same account. A resource name with a project id in place of the `-` is reported as a difference. Where you deploy without one, leave the property out. The drift answers and the screens show it
+([Drift answers](#drift-answers)).
+
+API products can be compared too. It is off by default: set `apigeeExplorer.drift.compareApiProducts: true` and
+declare them in `apiProducts` (schema 1.1) only if your IaC manages them, because every observed product you do not
+declare is then `unmanaged`. `environments` and `proxies` are compared as sets (their order means nothing), and operation groups are not compared: the finding of a product that has one says so.
+With the switch on, the inventory collector reads the products
+([organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list),
+`expand=true`, 1,000 a page, at most 21 calls; a page that is not full is confirmed by one more). The listing may take
+a quarter of the time limit of a run. A refused, failed or late read, an answer or a product that cannot be read, a
+listing past the bound, or products that push the snapshot over 32 MB (then none is stored) make the products
+`partial` and the run log says why; the rest of the inventory is stored. Only the fields that are compared are
+checked. A product of a Space that the
+identity cannot list is not returned: grant the role at organisation level. The drift answers and the screens show the result.
+
+**Where the plugin reads it.** `apigeeExplorer.sources.desiredState` (`url` or `path`, the rules of
+[`spaces.json`](#where-spacesjson-is-read-from)); with several organisations,
+`apigeeExplorer.organizations[].desiredState`, one document each. It is read every
+`schedules.desiredState.frequencyMinutes`. A document of another organisation is refused, naming both. A document
+older than `drift.maxDesiredAgeHours` (default 48) is stale. Drift is not concluded from it.
+
+A failed or refused read keeps the last good document, and so does an export that cannot be used: one dated more than
+five minutes ahead, or one that lists no environment while the document in use lists some. The backend log says which,
+without the URL; with nothing kept, the desired state is invalid. A first document that lists no environment is
+accepted with a warning: every deployment will count as `unmanaged`. The documents are served from memory, so there
+is none after a restart until the next good read; the database keeps how many environments the last good export
+listed, so that an empty one read after a restart is still refused. Each organisation is read with its own time limit,
+`schedules.desiredState.timeoutMinutes`.
+
 The contract is [`schemas/desired-state.schema.json`](schemas/desired-state.schema.json), explained field by field,
 with the Apigee API field each attribute is compared with, in [`schemas/README.md`](schemas/README.md). Only the
 identity fields are required (the header, the organization, the environment names, the `name` of each resource, the
@@ -118,7 +149,9 @@ to existing groups or systems.
 Also record how the proxies already appear in the catalog: the entity kind (`API`, `Component`, `Resource`), the
 namespace, the owner, and the **annotation key** that carries the proxy name, if any. If an entity per proxy already
 exists, do not enable the optional catalog module: the card attaches to those entities, and the annotation key it
-reads is a setting (default `apigee.googleapis.com/proxy-name`).
+reads is a setting (default `apigee.googleapis.com/proxy-name`). Without one,
+[the module](plugins/catalog-backend-module-apigee-explorer/README.md) can create the `System` and `Resource` entities
+from `spaces.json`; it is optional and off by default.
 
 **Outputs**: the naming and ownership conventions to reuse in `spaces.json`, and the annotation key in use.
 
@@ -131,14 +164,13 @@ the proxies in `spaces.json` as usual (reading native Spaces is an optional sour
 
 **Inputs**: the company's CI.
 
-**Do**: identify the platform that will run the two jobs of phase 3 (the templates target GitHub Actions), where
+**Do**: identify the platform that will run the two jobs of phase 3 (the templates target GitLab CI and GitHub Actions), where
 secrets live, and whether workload identity federation to Google Cloud is available.
 
 **Outputs**: CI platform, runner policy, authentication method to Google Cloud.
 
-**Stop and ask the operator if**: the platform is not GitHub Actions (the templates then need an adaptation: do not
-improvise one, report it in phase 7; templates for GitLab CI are planned, issue #68), or only long-lived keys are
-allowed.
+**Stop and ask the operator if**: the platform is neither GitLab CI nor GitHub Actions (do not improvise an
+adaptation: report it in phase 7), or only long-lived keys are allowed.
 
 ## Phase 2. Produce `spaces.json`
 
@@ -151,7 +183,11 @@ catalog entity reference, `group:default/<team>`); `proxies[]` and `proxyPattern
 is matched against the whole proxy name, case-sensitive, and `*` is its only wildcard (`team-a-*`, `*-batch`); the
 schema refuses `?`, brackets, braces, `**`, a bare `*`, spaces, non-ASCII characters and the other special
 characters (`schemas/README.md` lists them), so your JSON Schema validator catches them. An explicit name beats a pattern. Write
-`"schemaVersion": "1.0"`. Validate the file before committing it, with any JSON Schema validator that supports draft
+`"schemaVersion": "1.1"`. If the platform team restricts where a Space deploys, list the environment names in its
+`allowedEnvironments` (leave it out for no restriction; never an empty list). The deployments outside the list will be
+reported by the [API](#the-read-api) and shown by the [screens](#the-screens) on the matrix of the Space. The plugin reads the configured environments only: the others that a deployment
+names are reported as "not checked", never as compliant, so configure every environment you want checked (or
+`environments: all`). Validate the file before committing it, with any JSON Schema validator that supports draft
 2020-12, against the schema file. Some rules cannot be expressed in JSON Schema and are checked by the plugin's reader
 when it reads the file: Space ids are unique (compared case-insensitively, `Orders` and `orders` collide); in
 `desired-state.json`, an environment is listed once, and within one environment each proxy, shared flow, target server
@@ -169,32 +205,40 @@ space): propose, do not decide.
 
 ## Phase 3. Generate the CI jobs from the templates
 
-**Inputs**: the CI platform (1.5); `templates/github-actions/sync-spaces.yml`
-and `templates/github-actions/export-iac-state.yml`.
+**Inputs**: the CI platform (1.5); [`templates/gitlab-ci/`](templates/gitlab-ci/README.md) or
+[`templates/github-actions/`](templates/github-actions/README.md), and `templates/ci/`.
 
-**Do**: copy the two templates into the adopter's workflows and adapt only the marked placeholders (paths, schedule,
-IaC tool). Keep actions pinned by SHA, permissions minimal, authentication through workload identity federation.
+**Do**: follow the README of your platform's templates: copy them with `schemas/`, fill in only the two adapter scripts
+and the tools they need, choose the bucket or the commit publication. Keep images pinned by digest and actions by commit
+SHA, and authentication through workload identity federation.
 
-**Outputs**: two workflows in a draft PR: one that publishes `spaces.json`, one that exports the desired state.
+**Outputs**: a draft merge request or pull request with the files; no key, no secret.
 
-**Stop and ask the operator if**: a template needs a permission or a secret you were not told about, or a pinned SHA
-cannot be verified.
+**Protect the publishing branch** and **check that it is protected** before the first run: what it holds decides what is
+published. On GitHub the workflows fail on a branch without protection rules; on GitLab a guard job does. The identity
+that reads your state and the one that publishes are two ([`docs/iam-permissions.md`](docs/iam-permissions.md)).
+Publish to the bucket; on GitLab, publish by commit only from a project made for these files, since "Allow Git push
+requests to the repository" applies to the whole project.
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the templates do not exist yet.
+**Stop and ask the operator if**: a job needs a permission or a secret you were not told about, an image digest or an
+action's commit cannot be verified, or the publishing branch cannot be protected.
+
+The templates have not run on a real runner: say so to the operator, and try them on a test bucket first.
 
 ## Phase 4. IAM
 
 **Inputs**: the service account or federated identity the backend and the CI will use.
 
-**Do**: read `docs/iam-permissions.md` and prepare the least-privilege grants it lists, for
-Apigee read access and Apigee Analytics read access. Prepare them as a change request (IaC PR or a ticket); do not
-apply IAM changes yourself.
+**Do**: read [`docs/iam-permissions.md`](docs/iam-permissions.md) and prepare the least-privilege grants it lists,
+from [`templates/terraform`](templates/terraform) or
+[`templates/iam/apigee-explorer-role.yaml`](templates/iam/apigee-explorer-role.yaml). Prepare them as a change request
+(IaC PR or a ticket); do not apply IAM changes yourself.
 
 **Outputs**: the proposed grants, per identity, with the reason for each.
 
 **Stop and ask the operator if**: always, before anything is granted: IAM is a consequential action.
 
-Two rules already hold, whatever the final document says:
+Two rules of that page, repeated here because they are the ones most often missed:
 
 - Grant the plugin's role at **organization or project level, never on individual Apigee Spaces**: a list made
   without a Space filter returns the resources that sit in no Space and those in the Spaces the identity can access,
@@ -207,17 +251,19 @@ Two rules already hold, whatever the final document says:
   that role in the
   [predefined roles reference](https://docs.cloud.google.com/iam/docs/roles-permissions/apigee)).
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): `docs/iam-permissions.md` does not exist yet.
+Only if `apigeeExplorer.drift.compareApiProducts` is on, add `apigee.apiproducts.list`
+([organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list))
+to that role.
+
+A custom role with exactly these permissions has **not been tried on a real Apigee organization**.
 
 ## Phase 5. Install and configure the Backstage packages
 
 **Inputs**: Backstage repository (1.3); `templates/app-config.example.yaml`.
 
-**Do**: add the two plugin packages (`plugins/apigee-explorer` for the app, `plugins/apigee-explorer-backend` for the
-backend; `plugins/apigee-explorer-common` comes as their dependency, and the catalog module
-`plugins/catalog-backend-module-apigee-explorer` is optional, ADR 0001), register the backend plugin with the New Backend System, add the frontend route, and fill the configuration
-from the example. Add the plugin packages with the package manager (exact command 🚧 Planned, see
-[docs/LOTS.md](docs/LOTS.md)); keep the `@backstage/*` versions aligned with `backstage-cli versions:bump`
+**Do**: install the packages [from GitHub](#install-from-github) (the backend plugin and the frontend plugin;
+`-common` comes as their dependency; the catalog module is optional, ADR 0001), then fill the configuration from
+the example. Keep the `@backstage/*` versions aligned with `backstage-cli versions:bump`
 ([keeping Backstage updated](https://backstage.io/docs/getting-started/keeping-backstage-updated)).
 
 **Outputs**: a PR in the Backstage repository that builds.
@@ -235,10 +281,349 @@ as a whole when files are merged. Never write an environment variable (`${VAR}`)
 an unset one without a trace. `environments: all` is an explicit opt-in to every environment. There is no credential key: the backend uses its runtime identity. A wrong or missing
 key is logged at backend start-up by its exact name and the plugin still starts; the reader marks the affected section invalid so the features that depend on it are not started.
 
+#### Where `spaces.json` is read from
+
+`apigeeExplorer.sources.spaces` takes exactly one of:
+
+- `url`: an `https` URL with no user or password in it, whose host (with its port, if not 443) is listed in
+  `apigeeExplorer.allowedFetchHosts`. It is read by Backstage's
+  [URL reader service](https://backstage.io/docs/backend-system/core-services/url-reader), so it must also be readable by
+  it: a host of an entry of [`integrations`](https://backstage.io/docs/integrations/) (the backend's credential for that
+  integration is sent), or a host of
+  [`backend.reading.allow`](https://backstage.io/docs/backend-system/core-services/url-reader) (no credential). Anything
+  else is refused before any request.
+  **Redirects are the URL reader's**: the plugin cannot turn them off. The reader of a plain web server follows them
+  only to hosts of `backend.reading.allow`; the reader of an integration uses its own HTTP client. So list in
+  `backend.reading.allow` only hosts you trust to redirect each other.
+- `path`: a file inside `sources.baseDir` (default: the working directory of the backend), symbolic links resolved. A
+  relative path starts from that directory.
+
+The source is read at start-up and every `schedules.spaces.frequencyMinutes`, by each backend instance. A document over
+10 MB or that the contract refuses never replaces the last valid one; the log says why (`stale`, `invalid-update`,
+`too-large`, `refused`), without the URL. The last valid document is kept in memory only: after a restart there is none
+until a read succeeds. `GET /v1/status` of the [API](#the-read-api) shows these states.
+
+#### Upgrading to the inventory collector
+
+An application that already has `apigeeExplorer.organizations` starts collecting as soon as it takes this version
+([CHANGELOG](CHANGELOG.md)). In order, before upgrading:
+
+1. Make the grants of [phase 4](#phase-4-iam) on each configured organisation.
+2. Check that `backend.database` is PostgreSQL.
+3. Not ready? Remove `organizations`, or set `demo: true`, until it is.
+
+After the upgrade, the backend log says for each organisation what was stored, or why not.
+
+#### What the inventory collector needs
+
+- **PostgreSQL** in `backend.database`
+  ([database service](https://backstage.io/docs/backend-system/core-services/database)); with another client, such as
+  the SQLite of a local Backstage, the plugin logs why and collects nothing. It creates its tables at start; with
+  `backend.database.migrations.skip` it logs the missing migrations and collects nothing.
+- A database that cannot be reached or migrated **does not stop Backstage**: the plugin catches it, logs
+  `the inventory is not collected until a restart` and keeps answering: `GET /v1/status` says `storage: unavailable`
+  and why as a class (`setup-failed`, `unsupported-database`, `schema-behind`). Fix the database, then restart the
+  backend. Backstage also has its own per-plugin setting for a start that fails,
+  `backend.startup.plugins.apigee-explorer.onPluginBootFailure`
+  (read by `createAllowBootFailurePredicate` of `@backstage/backend-app-api`, Backstage 1.57.4); it is not needed for this.
+- **Application Default Credentials** for the backend, holding the read permissions of phase 4.
+- Settings: `schedules.inventory` (default every 30 minutes, 10 minutes per organisation) and
+  `apigee.rateLimits.managementPerMinute`.
+
+The log says each run: deployments stored and API calls made, or why it failed (the previous snapshot is then kept).
+An environment whose reads are refused (403), fail (5xx) or time out is left out and said to be not read; the others
+are stored, the last content of that one is kept with its date, and the run is `partial`. When no environment can be
+read, or a read of the whole organisation fails, the run fails.
+
+#### Spaces from catalog annotations
+
+With or without a `spaces.json`, a Space can come from entities you already have
+([ADR 0005](docs/adr/0005-entity-model-and-annotations.md)):
+
+| Annotation | On | Value |
+|---|---|---|
+| `apigee.googleapis.com/space` | `System` | The Space id: 1 to 63 letters, digits, `-`, `_` or `.`, starting and ending with a letter or digit |
+| `apigee.googleapis.com/proxy-name` | `API`, `Component`, `Resource`, `System` | One proxy name, or several separated by commas. The entity is a member of the Space when it is the annotated `System` or its `spec.system` is |
+| `apigee.googleapis.com/organization` | any of these | The Apigee organisation; needed on an entity that names proxies when several are configured |
+| `apigee.googleapis.com/lifecycle-exception` | `API`, `Component`, `Resource` | Exception class of the proxies the entity names; ignored unless [accepted](#lifecycle-exceptions-set-by-annotation) |
+
+**What an annotation can and cannot change.** Anyone who may write an entity may write these annotations, so treat them
+as claims:
+
+- `spaces.json` always wins for the proxies it places. **Rely on a Space's `allowedEnvironments` only for proxies that
+  `spaces.json` places**: a proxy placed by annotation leaves its Space when a second Space claims it, and is then not
+  checked. The log says so, and the API lists the proxy under `conflicts` and `notCheckedProxies` of the Space.
+- The log reports annotations that add proxies to a Space declared in `spaces.json`; the placement keeps the entity
+  references.
+
+##### Lifecycle exceptions set by annotation
+
+They are **ignored unless `apigeeExplorer.annotations.lifecycleExceptions` is `true`** (default `false`), and the log
+then says how many there are. **Turn it on only if you trust everyone who can write a catalog entity.** When it is on,
+an exception applies only to a proxy placed in the Space of the entity (its annotated `System`), and two different
+classes there apply neither. This setting does not concern the `lifecycleException` of a proxy in `spaces.json`.
+
+Nothing is written to the catalog. The backend reads it with its own service credentials, at start-up and every
+`schedules.spaces.frequencyMinutes`, asking only for entities that carry one of these annotations, 500 at a time (more
+than 50 000 is refused rather than read in part). The keys are not configurable yet (issue #70). The log names entities
+and Spaces, never the value of an annotation. If the catalog cannot be read, the last result is kept, with its date;
+after a restart there is none until a read succeeds.
+
+#### The read API
+
+The backend serves what it has stored under `/api/apigee-explorer`. No request calls Google or the catalog. The
+contract is [`openapi.json`](plugins/apigee-explorer-backend/openapi.json) of the backend package.
+
+| Route | Answers | Who |
+|---|---|---|
+| `GET /v1/health` | `{"status":"ok"}`: the plugin is up, nothing more | anyone, no token |
+| `GET /v1/status` | Configuration, storage, collector, sources, and how old and complete each organisation's inventory is | users and services |
+| `GET /v1/spaces` | The Spaces, the conflicts, the unassigned proxies | users and services |
+| `GET /v1/spaces/{id}/matrix` | The cross-environment matrix of one Space, with the environments it may not deploy in | users and services |
+| `GET /v1/proxies/{name}` | One proxy: revisions, cells, Space, exception class | users and services |
+| `GET /v1/spaces/{id}/drift` | The differences between the desired state and Apigee for one Space, deviations first | users and services |
+| `GET /v1/drift/unplaced` | The differences that belong to no Space | users and services |
+| `GET /v1/drift/summary` | Deviation counts per Space and environment, and why the comparison is impossible when it is | users and services |
+| `GET /v1/inventory` | Every proxy with its Space, for the catalog module | services only |
+
+**Permission.** Every route but health checks `apigee-explorer.read`. With
+[permissions enabled](https://backstage.io/docs/permissions/getting-started), allow it in your policy for the people who
+may see the whole organisation's proxy names, revisions, target server and key value map names (never a value), and the
+references of the annotated catalog entities: the API does not filter by Space or by catalog permission. A static or
+external token of `backend.auth.externalAccess` is a service: restrict it with `accessRestrictions`.
+
+**Parameters.** `organization` is required when several organisations are configured (the 400 lists them). Lists are
+paged with `limit` (default 200, at most 1000, a larger value is clamped) and `offset`. Errors are
+`{ "error": { "code", "message", "details?" } }`; a `401` comes from Backstage's own policy, in its format.
+
+**Read `status` before the data.** `ok`; `collecting` (nothing yet); `not-configured` (no organisation, or nothing
+stored and the collector is off); `no-spaces`; `unavailable` (database, `spaces.json` or the catalog cannot be read).
+All are `200`. A consumer of `/v1/inventory` keeps what it holds unless the answer is `ok`, reads every page with the
+same `revision`, and knows that with `coverage: partial` a proxy may be missing.
+
+#### Drift answers
+
+A desired state configured, the backend compares it with the stored inventory every minute, and on a request when
+either changed. The permission also shows what was declared and observed on the items that differ (hosts, TLS
+settings, service account names), never a key value map value.
+
+- **`allClear`** is the only way to read "nothing differs". An empty list alone says nothing. `reasons` says why it
+  is `false`, one code each, on the drift routes and on the matrix:
+  - `not-configured`, `not-ok`, `drift-unavailable`, `nothing-compared`;
+  - `evaluation-failed`, `outdated`;
+  - `desired-not-current`, `desired-not-read-again`;
+  - `spaces-not-current`, `annotations-not-current`: the last read of `spaces.json` or of the catalog failed, was
+    refused, or is older than two periods and one run;
+  - `configuration-invalid`: a section that decides the content has errors;
+  - `report-deviation`, `environment-not-checked`, `no-freshness`, `inventory-partial`;
+  - `inventory-not-current` (old, or its last read failed), `collector-off`;
+  - `products-partial`, `products-not-compared` (declared while `compareApiProducts` is off);
+  - `deviations`, `unknown-items`, `shared-deviations`, `shared-unknown-items`. Excluded findings do not count.
+- `warnings` says `operation-groups-not-compared` when a product binds proxies that way; it does not block `allClear`.
+- **`desired`** (also in `/v1/status`): `not-configured`, `loading` (not read yet, as after a restart: nothing is
+  compared), `absent`, `invalid`, `stale` or `loaded`, with the date of the export; `lastRead` other than `ok` beside
+  `loaded` means an earlier document is kept.
+- **`evaluation`**: when the report was made and from which inventory. When an evaluation fails the previous report is
+  served with `failedAt` and `outdated`.
+- **`deviations`** are those of the whole report (`desired-state-stale`, …, `inventory-incomplete`), and
+  `notCheckedEnvironments` were not compared.
+- The matrix of a Space has a `drift` field, one finding kind per proxy or shared flow and environment, only when a
+  desired state is configured.
+- A Space's own findings are those of its proxies and their key value maps. A declared proxy that does not exist is
+  in the Space that would claim it (by name, pattern or annotation; in each when several do). Shared ones: the shared
+  flows its revisions name, every missing shared flow, the environment and organisation resources.
+- What no Space holds (proxies in none, shared flows nothing is told to use) is at `GET /v1/drift/unplaced`.
+- The matrix never fails or waits long because of the drift (an answer waits 5 seconds at most for it): its `drift.status` is
+  then `unavailable`. A request writes nothing;
+  the reports are written by the `drift` task.
+
+##### To go back
+
+The release before drift cannot use a database that holds a migration it does not know. It does start, and
+`/v1/health` answers `ok`, but `/v1/status` says `unavailable` (`storage.reason: "setup-failed"`), the log says
+`The database is not usable`, and nothing is collected. To avoid it, stop the backend, run this in the plugin's
+database, then install the earlier release:
+
+```sql
+DROP TABLE apigee_drift_reports;
+DELETE FROM knex_migrations WHERE name = '20261226000000_drift_reports.js';
+```
+
+The table holds only the last drift report of each organisation and the number of environments of its desired state:
+both are made again after an upgrade. The inventory is not touched.
+
+#### Sources and answers
+
+Two sources declare Spaces: `spaces.json` (`sources.spaces`) and the catalog annotations. **While one of them was not
+read, no answer about the Spaces is `ok`**, and `sources` says which. A proxy is said `unassigned` only when every
+configured source was read; what `spaces.json` alone places stands without the catalog, and nothing stands without the
+file, which wins over the annotations.
+
+| Sources | `status` route | `/v1/spaces` | Space matrix | Proxy placed by the file | Other proxy | `/v1/inventory` |
+|---|---|---|---|---|---|---|
+| Every configured source read | `ok` | `ok`, Spaces and `unassigned` | `ok`, rows | `ok`, its Space | `ok`, its Space or `unassigned` | `ok`, proxies |
+| Read before, last refresh failed | `ok`, source `stale` or `invalid-update` | as above | as above | as above | as above | as above |
+| `spaces.json` not read yet | `collecting` | `collecting`, empty | `collecting`, no rows | `collecting`, no Space | `collecting`, no Space | `collecting`, empty |
+| `spaces.json` never readable | `unavailable` | `unavailable`, empty | `unavailable`, no rows | `unavailable`, no Space | `unavailable`, no Space | `unavailable`, empty |
+| `sources` section invalid | `unavailable`, `invalid-configuration`, `invalidKeys` | as above | as above | as above | as above | as above |
+| Catalog not read yet, file read | `collecting` | `collecting`, the file's Spaces, no `unassigned` | `collecting`, rows placed by the file, coverage `partial` | `collecting`, its Space | `collecting`, no Space | `collecting`, empty |
+| Catalog never readable, file read | `unavailable` | `unavailable`, as above | `unavailable`, as above | `unavailable`, its Space | `unavailable`, no Space | `unavailable`, empty |
+| Catalog not read or not readable, no file | `collecting` or `unavailable` | the same, empty | the same, no rows | — | the same, no Space | the same, empty |
+
+With several organisations, an organisation without an inventory answers `collecting` on its own routes and makes
+`/v1/status` say `collecting`; the others answer `ok`.
+
+With `ok`, `freshness` still says what is old or incomplete: `collectedAt`, `lastRun`, `coverage`,
+`staleEnvironments` and `warnings` (`collector-off`, `last-run-failed`, `outdated`, `partial`,
+`environments-not-checked`, `environments-stale`). `outdated` means older than two collection periods and one timeout.
+With `demo: true` or an invalid `apigee` section the collector is off and what was stored is still served.
+
+**Names in `spaces.json` that Apigee does not list.** With one organisation configured, the proxy names of
+`spaces.json` are given to the collector: a name `apis.list` does not return makes the inventory `partial`, and every
+empty cell of the matrix then reads `unknown` ([ADR 0003](docs/adr/0003-apigee-data-access.md) §9). Check the names
+(`unlisted` of the matrix lists them). With several organisations they are not given, since the file does not say which
+organisation a proxy belongs to.
+
+**Environments.** An `allowedEnvironments` name that is neither configured nor met by the collection is reported as
+`unknown-environment`, also when the organisation has it: configure every environment, or use `environments: all`.
+
 `apigeeExplorer.apigee.baseUrl` must be `https`, with no query, fragment or credentials; plain `http` is accepted for a loopback host only (the client sends an OAuth token to it). A value the check refuses (a non-loopback `http://`, a query, credentials, ...) is reported as a configuration issue on `apigeeExplorer.apigee.baseUrl` (the section keeps its default); the client runs the same check (one shared check in `-common`), so the two cannot disagree. **BREAKING CHANGE:** the path must be a sequence of plain segments (a path prefix such as `/apigee/v1` and one trailing slash are fine). The check refuses an empty segment (`//` anywhere), a `.` or `..` segment, any `;`, any `%`, a backslash, a space and a control character, because servers and gateways read them in different ways. **Migration: use a plain path** (for example `https://gateway.example.com/apigee` for `https://gateway.example.com//apigee;v=1/`). A plain path that would reach a key value map entries path (`.../keyvaluemaps/<map>/entries`) is refused when a request is made, and nothing is sent. The scheme, host, port and an upper-case scheme or host are not restricted further. The URL used is the checked one.
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): package names, install commands and the frontend route are defined by
-> the scaffold and feature lots; none is documented here until it exists.
+#### The screens
+
+The frontend plugin gives, built with `@backstage/ui`:
+
+- **a page**, `/apigee-explorer`, with its entry (icon and title) in the navigation: the Spaces and the matrix of the
+  one chosen (`?space=<id>`, `?organization=<name>` with several);
+- **a tab** "Apigee" on a `System` annotated `apigee.googleapis.com/space`: the matrix of that Space, one row per proxy
+  or shared flow and one column per environment, with search and filters;
+- **a card** on an `API`, `Component` or `Resource` annotated `apigee.googleapis.com/proxy-name`. It only names the
+  proxies (what each runs where is issue #24) and, with a desired state configured, where each differs from it.
+
+With a [desired state](#drift-answers) configured, the Space page and tab open on the differences, deviations first,
+each said with a word and an icon; nothing with a deviation is folded away. The matrix marks cells and rows. A red
+banner says when the comparison is not reliable. Whenever the API does not say "all clear", the screens list why, in
+words. The page `/apigee-explorer` lists what differs and belongs to no Space, and a Space says how many there are. An
+environment that was not checked never shows a count of zero, and the card says so when it cannot tell that a proxy
+matches. Without a desired state, a single line says how to set it up.
+
+**The navigation entry and the tab are visible to everybody** who opens the application, whatever their permissions:
+somebody without `apigee-explorer.read` reads "You do not have access to the Apigee explorer (permission
+apigee-explorer.read)." and no data. To hide the entry from them, use your application's own means.
+
+An application on the **legacy frontend system** wires the same screens from
+[`templates/frontend-wiring-legacy.tsx`](templates/frontend-wiring-legacy.tsx).
+
+The application imports the style sheet of `@backstage/ui` once (`import '@backstage/ui/css/styles.css';` in
+`packages/app/src/index.tsx`; a new application has it). Read the banner above a table before the table: it says what
+is missing, not read or old.
+
+> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the npm install commands.
+
+### Install from GitHub
+
+The packages are not on npm yet: your application takes them from this repository, pinned to a commit (SUITE.md §2,
+[how gcp-core does it](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/master/docs/adr/0004-distribution-as-git-dependency.md)).
+Yarn clones the repository, installs it and builds each package, once per commit.
+
+**What you get today**: a backend plugin that checks the `apigeeExplorer` configuration, serves the
+[read API](#the-read-api), reads `spaces.json` on a schedule when `sources.spaces` is set
+([below](#where-spacesjson-is-read-from)), reads the
+[annotated entities of your catalog](#spaces-from-catalog-annotations) when `organizations` is set, and, once `organizations` is configured, **reads those Apigee organisations
+on a schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
+([inventory](#what-the-inventory-collector-needs)). The frontend plugin gives
+the [screens](#the-screens); the optional catalog module adds entities only when installed and
+[enabled](plugins/catalog-backend-module-apigee-explorer/README.md);
+`demo: true` serves no synthetic data and collects nothing. It writes nothing to Google Cloud. Without
+`organizations` it needs no cloud access, no IAM grant and no database of its own.
+
+**Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes), on the **new backend system** and the
+**new frontend system** (a legacy application wires
+[`templates/frontend-wiring-legacy.tsx`](templates/frontend-wiring-legacy.tsx)), and **Node `^24.15.0 || ^26.13.0`**; `git`, and access
+to `github.com` from the machines that install; `<sha>`, the full commit of this repository you install (a commit of
+`master`, or the one of the pull request you were asked to try).
+
+**Before you install**, in the adopter's application:
+
+- **Backstage release.** `npx @backstage/create-app@0.9.5` (Backstage 1.58) makes an application that builds as it is.
+  On Backstage 1.57, new (`create-app@0.9.4`) or existing, add one line to the root `resolutions`:
+
+  ```json
+      "@backstage/cli": "0.37.0",
+  ```
+
+  Without it, `yarn build:all` or `yarn start` can stop, with or without this plugin, with `TypeError: Cannot read
+  properties of undefined (reading 'join')` at `cmd.path.join` in `CliInitializer`: the application resolved
+  `@backstage/cli-module-*` releases that the 0.36 CLI cannot load. Remove the line when you move to 1.58.
+- **`git`** is needed wherever `yarn install` runs, the image build included: in `packages/backend/Dockerfile` of a new
+  application, add `git ca-certificates` to the `apt-get install` line, else the image build stops (`spawn git ENOENT`).
+- **First install.** Yarn builds each package from its repository and prints nothing meanwhile: allow several minutes.
+
+1. In the **root** `package.json`, add these lines to `resolutions` (keep yours). The packages refer to each other by
+   version numbers that no registry has; without these lines `yarn install` fails on the first missing one. Leave out
+   the catalog module line if you do not install that module:
+
+```json
+  "resolutions": {
+    "@gcp-backstage/backstage-plugin-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-apigee-explorer-backend": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-backend&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-apigee-explorer-common": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-common&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer&commit=<sha>"
+  }
+```
+
+2. In `packages/backend/package.json`, add to `dependencies` (the second line only for the optional catalog module):
+
+```json
+    "@gcp-backstage/backstage-plugin-apigee-explorer-backend": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer-backend&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer&commit=<sha>"
+```
+
+3. In `packages/app/package.json`, add to `dependencies`:
+
+```json
+    "@gcp-backstage/backstage-plugin-apigee-explorer": "git+https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer.git#workspace=@gcp-backstage/backstage-plugin-apigee-explorer&commit=<sha>"
+```
+
+4. Wire the backend in `packages/backend/src/index.ts`, before `backend.start()`. A dependency alone loads nothing in
+   the backend (health then answers `404`):
+
+```ts
+backend.add(import('@gcp-backstage/backstage-plugin-apigee-explorer-backend'));
+// optional, off until apigeeExplorer.catalogProvider.enabled:
+backend.add(import('@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer'));
+```
+
+   The frontend needs no code when `app.packages` is `all` in your `app-config.yaml` (a new application has it);
+   otherwise add the default export of `@gcp-backstage/backstage-plugin-apigee-explorer` to the `features` of `createApp`.
+
+5. From the root: `yarn install`, then `yarn tsc`, `yarn build:all` and `yarn start`. Commit the `package.json` files,
+   `packages/backend/src/index.ts` and `yarn.lock`; a CI that runs `yarn install --immutable` then installs the same
+   commit.
+
+**To check it**, without any cloud access: with no `apigeeExplorer` section the backend logs one warning
+(`apigeeExplorer is not configured`) and starts; `apigeeExplorer: { demo: true }` in `app-config.yaml` removes the
+warning. The health route is public; the other routes need a signed-in caller and answer `401` without a token. With
+the guest sign-in of a new application, on your own machine:
+
+```bash
+TOKEN=$(curl -s http://localhost:7007/api/auth/guest/refresh | node -p 'JSON.parse(require("fs").readFileSync(0)).backstageIdentity.token')
+curl -s http://localhost:7007/api/apigee-explorer/v1/health                                   # {"status":"ok"}
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:7007/api/apigee-explorer/v1/status  # "status": ...
+```
+
+**To move to a newer commit**: replace `<sha>` in every line above, then run `yarn install`, `yarn tsc` and
+`yarn build:all`.
+
+| What you see | What to do |
+| --- | --- |
+| `yarn install`: a `@gcp-backstage/…` package is not found on the registry (`404`) | A line of step 1 is missing: add the one for the package the message names |
+| `yarn install`: `Packing … failed`, and in the log file Yarn names, `Node … does not satisfy …` | Install and build with a Node of the range above |
+| `yarn install`: `Packing … failed`, and in that log, `prepack-git: the build of … failed` | The errors are above that line; check the commit you pinned passed CI |
+| `yarn build:all` or `yarn start` stops with `Cannot read properties of undefined (reading 'join')` | See **Backstage release** above |
+
+**Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
+`github.com`, or company policy forbids dependencies built at install time.
 
 ## Phase 6. Verify
 

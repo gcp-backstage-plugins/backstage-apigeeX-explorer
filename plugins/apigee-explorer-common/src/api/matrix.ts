@@ -93,6 +93,11 @@ export interface Matrix {
   /** Copied from the snapshot: with `partial` the rows may be missing proxies, never read the matrix as complete. */
   coverage: SnapshotCoverage;
   unlisted: string[];
+  /**
+   * Environments that exist and that the snapshot did not read, columns or not: their cells say nothing and
+   * `revisionSkew` does not compare them. Sorted.
+   */
+  notCheckedEnvironments: string[];
   /** The columns, in the configured order; the cells of every row follow the same order. */
   environments: MatrixEnvironment[];
   organizationKeyValueMaps: string[];

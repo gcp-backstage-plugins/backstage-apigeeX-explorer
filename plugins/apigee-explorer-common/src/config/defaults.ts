@@ -22,7 +22,7 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
     desiredState: { frequencyMinutes: 30, timeoutMinutes: 10 },
     spaces: { frequencyMinutes: 30, timeoutMinutes: 10 },
   },
-  drift: { maxDesiredAgeHours: 48 },
+  drift: { maxDesiredAgeHours: 48, compareApiProducts: false },
   refresh: {
     enabled: false,
     minIntervalSeconds: 300,
@@ -31,6 +31,15 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
   },
   // Windows only: no rule and no exception class is built in (ADR 0004 §6).
   dormancy: { windows: [7, 30, 90] },
+  // Off: it writes entities into the catalog (ADR 0005 §3).
+  catalogProvider: {
+    enabled: false,
+    frequencyMinutes: 30,
+    emitUnassigned: false,
+    maxRemovalPercent: 20,
+  },
+  // Off: whoever writes a catalog entity would otherwise set one (ADR 0005).
+  annotations: { lifecycleExceptions: false },
 } as const;
 
 /**

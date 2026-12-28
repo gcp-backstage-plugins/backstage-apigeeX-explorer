@@ -19,7 +19,7 @@ const ROOT = path.resolve(__dirname, '../../../../fixtures/apigee');
 const DAY = 86_400_000;
 
 const KIND_NAMES =
-  /^(environments|apis|sharedflows|deployments|keyvaluemaps|targetservers|flowhooks|stats)\.(revisions\.)?(list|get)$/;
+  /^(environments|apiproducts|apis|sharedflows|deployments|keyvaluemaps|targetservers|flowhooks|stats)\.(revisions\.)?(list|get)$/;
 
 type Json = any; // fixture files are arbitrary JSON, checked by the schemas below
 
@@ -126,8 +126,9 @@ function selfTest(): string[] {
     if (/keyvaluemaps\/.+\/entries|\/entries/.test(p))
       problems.push(`${f.path}: reads KVM entries`);
     if (f.kind === 'stats.get') {
-      if (!p.endsWith('/stats/apiproxy'))
-        problems.push(`${f.path}: stats dimension must be apiproxy only`);
+      // the one dimension, or none: the total of the environment
+      if (!p.endsWith('/stats/apiproxy') && !p.endsWith('/stats/'))
+        problems.push(`${f.path}: stats dimension must be apiproxy or none`);
       if (query.timeUnit !== 'day')
         problems.push(`${f.path}: timeUnit must be day`);
       if (query.select !== 'sum(message_count),sum(is_error)')
@@ -299,8 +300,11 @@ describe('fixtures/apigee', () => {
       const problems: string[] = [];
       for (const c of dataset.cases) {
         if (c.category === 'drift') {
+          // an unknown comes from the partial inventory, or from a value Apigee does not report
           const pool =
-            c.value === 'unknown' ? partial.expectedFindings : findings;
+            c.value === 'unknown'
+              ? [...partial.expectedFindings, ...findings]
+              : findings;
           const hit = pool.find(
             (f: Json) =>
               f.kind === c.value &&
@@ -340,6 +344,21 @@ describe('fixtures/apigee', () => {
       const snapshot = normalizeSnapshot(rawOrganization(), dataset.now);
       expect(snapshot).toEqual(read('expected/snapshot.json'));
       expect(snapshot.coverage).toBe('complete');
+    });
+
+    // Read only behind `drift.compareApiProducts`: the snapshot above has none.
+    it('the expected API products are what the list normalises to', () => {
+      const file = dataset.files.find(
+        (f: Json) => f.kind === 'apiproducts.list',
+      );
+      const snapshot = normalizeSnapshot(
+        {
+          ...rawOrganization(),
+          apiProducts: { response: read(file.path), complete: true },
+        },
+        dataset.now,
+      );
+      expect(snapshot.apiProducts).toEqual(read('expected/api-products.json'));
     });
 
     it('a list that omits a proxy named by a deployment gives a partial snapshot', () => {
@@ -460,6 +479,7 @@ describe('fixtures/apigee', () => {
           override?: number,
         ): { status: string; rule?: string } => {
           if (run.status === 'failed') return { status: 'unknown' };
+          let held = false;
           for (const r of config.dormancy.rules) {
             if (
               skip === 'all' ||
@@ -477,14 +497,20 @@ describe('fixtures/apigee', () => {
                   matches(r, override) === true;
             // a grace period that cannot be checked (no deploy start time) leaves the rule undecided, never matched
             let grace: boolean | undefined = true;
-            if (r.minDeployedDays !== undefined)
-              grace = age === undefined ? undefined : age >= r.minDeployedDays;
+            // a "no call" rule also wants the proxy deployed for its whole window (dormancy.too-recent)
+            const needed =
+              r.maxRequests === undefined
+                ? r.minDeployedDays
+                : Math.max(r.windowDays, r.minDeployedDays ?? 0);
+            if (needed !== undefined)
+              grace = age === undefined ? undefined : age >= needed;
+            if (own && extra && grace === false) held = true;
             if (own === undefined) return { status: 'unknown', rule: r.id };
             if (own && extra && grace === undefined)
               return { status: 'unknown', rule: r.id };
             if (own && extra && grace) return { status: r.id };
           }
-          return { status: 'active' };
+          return { status: held ? 'unknown' : 'active' };
         };
         const base = evaluate([]);
         const withExc = applied
@@ -605,6 +631,14 @@ describe('fixtures/apigee', () => {
     const keyOf = (f: Json) =>
       [f.resourceType, f.scope ?? '', f.environment ?? '', f.name].join('|');
 
+    const deploymentAttributes = (d: Json): Record<string, unknown> =>
+      JSON.parse(
+        JSON.stringify({
+          revision: d.revision,
+          serviceAccount: d.serviceAccount,
+        }),
+      );
+
     /** What each side holds, as `key -> attributes`, derived from the snapshot and the declared state only. */
     function sides() {
       const obs = new Map<string, Record<string, unknown>>();
@@ -612,7 +646,12 @@ describe('fixtures/apigee', () => {
       const k = (rt: string, scope: string, env: string | null, name: string) =>
         [rt, scope, env ?? '', name].join('|');
       for (const d of snapshot.deployments) {
-        obs.set(k(d.kind, '', d.environment, d.name), { revision: d.revision });
+        obs.set(k(d.kind, '', d.environment, d.name), {
+          revision: d.revision,
+          ...(d.serviceAccount
+            ? { serviceAccount: d.serviceAccount }
+            : undefined),
+        });
       }
       for (const e of snapshot.environments) {
         for (const t of e.targetServers)
@@ -648,18 +687,12 @@ describe('fixtures/apigee', () => {
       for (const e of declared.environments as Json[]) {
         const env: string = e.name;
         for (const p of e.proxies) {
-          dec.set(
-            k('proxy', '', env, p.name),
-            p.revision === undefined ? {} : { revision: p.revision },
-          );
+          dec.set(k('proxy', '', env, p.name), deploymentAttributes(p));
           for (const m of p.keyValueMaps ?? [])
             dec.set(k('keyValueMap', 'proxy', env, `${p.name}/${m.name}`), {});
         }
         for (const s of e.sharedFlows)
-          dec.set(
-            k('sharedFlow', '', env, s.name),
-            s.revision === undefined ? {} : { revision: s.revision },
-          );
+          dec.set(k('sharedFlow', '', env, s.name), deploymentAttributes(s));
         for (const t of e.targetServers)
           dec.set(k('targetServer', '', env, t.name), flat(t));
         for (const h of e.flowHooks ?? [])
@@ -691,18 +724,28 @@ describe('fixtures/apigee', () => {
         const compared =
           f.resourceType === 'targetServer'
             ? TS_ATTRS
-            : ['revision', 'sharedFlow'];
+            : ['revision', 'serviceAccount', 'sharedFlow'];
         const declaredAttrs = d ? compared.filter(a => a in d) : [];
+        // a declared service account the deployment does not report cannot be compared
+        const unobserved =
+          o && d
+            ? declaredAttrs.filter(a => a === 'serviceAccount' && !(a in o))
+            : [];
+        // the order of the TLS protocols does not count (docs/DECISIONS.md, drift.tls-lists)
+        const written = (a: string, value: any) =>
+          JSON.stringify(a === 'tls.protocols' ? [...value].sort() : value);
         const differing =
           o && d
             ? declaredAttrs.filter(
-                a => JSON.stringify(o[a]) !== JSON.stringify(d[a]),
+                a =>
+                  !unobserved.includes(a) &&
+                  written(a, o[a]) !== written(a, d[a]),
               )
             : [];
         const comparedOf: Record<string, string[]> = {
           targetServer: TS_ATTRS,
-          proxy: ['revision'],
-          sharedFlow: ['revision'],
+          proxy: ['revision', 'serviceAccount'],
+          sharedFlow: ['revision', 'serviceAccount'],
           flowHook: ['sharedFlow'],
         };
         const notDeclared =
@@ -716,7 +759,16 @@ describe('fixtures/apigee', () => {
           excluded: 'true/false',
           'in-sync': 'true/true',
           changed: 'true/true',
+          unknown: 'true/true',
         };
+        if (
+          JSON.stringify(f.unobserved ?? []) !== JSON.stringify(unobserved) ||
+          (f.kind === 'unknown' && !unobserved.length)
+        ) {
+          problems.push(
+            `${label}: unobserved is ${f.unobserved}, not ${unobserved}`,
+          );
+        }
         if (state !== expectedState[f.kind]) {
           problems.push(
             `${label}: ${f.kind} but observed/declared is ${state}`,

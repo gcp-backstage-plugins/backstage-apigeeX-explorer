@@ -29,6 +29,8 @@ const SECTIONS: ConfigSection[] = [
   'refresh',
   'dormancy',
   'links',
+  'annotations',
+  'catalogProvider',
 ];
 const REFRESH_SCOPES: RefreshScope[] = [
   'inventory',
@@ -194,7 +196,7 @@ function readOrganizations(
     const p = `${path}[${i}]`;
     const o = r.object(item, p);
     if (!o) return;
-    r.keys(o, ['name', 'environments'], p);
+    r.keys(o, ['name', 'environments', 'desiredState'], p);
     let name: string | undefined;
     if (o.name === undefined) r.add(`${p}.name`, MISSING_HINT);
     else name = r.string(o.name, `${p}.name`);
@@ -551,7 +553,11 @@ export function readApigeeExplorerConfig(
       desiredState: { ...D.schedules.desiredState },
       spaces: { ...D.schedules.spaces },
     },
-    drift: { maxDesiredAgeHours: D.drift.maxDesiredAgeHours, exclusions: [] },
+    drift: {
+      maxDesiredAgeHours: D.drift.maxDesiredAgeHours,
+      compareApiProducts: D.drift.compareApiProducts,
+      exclusions: [],
+    },
     refresh: {
       enabled: D.refresh.enabled,
       minIntervalSeconds: D.refresh.minIntervalSeconds,
@@ -560,6 +566,8 @@ export function readApigeeExplorerConfig(
     },
     dormancy: { windows: [...D.dormancy.windows], rules: [], exceptions: {} },
     links: {},
+    annotations: { ...D.annotations },
+    catalogProvider: { ...D.catalogProvider },
   };
 
   const root = r.object(raw, ROOT);
@@ -628,6 +636,21 @@ export function readApigeeExplorerConfig(
   config.organizations = r.run('organizations', [], () =>
     readOrganizations(r, root.organizations, config.demo),
   );
+  // A drift setting written under the organisation: a mistake in one leaves the organisation and its inventory on.
+  const listed = Array.isArray(root.organizations) ? root.organizations : [];
+  listed.forEach((item, i) => {
+    if (!isObj(item) || item.desiredState === undefined) return;
+    const organization = config.organizations.find(o => o.name === item.name);
+    if (!organization) return;
+    const source = r.run('drift', undefined, () =>
+      readSource(
+        r,
+        item.desiredState,
+        `${ROOT}.organizations[${i}].desiredState`,
+      ),
+    );
+    if (source) organization.desiredState = source;
+  });
   // With `environments: all` somewhere the names are not known here: rule environments are not cross-checked.
   const envNames = new Set(
     config.organizations.some(o => o.environments === 'all')
@@ -641,7 +664,10 @@ export function readApigeeExplorerConfig(
     const p = `${ROOT}.sources`;
     const o = r.object(root.sources, p);
     if (!o) return out;
-    r.keys(o, ['spaces', 'desiredState'], p);
+    r.keys(o, ['spaces', 'desiredState', 'baseDir'], p);
+    if (o.baseDir !== undefined) {
+      out.baseDir = r.string(o.baseDir, `${p}.baseDir`);
+    }
     if (o.spaces !== undefined)
       out.spaces = readSource(r, o.spaces, `${p}.spaces`);
     if (o.desiredState !== undefined) {
@@ -689,7 +715,16 @@ export function readApigeeExplorerConfig(
     const p = `${ROOT}.drift`;
     const o = r.object(root.drift, p);
     if (!o) return out;
-    r.keys(o, ['maxDesiredAgeHours', 'exclusions'], p);
+    r.keys(o, ['maxDesiredAgeHours', 'compareApiProducts', 'exclusions'], p);
+    if (o.compareApiProducts !== undefined) {
+      if (typeof o.compareApiProducts === 'boolean')
+        out.compareApiProducts = o.compareApiProducts;
+      else
+        r.add(
+          `${p}.compareApiProducts`,
+          `must be a boolean (got ${describe(o.compareApiProducts)})`,
+        );
+    }
     if (o.maxDesiredAgeHours !== undefined) {
       out.maxDesiredAgeHours =
         r.int(o.maxDesiredAgeHours, `${p}.maxDesiredAgeHours`, 1) ??
@@ -775,6 +810,77 @@ export function readApigeeExplorerConfig(
 
   config.links = r.run('links', {}, () =>
     root.links === undefined ? {} : readLinks(r, root.links, `${ROOT}.links`),
+  );
+
+  config.annotations = r.run('annotations', config.annotations, () => {
+    const out: ApigeeExplorerConfig['annotations'] = { ...config.annotations };
+    if (root.annotations === undefined) return out;
+    const p = `${ROOT}.annotations`;
+    const o = r.object(root.annotations, p);
+    if (!o) return out;
+    r.keys(o, ['lifecycleExceptions'], p);
+    if (o.lifecycleExceptions !== undefined) {
+      if (typeof o.lifecycleExceptions === 'boolean')
+        out.lifecycleExceptions = o.lifecycleExceptions;
+      else
+        r.add(
+          `${p}.lifecycleExceptions`,
+          `must be a boolean (got ${describe(o.lifecycleExceptions)})`,
+        );
+    }
+    return out;
+  });
+
+  config.catalogProvider = r.run(
+    'catalogProvider',
+    config.catalogProvider,
+    () => {
+      const out: ApigeeExplorerConfig['catalogProvider'] = {
+        ...config.catalogProvider,
+      };
+      if (root.catalogProvider === undefined) return out;
+      const p = `${ROOT}.catalogProvider`;
+      const o = r.object(root.catalogProvider, p);
+      if (!o) return out;
+      r.keys(
+        o,
+        [
+          'enabled',
+          'frequencyMinutes',
+          'emitUnassigned',
+          'maxRemovalPercent',
+          'defaultOwner',
+        ],
+        p,
+      );
+      for (const k of ['enabled', 'emitUnassigned'] as const) {
+        const v = o[k];
+        if (typeof v === 'boolean') out[k] = v;
+        else if (v !== undefined) {
+          r.add(`${p}.${k}`, `must be a boolean (got ${describe(v)})`);
+        }
+      }
+      if (o.frequencyMinutes !== undefined) {
+        out.frequencyMinutes =
+          r.int(o.frequencyMinutes, `${p}.frequencyMinutes`, 1) ??
+          out.frequencyMinutes;
+      }
+      if (o.maxRemovalPercent !== undefined) {
+        out.maxRemovalPercent =
+          r.int(o.maxRemovalPercent, `${p}.maxRemovalPercent`, 0, 100) ??
+          out.maxRemovalPercent;
+      }
+      if (o.defaultOwner !== undefined) {
+        out.defaultOwner = r.string(o.defaultOwner, `${p}.defaultOwner`);
+      }
+      if (out.emitUnassigned && o.defaultOwner === undefined) {
+        r.add(
+          `${p}.defaultOwner`,
+          'is required with emitUnassigned: an entity has an owner',
+        );
+      }
+      return out;
+    },
   );
 
   const invalidSections = [

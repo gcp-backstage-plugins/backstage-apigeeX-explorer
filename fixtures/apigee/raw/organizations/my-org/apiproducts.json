@@ -1,0 +1,39 @@
+{
+  "apiProduct": [
+    {
+      "name": "shop-public",
+      "displayName": "Shop public",
+      "approvalType": "auto",
+      "environments": [
+        "env-prod"
+      ],
+      "proxies": [
+        "orders-api",
+        "catalog-api"
+      ],
+      "quota": "100",
+      "quotaInterval": "1",
+      "quotaTimeUnit": "minute"
+    },
+    {
+      "name": "shop-partner",
+      "displayName": "Shop partner",
+      "approvalType": "auto",
+      "environments": [
+        "env-test",
+        "env-prod"
+      ],
+      "proxies": [
+        "payments-api"
+      ],
+      "quota": "5000",
+      "quotaInterval": "1",
+      "quotaTimeUnit": "day"
+    },
+    {
+      "name": "shop-internal",
+      "displayName": "Shop internal",
+      "approvalType": "manual"
+    }
+  ]
+}

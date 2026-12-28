@@ -4,8 +4,8 @@ name: CI
 # in each, every step runs even if the previous one failed, so one run gives every finding. `scripts/local-check.sh` replays the same steps locally.
 # Nothing on a draft: it runs on the move to "Ready" (ready_for_review) and on pushes to master.
 # Division of work with harness.yml (do not pay twice): this file runs markdownlint, actionlint, the JSON and README
-# checks and the genericity guard; the `docs` job of harness.yml runs zizmor, links, decisions and job timeouts, the
-# `security` job SAST, SCA and secrets.
+# checks, the genericity guard and the check of relative links (on a push to master too); the `docs` job of harness.yml
+# runs zizmor, the operator decisions and the job timeouts on a pull request, the `security` job SAST, SCA and secrets.
 # The `node` job runs the Backstage yarn workspace: install, tsc, lint, test with coverage, build, generated-file checks.
 on:
   push:
@@ -53,7 +53,30 @@ jobs:
 
       - name: Workflows (actionlint)
         if: ${{ !cancelled() }}
-        run: actionlint -color
+        run: |
+          actionlint -color
+          actionlint -color templates/github-actions/*.yml
+
+      - name: Install Terraform 1.17.3 (release archive, sha256 verified)
+        if: ${{ !cancelled() }}
+        env:
+          TERRAFORM_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510  # terraform_1.17.3_SHA256SUMS
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/terraform.zip" https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
+          echo "$TERRAFORM_SHA256  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/terraform-bin"
+          unzip -q "$RUNNER_TEMP/terraform.zip" terraform -d "$RUNNER_TEMP/terraform-bin"
+          echo "$RUNNER_TEMP/terraform-bin" >> "$GITHUB_PATH"
+
+      - name: Terraform example (fmt, validate)
+        if: ${{ !cancelled() }}
+        working-directory: templates/terraform
+        env:
+          CHECKPOINT_DISABLE: '1'
+        run: |
+          terraform fmt -check -diff -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
 
       - name: JSON validity (schemas, settings)
         if: ${{ !cancelled() }}
@@ -73,11 +96,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 .harness/scripts/diagrams-render.py --check
 
+      - name: Documentation links (relative links and anchors)
+        if: ${{ !cancelled() }}
+        run: python3 .harness/scripts/doc-links.py
+
       # repo.genericity (docs/DECISIONS.md), ADR 0007 §9: no company-specific value; allow-list in scripts/
       - name: Genericity guard
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: python3 scripts/genericity-check.py
+
+      - name: CI templates (their scripts on synthetic data, GitLab schema)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ci-templates"
+          "$RUNNER_TEMP/ci-templates/bin/pip" install --quiet --require-hashes -r scripts/ci-templates/requirements.txt
+          "$RUNNER_TEMP/ci-templates/bin/python" -m unittest discover -s scripts/ci-templates -p 'test_*.py'
 
       - name: Genericity guard tests
         if: ${{ !cancelled() }}
@@ -94,6 +127,21 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    # Database tests run against a real PostgreSQL 16 (SUITE.md §3), never SQLite.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,3 +181,8 @@ jobs:
       - name: Generated files up to date
         if: ${{ !cancelled() }}
         run: yarn check:generated
+
+      # Every package still installs as a git dependency (HOW_TO_INTEGRATE.md › Install from GitHub).
+      - name: Packages installable from git
+        if: ${{ !cancelled() }}
+        run: yarn check:pack

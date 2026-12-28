@@ -19,6 +19,7 @@ fixtures/apigee/
   expected/
     snapshot.json           the expected normalised `ObservedSnapshot` (`src/model/types.ts`)
     usage-series.json       the expected `UsageSeries` and the state of each Analytics run
+    api-products.json       the expected API products, read only when their comparison is on
     usage.json              expected window totals, last call date and verdict per proxy and environment
     declared.json           what the adopter's IaC intends, a valid `desired-state` document
     drift.json              the expected finding of every observed or declared item
@@ -91,13 +92,14 @@ environments (a few not in production), in sync with the declared state and acti
 | `quarterly-reports-api` | prod | `exempt`: would be `dormant`, exception class `batch` skips that rule |
 | `retired-reports-api` | prod | `dormant`: the `batch` exception expired 29 days before `now` and no longer applies |
 | `flaky-api` | prod | `failing`: last 7 days over 100 requests with an error rate of 0.5 or more |
-| `new-api` | prod | `active` with no traffic: deployed 10 days (derived from `deployStartTime` and `now`), inside the grace period (`minDeployedDays`); ten explicit zero buckets |
+| `new-api` | prod | `unknown` (`too-recent:dead`) with no traffic: deployed 10 days (derived from `deployStartTime` and `now`), after the start of the period; ten explicit zero buckets |
 | `undeployed-api` | nowhere | listed by `apis.list`, deployed nowhere: every matrix cell is `absent` |
 | `sandbox-api` | dev | `excluded`: matches the exclusion in `dataset.illustrativeConfig.driftExclusions`, which carries a reason; for usage, `unknown`: 20 covered days, no traffic and a persisted last call 150 days ago, which is outside the window and no evidence, so not `dead` |
 | `internal-tools-api` | dev, test | `unknown` in dev: 20 covered days (all explicit zero buckets) cannot decide the 90-day rule; `unknown` in test (Analytics failed) |
 | `ratings-api` | prod | `exempt`: would be `dormant`; class `longview` adds a 90-day window in which the proxy has traffic, so the rule no longer matches (`windowDaysOverride`) |
 | `taxes-api` | prod | `exempt`: would be `dormant`; class `quiet` skips every rule (`skipRules: all`) |
 | `wishlists-api` | prod | `dormant`: its `lifecycleException` names a class that is not defined, a configuration warning that exempts nothing |
+| `legacy-orders-api`, `flaky-api` | prod | service account (drift): `changed` for the first, `unknown` for the second, which declares one that its deployment does not report; `orders-api` and `common-auth` are `in-sync` |
 | `tracking-api` | dev, test, prod | declared without `revision` in dev: `in-sync` with `revision` under `notDeclared` |
 
 Other resources: shared flows `common-auth` (all environments, also attached as the `PreProxyFlowHook` of `env-prod`),
@@ -122,9 +124,10 @@ the source, named "definition" below. "ADR" is a measurement recorded in ADR 000
 | Kind (`dataset.json`) | Request | Fields used | Source |
 |---|---|---|---|
 | `environments.list` | `organizations.environments.list` | JSON array of environment names | `organizations.environments/list` (response `ListValue`); element type: see "Unverified" |
+| `apiproducts.list` | `organizations.apiproducts.list` with `expand=true` | `apiProduct[]`: `name`, `displayName`, `approvalType`, `environments[]`, `proxies[]`, `quota`, `quotaInterval`, `quotaTimeUnit` | `organizations.apiproducts/list`, `organizations.apiproducts` (`ApiProduct`); an omitted list is empty |
 | `apis.list` | `organizations.apis.list` with `includeRevisions`, `includeMetaData` | `proxies[]`: `name`, `revision[]`, `latestRevisionId`, `metaData.createdAt`, `metaData.lastModifiedAt`, `readOnly`, `apiProxyType` | `organizations.apis/list` (`ListApiProxiesResponse`), `organizations.apis` (`ApiProxy`); `EntityMetadata`: definition |
 | `sharedflows.list` | `organizations.sharedflows.list` | `sharedFlows[]`: `name`, `revision[]`, `latestRevisionId`, `metaData.createdAt`, `metaData.lastModifiedAt` | `organizations.sharedflows/list`; `SharedFlow`: definition |
-| `deployments.list` | `organizations.deployments.list`, without and with `sharedFlows=true` | `deployments[]`: `environment`, `apiProxy`, `revision`, `deployStartTime` (epoch milliseconds as an int64 string), `proxyDeploymentType` | `organizations.deployments/list` (parameters); `ListDeploymentsResponse` and `Deployment`: definition; observed shape: ADR 0003, M7 |
+| `deployments.list` | `organizations.deployments.list`, without and with `sharedFlows=true` | `deployments[]`: `environment`, `apiProxy`, `revision`, `deployStartTime` (epoch milliseconds as an int64 string), `proxyDeploymentType`, `serviceAccount` (a few items; whether a listing returns it is unverified, ADR 0003) | `organizations.deployments/list` (parameters); `ListDeploymentsResponse` and `Deployment`: definition; observed shape: ADR 0003, M7 |
 | `apis.revisions.get` | `organizations.apis.revisions.get` | `name`, `revision`, `displayName`, `createdAt`, `lastModifiedAt`, `basepaths[]`, `policies[]`, `sharedFlows[]`, `targetServers[]`, `type` | `organizations.apis.revisions` (`ApiProxyRevision`) |
 | `keyvaluemaps.list` | `organizations.keyvaluemaps.list`, `organizations.environments.keyvaluemaps.list`, `organizations.apis.keyvaluemaps.list` | JSON array of map names | `organizations.environments.keyvaluemaps/list` (`ListValue`); the three scopes: ADR 0003 table; element type: see "Unverified" |
 | `targetservers.list` | `organizations.environments.targetservers.list` | JSON array of names | `organizations.environments.targetservers/list` ("as a JSON array", `ListValue`) |
@@ -132,6 +135,12 @@ the source, named "definition" below. "ADR" is a measurement recorded in ADR 000
 | `flowhooks.list` | `organizations.environments.flowhooks.list` | the four hook point names, which the page states it "always returns" | `organizations.environments.flowhooks/list`; ADR 0003, M7 |
 | `flowhooks.get` | `organizations.environments.flowhooks.get` | `flowHookPoint`, `continueOnError`, `sharedFlow` (absent when nothing is attached) | `organizations.environments.flowhooks` (`FlowHook`); ADR 0003, M7 |
 | `stats.get` | `organizations.environments.stats.get`, dimension `apiproxy` | `environments[].name`, `dimensions[].name`, `dimensions[].individualNames[]`, `dimensions[].metrics[]` with `name` and `values[]` of `{ timestamp, value }` | `organizations.environments.stats` (`Stats`, `EnvironmentStats`, `DimensionMetric`, `Metric`) and `organizations.environments.stats/get` (query parameters, `timeRange` example `04/15/2017 00:00~05/15/2017 23:59`); `Metric` value formats and the example bucket `{ "timestamp": 1548997200000, "value": "0.0" }`: the `Metric` description of the definition, also shown on the stats resource page |
+
+The `apiproxy.end.json` files answer the one request the client sends after a page (`offset` = the rows received): an
+environment with no dimension. What an empty page looks like is not documented (Unverified, item 5).
+
+The `total.json` files are the total of each environment, asked without a dimension over the days that were over: the
+sums of the recorded rows.
 
 Metric names `sum(message_count)` and `sum(is_error)` are those of ADR 0003 section 3; the Analytics reference is
 `https://docs.cloud.google.com/apigee/docs/api-platform/analytics/analytics-reference`.

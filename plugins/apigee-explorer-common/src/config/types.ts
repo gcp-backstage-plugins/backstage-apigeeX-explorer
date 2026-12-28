@@ -20,7 +20,9 @@ export type ConfigSection =
   | 'drift'
   | 'refresh'
   | 'dormancy'
-  | 'links';
+  | 'links'
+  | 'annotations'
+  | 'catalogProvider';
 
 /**
  * One validation failure: the exact configuration key and what is allowed there.
@@ -45,6 +47,11 @@ export interface ConfigIssue {
 export interface OrganizationConfig {
   name: string;
   environments: string[] | 'all';
+  /**
+   * The desired state of this organisation. With one organisation, `sources.desiredState` is used when this is absent;
+   * with several, only this.
+   */
+  desiredState?: SourceConfig;
 }
 
 /**
@@ -133,7 +140,12 @@ export interface ApigeeExplorerConfig {
     rateLimits: { managementPerMinute: number; analyticsPerMinute: number };
   };
   organizations: OrganizationConfig[];
-  sources: { spaces?: SourceConfig; desiredState?: SourceConfig };
+  sources: {
+    spaces?: SourceConfig;
+    desiredState?: SourceConfig;
+    /** Directory a `path` source must stay in; absent: the working directory of the backend. */
+    baseDir?: string;
+  };
   allowedFetchHosts: string[];
   schedules: {
     inventory: ScheduleConfig;
@@ -141,7 +153,12 @@ export interface ApigeeExplorerConfig {
     desiredState: ScheduleConfig;
     spaces: ScheduleConfig;
   };
-  drift: { maxDesiredAgeHours: number; exclusions: DriftExclusion[] };
+  drift: {
+    maxDesiredAgeHours: number;
+    /** Compare API products too (decision `drift.api-products`). Off by default. */
+    compareApiProducts: boolean;
+    exclusions: DriftExclusion[];
+  };
   refresh: {
     enabled: boolean;
     minIntervalSeconds: number;
@@ -154,6 +171,20 @@ export interface ApigeeExplorerConfig {
     exceptions: Record<string, DormancyException>;
   };
   links: Record<string, string>;
+  /** The optional EntityProvider of the catalog module (ADR 0005 §3). */
+  catalogProvider: {
+    enabled: boolean;
+    frequencyMinutes: number;
+    emitUnassigned: boolean;
+    /** The share of its entities one reading may remove; 100 removes any. */
+    maxRemovalPercent: number;
+    /** The owner of the proxies in no Space, needed with `emitUnassigned`. */
+    defaultOwner?: string;
+  };
+  annotations: {
+    /** Whether a lifecycle exception set by a catalog annotation is taken. */
+    lifecycleExceptions: boolean;
+  };
 }
 
 /**

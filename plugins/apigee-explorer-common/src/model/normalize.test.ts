@@ -67,6 +67,26 @@ describe('normalizeSnapshot deployments', () => {
   });
 });
 
+describe('normalizeSnapshot environments not checked', () => {
+  it('lists the environments a deployment names and that were not read', () => {
+    const raw = base([
+      { environment: 'env-prod', apiProxy: 'orders-api', revision: '1' },
+      { environment: 'env-dev', apiProxy: 'orders-api', revision: '1' },
+    ]);
+    raw.environments = [
+      {
+        environment: 'env-dev',
+        targetServers: [],
+        flowHooks: [],
+        keyValueMaps: [],
+      },
+    ];
+    expect(normalizeSnapshot(raw, NOW).notCheckedEnvironments).toEqual([
+      'env-prod',
+    ]);
+  });
+});
+
 describe('normalizeUsage', () => {
   const stats = (count: Array<[number, string]>): RawStats => ({
     environments: [

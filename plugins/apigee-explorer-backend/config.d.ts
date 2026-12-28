@@ -7,7 +7,7 @@ export interface Config {
    * Merging config files: objects merge deeply; a list (`organizations`, `rules`, ...) from a later file replaces
    * the whole list of an earlier one, so define a list in one file only (ADR 0007 §6).
    *
-   * Without this section the plugin starts and logs one warning (the API status arrives with LOT-011).
+   * Without this section the plugin starts and logs one warning (`GET /v1/status` says `not-configured`).
    */
   apigeeExplorer?: {
     /**
@@ -53,10 +53,24 @@ export interface Config {
       name: string;
       /** Environment names, at least one, in column order; or the string "all", an explicit opt-in. */
       environments: string[] | 'all';
+      /**
+       * The desired state of this organisation: exactly one of `url` or `path`, under the rules of `sources`. With one
+       * organisation `sources.desiredState` is enough; with several, each needs its own.
+       */
+      desiredState?: { url?: string; path?: string };
     }>;
 
-    /** Where the two contract documents are read from: exactly one of `url` or `path` each. */
+    /**
+     * Where the two contract documents are read from: exactly one of `url` or `path` each. A `url` must be https, on
+     * a host of `allowedFetchHosts`, and readable by Backstage's URL reader (an integration, or
+     * `backend.reading.allow`).
+     */
     sources?: {
+      /**
+       * Directory a `path` source must stay in, symbolic links resolved. A relative `path` starts from it. Default:
+       * the working directory of the backend.
+       */
+      baseDir?: string;
       spaces?: { url?: string; path?: string };
       desiredState?: { url?: string; path?: string };
     };
@@ -84,6 +98,7 @@ export interface Config {
         /** @default 10 */
         timeoutMinutes?: number;
       };
+      /** The Spaces sources: `spaces.json` and the catalog annotations. */
       spaces?: {
         /** @default 30 */
         frequencyMinutes?: number;
@@ -99,6 +114,12 @@ export interface Config {
        * @default 48
        */
       maxDesiredAgeHours?: number;
+      /**
+       * Compare API products with the `apiProducts` of the desired state. Off: they are neither read nor reported.
+       * On: the inventory collector reads them (`apigee.apiproducts.list` on the organisation).
+       * @default false
+       */
+      compareApiProducts?: boolean;
       /**
        * Explicit exclusions; each needs a `reason` and exactly one of `name` or `pattern`. A pattern that matches
        * everything (`*`) also needs `acknowledgeAll: true`. Define the whole list in one file.
@@ -172,6 +193,39 @@ export interface Config {
      */
     links?: {
       [name: string]: string;
+    };
+
+    /**
+     * The optional EntityProvider of the catalog module: a System per Space of spaces.json and a Resource per proxy of
+     * it. Leave it off when your catalog already has an entity per proxy.
+     */
+    catalogProvider?: {
+      /** @default false */
+      enabled?: boolean;
+      /** @default 30 */
+      frequencyMinutes?: number;
+      /**
+       * Emit the proxies in no Space too.
+       * @default false
+       */
+      emitUnassigned?: boolean;
+      /**
+       * The share of its entities one reading may remove, in percent; 100 removes any, the last one included.
+       * @default 20
+       */
+      maxRemovalPercent?: number;
+      /** Their owner, an entity reference; required with `emitUnassigned`. */
+      defaultOwner?: string;
+    };
+
+    /** The catalog annotations the backend reads (ADR 0005). */
+    annotations?: {
+      /**
+       * Take the lifecycle exceptions set by annotation. Turn it on only if you trust everyone who can write a
+       * catalog entity. When on, one applies only to a proxy placed in the Space of its entity.
+       * @default false
+       */
+      lifecycleExceptions?: boolean;
     };
   };
 }

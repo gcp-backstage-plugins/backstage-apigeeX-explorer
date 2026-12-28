@@ -445,6 +445,7 @@
       "environment": "env-prod",
       "apiProxy": "orders-api",
       "revision": "6",
+      "serviceAccount": "projects/-/serviceAccounts/<service-account-email>",
       "deployStartTime": "1785672000000",
       "proxyDeploymentType": "EXTENSIBLE"
     },
@@ -466,6 +467,7 @@
       "environment": "env-prod",
       "apiProxy": "legacy-orders-api",
       "revision": "12",
+      "serviceAccount": "projects/-/serviceAccounts/<other-service-account-email>",
       "deployStartTime": "1761480000000",
       "proxyDeploymentType": "EXTENSIBLE"
     },

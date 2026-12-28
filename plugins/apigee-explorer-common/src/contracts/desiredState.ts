@@ -23,6 +23,9 @@ const compared = (what: string) => `${what} ${EXACT} ${OPTIONAL}`;
 const comparedList = (what: string) =>
   `${what} Compared element by element, order included, by exact match with the value observed in Apigee. ${OPTIONAL}`;
 
+const unorderedList = (what: string) =>
+  `${what} Compared by exact match with the value observed in Apigee, order ignored. ${OPTIONAL}`;
+
 function keyValueMaps(scope: string) {
   return z
     .array(
@@ -36,6 +39,82 @@ function keyValueMaps(scope: string) {
       description: `Key value maps of ${scope}, by name. Optional: when the array is omitted none of its items is compared, but a map observed in Apigee and absent from the document is still reported as unmanaged unless excluded in the plugin configuration.`,
     });
 }
+
+const productField = (what: string) => compared(`${what}`);
+
+const comparedSet = (what: string) =>
+  `${what} Compared as a set: the order and a repeated name mean nothing; each name by exact match. ${OPTIONAL}`;
+
+const apiProductSchema = z.strictObject({
+  name: text(
+    'Internal name of the API product (`ApiProduct.name`, not the display name), listed once. Compared by presence.',
+  ),
+  displayName: z
+    .string()
+    .min(1)
+    .meta({ description: productField('Display name (`displayName`).') })
+    .optional(),
+  approvalType: z
+    .string()
+    .min(1)
+    .meta({
+      description: productField(
+        'How API keys are approved (`approvalType`), as Apigee spells it, for example `auto` or `manual`.',
+      ),
+    })
+    .optional(),
+  environments: z
+    .array(z.string().min(1))
+    .meta({
+      description: comparedSet(
+        'Environments the product is bound to (`environments`).',
+      ),
+    })
+    .optional(),
+  proxies: z
+    .array(z.string().min(1))
+    .meta({
+      description: comparedSet(
+        'API proxies the product is bound to (`proxies`). The proxies named in operation groups are not this field and are not compared.',
+      ),
+    })
+    .optional(),
+  quota: z
+    .strictObject({
+      limit: z
+        .string()
+        .min(1)
+        .meta({
+          description: productField(
+            'Requests allowed per app and interval (`quota`), a string as Apigee types it.',
+          ),
+        })
+        .optional(),
+      interval: z
+        .string()
+        .min(1)
+        .meta({
+          description: productField(
+            'Number of time units of the quota interval (`quotaInterval`), a string.',
+          ),
+        })
+        .optional(),
+      timeUnit: z
+        .string()
+        .min(1)
+        .meta({
+          description: productField(
+            'Time unit of the quota interval (`quotaTimeUnit`): `minute`, `hour`, `day` or `month`.',
+          ),
+        })
+        .optional(),
+    })
+    .meta({
+      description:
+        'Quota set on the product itself. Quotas of operation groups are not compared.',
+    })
+    .optional(),
+});
 
 const tlsSchema = z
   .strictObject({
@@ -72,7 +151,9 @@ const tlsSchema = z
     protocols: z
       .array(z.string().min(1))
       .meta({
-        description: comparedList('TLS versions to use (`sSLInfo.protocols`).'),
+        description: unorderedList(
+          'TLS versions to use (`sSLInfo.protocols`).',
+        ),
       })
       .optional(),
     ciphers: z
@@ -197,6 +278,15 @@ const flowHookSchema = z.strictObject({
     .optional(),
 });
 
+const serviceAccount = (what: string) =>
+  z
+    .string()
+    .min(1)
+    .meta({
+      description: `Since schema 1.1. Service account the deployment of ${what} runs as (\`Deployment.serviceAccount\`): the bare e-mail or \`projects/-/serviceAccounts/<email>\`, the same account either way. Compared by exact match of the e-mail once that exact prefix is removed (case-sensitive, no trimming); a resource name that names a project is a difference. Optional: when omitted it is not managed (not compared, never a deviation). A declared account that Apigee does not report is shown as unknown, never as in sync.`,
+    })
+    .optional();
+
 const proxySchema = z.strictObject({
   name: text(
     'Name of the API proxy. Compared by presence of a deployment in the environment.',
@@ -208,6 +298,7 @@ const proxySchema = z.strictObject({
       description: compared('Deployed revision of the proxy, for example `3`.'),
     })
     .optional(),
+  serviceAccount: serviceAccount('the proxy'),
   sourceUrl: httpUrl(
     'Link to the declaration of this proxy in your IaC repository (http or https), shown as the "IaC source" action link. Informational: never compared.',
   ).optional(),
@@ -227,6 +318,7 @@ const sharedFlowSchema = z.strictObject({
       ),
     })
     .optional(),
+  serviceAccount: serviceAccount('the shared flow'),
 });
 
 const environmentSchema = z.strictObject({
@@ -320,7 +412,7 @@ export const desiredStateSchema = z
           )
           .meta({
             description:
-              'Kinds of resources your export says it covers: proxy, sharedFlow, targetServer, flowHook, keyValueMap.',
+              'Kinds of resources your export says it covers: proxy, sharedFlow, targetServer, flowHook, keyValueMap, apiProduct (since schema 1.1).',
           })
           .optional(),
       })
@@ -330,6 +422,13 @@ export const desiredStateSchema = z
       })
       .optional(),
     keyValueMaps: keyValueMaps('the organization').optional(),
+    apiProducts: z
+      .array(apiProductSchema)
+      .meta({
+        description:
+          'Since schema 1.1. API products of the organization. Compared only when the plugin configuration sets `apigeeExplorer.drift.compareApiProducts` (off by default); a product observed in Apigee and not listed here is then reported as unmanaged unless excluded.',
+      })
+      .optional(),
     environments: z.array(environmentSchema).meta({
       description:
         'The environments the document describes, each listed once. Declare what your IaC manages and nothing it cannot back.',
@@ -358,6 +457,13 @@ export const desiredStateSchema = z
       ['keyValueMaps'],
       'name',
       'key value map name',
+    );
+    reportDuplicates(
+      ctx,
+      doc.apiProducts,
+      ['apiProducts'],
+      'name',
+      'API product name',
     );
     if (!Array.isArray(doc.environments)) return;
     doc.environments.forEach((env, e) => {
@@ -414,7 +520,7 @@ export const desiredStateSchema = z
   .meta({
     title: 'Apigee Explorer desired state',
     description:
-      'The desired state of an Apigee X organization, as your IaC intends it, exported by your CI. The plugin compares it with what runs in Apigee, by exact match, and reports every gap as drift. Required: the document header, the organization, the environment names and the identity of each resource. Every other attribute and every array is optional, and an omitted attribute is not managed: it is not compared and is never a deviation. A resource observed in Apigee and absent from the document is still reported as unmanaged (a deviation) unless the plugin configuration excludes it. Unknown properties are rejected, so that a typo fails in your CI. Not expressible in JSON Schema, enforced by the reader and the validation CLI: an environment is listed once, and within one environment each proxy name, shared flow name, target server name, key value map name (per scope) and flow hook point is listed once, compared exactly.',
+      'The desired state of an Apigee X organization, as your IaC intends it, exported by your CI. The plugin compares it with what runs in Apigee, by exact match, and reports every gap as drift. Required: the document header, the organization, the environment names and the identity of each resource. Every other attribute and every array is optional, and an omitted attribute is not managed: it is not compared and is never a deviation. A resource observed in Apigee and absent from the document is still reported as unmanaged (a deviation) unless the plugin configuration excludes it. Unknown properties are rejected, so that a typo fails in your CI. Not expressible in JSON Schema, enforced by the reader and the validation CLI: an environment is listed once, and within one environment each proxy name, shared flow name, target server name, key value map name (per scope) and flow hook point is listed once, compared exactly, and an API product name is listed once in the organization.',
   });
 
 /**

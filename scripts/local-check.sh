@@ -144,8 +144,17 @@ step "Markdown (tables, anchors)" "npx" "*.md */*.md */*/*.md .markdownlint-cli2
 npx --yes markdownlint-cli2@0.18.1
 CMD
 
-step "Workflows (actionlint)" "actionlint" ".github/workflows/*" <<'CMD'
+step "Workflows (actionlint)" "actionlint" ".github/workflows/* templates/github-actions/*" <<'CMD'
 actionlint -color
+actionlint templates/github-actions/*.yml
+CMD
+
+step "Terraform example (fmt, validate)" "terraform" "templates/terraform/* templates/terraform/.terraform.lock.hcl" <<'CMD'
+cd templates/terraform
+export CHECKPOINT_DISABLE=1
+terraform fmt -check -diff -recursive
+terraform init -backend=false -input=false -lockfile=readonly
+terraform validate
 CMD
 
 step "JSON validity (schemas, settings)" "jq" "schemas/* .github/*.json .harness/config.json" <<'CMD'
@@ -169,7 +178,12 @@ step "Genericity guard" "python3 git" "" <<'CMD'
 python3 scripts/genericity-check.py
 CMD
 
-step "Genericity guard tests" "python3" "scripts/*.py scripts/*.sh scripts/tests/* .github/dependabot.yml" <<'CMD'
+step "CI templates (their scripts on synthetic data, GitLab schema)" "python3" "templates/* schemas/* scripts/ci-templates/*" <<'CMD'
+python3 -c 'import check_jsonschema' 2>/dev/null || { echo "pip install --require-hashes -r scripts/ci-templates/requirements.txt" >&2; exit 75; }
+python3 -m unittest discover -s scripts/ci-templates -p 'test_*.py'
+CMD
+
+step "Genericity guard tests" "python3" "scripts/*.py scripts/*.sh scripts/tests/* .github/dependabot.yml docs/iam-permissions.md" <<'CMD'
 python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 CMD
 
@@ -204,6 +218,11 @@ yarn lint || rc=1
 yarn test --coverage || rc=1
 yarn build || rc=1
 yarn check:generated || rc=1
+yarn check:pack || rc=1
+if [ "$rc" = 0 ] && [ -z "${BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING:-}" ]; then
+  echo "database tests skipped: set BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING (CONTRIBUTING.md)"
+  exit 75
+fi
 exit "$rc"
 CMD
 

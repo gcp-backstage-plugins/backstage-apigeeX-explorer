@@ -78,6 +78,34 @@ const spaceSchema = z.strictObject({
         'Patterns that add proxies to this Space (`*` is the only wildcard, see each pattern). A proxy matched by the patterns of two Spaces, or named in two Spaces, is reported as a conflict by the resolver and assigned to neither.',
     })
     .optional(),
+  allowedEnvironments: z
+    .array(
+      z.string().min(1, { error: 'must not be empty' }).meta({
+        description:
+          'Name of an Apigee environment, as in Apigee (case-sensitive).',
+      }),
+    )
+    .min(1, {
+      error: 'must not be empty: leave the property out for no restriction',
+    })
+    .superRefine((names, ctx) => {
+      names.forEach((name, index) => {
+        const first = names.indexOf(name);
+        if (first === index) return;
+        ctx.addIssue({
+          code: 'custom',
+          path: [index],
+          message: `duplicate environment name: also at position ${first}`,
+        });
+      });
+    })
+    .meta({
+      description:
+        'Since schema 1.1. Environments the API proxies of this Space may be deployed in: each deployment of one of them in another environment is reported. Optional: without it there is no restriction. Not evaluated for a proxy in a conflict between Spaces.',
+      // Zod emits no `uniqueItems` of its own; the refinement above is its reader-side twin.
+      uniqueItems: true,
+    })
+    .optional(),
 });
 
 /**

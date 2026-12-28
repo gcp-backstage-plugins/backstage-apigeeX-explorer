@@ -440,6 +440,7 @@ describe('empty and partial snapshots', () => {
       collectedAt: '2026-11-30T12:00:00.000Z',
       coverage: 'complete',
       unlisted: [],
+      notCheckedEnvironments: [...ENVS].sort(),
       environments: ENVS.map(name => ({ name, collected: false })),
       organizationKeyValueMaps: [],
       rows: [],
@@ -708,5 +709,25 @@ describe('performance', () => {
       return reads() / (s.deployments.length + s.proxies.length);
     };
     expect(perItem(4000)).toBeLessThanOrEqual(perItem(500) * 1.5);
+  });
+});
+
+describe('buildMatrix, environments that were not checked', () => {
+  it('lists the environments known and not observed: of the snapshot, of its deployments and of the columns', () => {
+    const matrix = buildMatrix(
+      {
+        ...empty,
+        notCheckedEnvironments: ['env-prod'],
+        deployments: [
+          { kind: 'proxy', name: 'p', environment: 'env-x', revision: '1' },
+        ],
+      },
+      ['env-column'],
+    );
+    expect(matrix.notCheckedEnvironments).toEqual([
+      'env-column',
+      'env-prod',
+      'env-x',
+    ]);
   });
 });

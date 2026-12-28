@@ -12,7 +12,8 @@ export const FLOW_HOOK_POINTS = [
 ] as const;
 
 /**
- * The attributes the drift engine compares, per resource of an environment: the table of ADR 0004 section 5, the
+ * The attributes the drift engine compares, per resource of an environment (API products: of the organisation, and
+ * only behind `apigeeExplorer.drift.compareApiProducts`): the table of ADR 0004 section 5, the
  * single source for the contract (a test lists the schema's leaf properties against it) and for the engine
  * (LOT-018). Presence of the resource (its `identity`) is always compared; `attributes` are compared by exact match
  * when the document declares them, and an omitted attribute is not managed (never a deviation). Key value maps are
@@ -21,11 +22,15 @@ export const FLOW_HOOK_POINTS = [
  * @public
  */
 export const DESIRED_STATE_COMPARED_RESOURCES = {
-  proxy: { collection: 'proxies', identity: 'name', attributes: ['revision'] },
+  proxy: {
+    collection: 'proxies',
+    identity: 'name',
+    attributes: ['revision', 'serviceAccount'],
+  },
   sharedFlow: {
     collection: 'sharedFlows',
     identity: 'name',
-    attributes: ['revision'],
+    attributes: ['revision', 'serviceAccount'],
   },
   targetServer: {
     collection: 'targetServers',
@@ -54,6 +59,19 @@ export const DESIRED_STATE_COMPARED_RESOURCES = {
     attributes: ['sharedFlow'],
   },
   keyValueMap: { collection: 'keyValueMaps', identity: 'name', attributes: [] },
+  apiProduct: {
+    collection: 'apiProducts',
+    identity: 'name',
+    attributes: [
+      'displayName',
+      'approvalType',
+      'environments',
+      'proxies',
+      'quota.limit',
+      'quota.interval',
+      'quota.timeUnit',
+    ],
+  },
 } as const satisfies Record<
   string,
   { collection: string; identity: string; attributes: readonly string[] }

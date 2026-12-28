@@ -1,0 +1,87 @@
+/**
+ * The card of an entity that names API proxies. It names them and says when the explorer cannot be read; what each
+ * proxy runs where comes with LOT-015 (issue #24).
+ */
+import { useApi } from '@backstage/core-plugin-api';
+import {
+  Card,
+  CardBody,
+  CardHeader,
+  Flex,
+  Skeleton,
+  Text,
+} from '@backstage/ui';
+import { useCallback } from 'react';
+import { ApigeeApiError, apigeeExplorerApiRef } from '../api';
+import { CardDrift } from './Drift/CardDrift';
+import { LoadError } from './LoadError';
+import { useLoad } from './useLoad';
+
+const noDrift = (status: string) =>
+  status === 'ok'
+    ? 'No desired state is configured: not checked.'
+    : 'Not checked: the inventory is not available.';
+
+export function ProxyCard(props: {
+  proxyNames: string[];
+  organization?: string;
+}) {
+  const api = useApi(apigeeExplorerApiRef);
+  const { proxyNames, organization } = props;
+  const names = proxyNames.join('\n');
+  const read = useCallback(async () => {
+    await api.getStatus();
+    return Promise.all(
+      names.split('\n').map(name =>
+        api.getProxy(name, { organization }).then(
+          answer => ({
+            name,
+            drift: answer.drift,
+            // Why there is no comparison to show: never silent, which would read as "matches".
+            why: answer.drift ? undefined : noDrift(answer.status),
+          }),
+          error => ({
+            name,
+            drift: undefined,
+            why:
+              error instanceof ApigeeApiError && error.status === 404
+                ? 'Not in the inventory of Apigee: not checked against the desired state.'
+                : 'Whether it differs from the desired state could not be read.',
+          }),
+        ),
+      ),
+    );
+  }, [api, names, organization]);
+  const { loading, data, error, reload } = useLoad(read);
+  return (
+    <Card>
+      <CardHeader>
+        <Text as="h2" variant="title-x-small" weight="bold">
+          Apigee API proxies
+        </Text>
+      </CardHeader>
+      <CardBody>
+        <Flex direction="column" gap="2">
+          {loading ? <Skeleton width="100%" height={24} /> : null}
+          {error ? <LoadError error={error} onRetry={reload} /> : null}
+          <ul>
+            {proxyNames.map(name => {
+              const proxy = data?.find(p => p.name === name);
+              return (
+                <li key={name} style={{ overflowWrap: 'anywhere' }}>
+                  <Text>{name}</Text>
+                  {proxy?.drift ? <CardDrift drift={proxy.drift} /> : null}
+                  {proxy?.why ? (
+                    <div>
+                      <Text>{proxy.why}</Text>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Flex>
+      </CardBody>
+    </Card>
+  );
+}

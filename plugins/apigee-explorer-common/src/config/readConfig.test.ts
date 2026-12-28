@@ -51,7 +51,11 @@ describe('readApigeeExplorerConfig', () => {
         desiredState: { frequencyMinutes: 30, timeoutMinutes: 10 },
         spaces: { frequencyMinutes: 30, timeoutMinutes: 10 },
       },
-      drift: { maxDesiredAgeHours: 48, exclusions: [] },
+      drift: {
+        maxDesiredAgeHours: 48,
+        compareApiProducts: false,
+        exclusions: [],
+      },
       refresh: {
         enabled: false,
         minIntervalSeconds: 300,
@@ -60,6 +64,13 @@ describe('readApigeeExplorerConfig', () => {
       },
       dormancy: { windows: [7, 30, 90], rules: [], exceptions: {} },
       links: {},
+      catalogProvider: {
+        enabled: false,
+        frequencyMinutes: 30,
+        emitUnassigned: false,
+        maxRemovalPercent: 20,
+      },
+      annotations: { lifecycleExceptions: false },
     });
   });
 
@@ -764,5 +775,141 @@ describe('readApigeeExplorerConfig', () => {
         issues.find(i => i.path === `${ROOT}.allowedFetchHosts[1]`)?.message,
       ).toContain('host name');
     });
+  });
+});
+
+describe('apigeeExplorer.annotations', () => {
+  const readWith = (annotations?: unknown) => {
+    const result = readApigeeExplorerConfig({
+      organizations: [{ name: 'demo-org', environments: ['env-a'] }],
+      ...(annotations === undefined ? {} : { annotations }),
+    });
+    if (!result.configured) throw new Error('not configured');
+    return result;
+  };
+
+  it('does not accept exceptions of annotations unless told to', () => {
+    expect(readWith().config.annotations.lifecycleExceptions).toBe(false);
+    expect(readWith({}).config.annotations.lifecycleExceptions).toBe(false);
+    expect(
+      readWith({ lifecycleExceptions: true }).config.annotations
+        .lifecycleExceptions,
+    ).toBe(true);
+  });
+
+  it.each(['yes', 'true', 1, null, []])(
+    'refuses %p, which is not a boolean, and stays off',
+    value => {
+      const result = readWith({ lifecycleExceptions: value });
+
+      expect(result.config.annotations.lifecycleExceptions).toBe(false);
+      expect(result.issues.map(i => i.path)).toEqual([
+        'apigeeExplorer.annotations.lifecycleExceptions',
+      ]);
+      expect(result.invalidSections).toEqual(['annotations']);
+    },
+  );
+});
+
+describe('drift.compareApiProducts', () => {
+  const readDrift = (drift: object) => {
+    const result = readApigeeExplorerConfig({
+      organizations: [{ name: 'my-org', environments: ['env-a'] }],
+      drift,
+    });
+    if (!result.configured) throw new Error('not configured');
+    return result;
+  };
+
+  it('is off by default and read when set', () => {
+    expect(readDrift({}).config.drift.compareApiProducts).toBe(false);
+    expect(
+      readDrift({ compareApiProducts: true }).config.drift.compareApiProducts,
+    ).toBe(true);
+  });
+
+  it('refuses a value that is not a boolean', () => {
+    const result = readDrift({ compareApiProducts: 'yes' });
+    expect(result.issues.map(i => i.path)).toEqual([
+      'apigeeExplorer.drift.compareApiProducts',
+    ]);
+    expect(result.invalidSections).toEqual(['drift']);
+  });
+});
+
+describe('organizations[].desiredState', () => {
+  const readSource = (desiredState: unknown) => {
+    const result = readApigeeExplorerConfig({
+      organizations: [{ name: 'org-a', environments: ['env-a'], desiredState }],
+    });
+    if (!result.configured) throw new Error('not configured');
+    return result;
+  };
+
+  it('is a source of its own', () => {
+    expect(
+      readSource({ path: 'a.json' }).config.organizations[0].desiredState,
+    ).toEqual({ path: 'a.json' });
+  });
+
+  it('voids the drift section only when it is wrong', () => {
+    const result = readSource({
+      path: 'a.json',
+      url: 'https://example.com/a.json',
+    });
+    expect(result.invalidSections).toEqual(['drift']);
+    expect(result.config.organizations).toEqual([
+      { name: 'org-a', environments: ['env-a'] },
+    ]);
+    expect(result.issues[0].path).toContain(
+      'apigeeExplorer.organizations[0].desiredState',
+    );
+  });
+});
+
+describe('the catalog provider settings', () => {
+  const readProvider = (catalogProvider?: unknown) =>
+    readApigeeExplorerConfig({
+      organizations: [{ name: 'my-org', environments: ['env-a'] }],
+      ...(catalogProvider === undefined ? {} : { catalogProvider }),
+    }) as Extract<
+      ReturnType<typeof readApigeeExplorerConfig>,
+      { configured: true }
+    >;
+
+  it('are off by default', () => {
+    expect(readProvider().config.catalogProvider).toEqual({
+      enabled: false,
+      frequencyMinutes: 30,
+      emitUnassigned: false,
+      maxRemovalPercent: 20,
+    });
+  });
+
+  it('are read', () => {
+    const settings = {
+      enabled: true,
+      frequencyMinutes: 5,
+      emitUnassigned: true,
+      defaultOwner: 'group:default/platform',
+      maxRemovalPercent: 100,
+    };
+    expect(readProvider(settings).config.catalogProvider).toEqual(settings);
+    expect(readProvider(settings).issues).toEqual([]);
+  });
+
+  it.each([
+    [{ enabled: 'yes' }, 'enabled'],
+    [{ enabled: true, frequencyMinutes: 0 }, 'frequencyMinutes'],
+    [{ enabled: true, emitUnassigned: true }, 'defaultOwner'],
+    [{ enabled: true, other: 1 }, 'other'],
+    [{ enabled: true, maxRemovalPercent: 101 }, 'maxRemovalPercent'],
+  ])('refuses %o, and stays off', (settings, key) => {
+    const result = readProvider(settings);
+    expect(result.issues.map(i => i.path)).toContain(
+      `apigeeExplorer.catalogProvider.${key}`,
+    );
+    expect(result.invalidSections).toEqual(['catalogProvider']);
+    expect(result.config.catalogProvider.enabled).toBe(false);
   });
 });
