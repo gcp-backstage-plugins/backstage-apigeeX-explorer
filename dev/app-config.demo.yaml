@@ -10,7 +10,7 @@ backend:
   cors:
     origin: http://localhost:3000
   database:
-    # A PostgreSQL started for you and thrown away when you stop. PostgreSQL does not run as root.
-    client: embedded-postgres
+    # `yarn dev` gives the connection: a database of its own in your PostgreSQL, removed when you stop.
+    client: pg
 apigeeExplorer:
   demo: true

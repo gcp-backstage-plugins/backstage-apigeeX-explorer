@@ -213,7 +213,13 @@ States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 
 
 ### Try it
 
-On your own machine, with invented data and no Google account:
+On your own machine, with invented data and no Google account. It needs a PostgreSQL (13 or later) you already have;
+either of these gives one at the usual local address:
+
+```bash
+docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16   # a container
+sudo apt install postgresql && sudo -u postgres psql -c "alter user postgres password 'postgres'"   # Debian, Ubuntu
+```
 
 ```bash
 yarn install --immutable
@@ -221,10 +227,15 @@ yarn dev
 ```
 
 Then open <http://localhost:3000/apigee-explorer>: two Spaces of a made-up organisation, their matrix, the differences
-with a desired state, and proxies with and without traffic. Every screen says that the data is invented. It starts a
-throwaway PostgreSQL, which does not run as `root` and is removed when you stop with Ctrl-C; the first install
-downloads it. Node as below; without a `yarn` command, see the end of
-this section.
+with a desired state, and proxies with and without traffic. Every screen says that the data is invented. `yarn dev`
+makes a database of its own there and removes it when you stop with Ctrl-C. For a PostgreSQL elsewhere or with another
+user (Homebrew's is your own account, without a password):
+
+```bash
+APIGEE_EXPLORER_DEMO_DATABASE_URL=postgresql://user:password@host:port/postgres yarn dev
+```
+
+Node as below; without a `yarn` command, see the end of this section.
 
 ### Work on it
 

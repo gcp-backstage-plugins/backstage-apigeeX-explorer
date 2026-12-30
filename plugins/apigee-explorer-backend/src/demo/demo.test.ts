@@ -15,7 +15,14 @@ import {
   describePostgres,
   postgres,
 } from '../store/__testUtils__/testDatabase';
-import { DEMO_ORGANIZATION, demoDataPath, prepareDemo, shifted } from './demo';
+import {
+  DEMO_ORGANIZATION,
+  demoDataPath,
+  prepareDemo,
+  refuseOtherData,
+  shifted,
+  TABLES,
+} from './demo';
 
 jest.setTimeout(120_000);
 
@@ -266,6 +273,17 @@ describePostgres('the plugin in demo mode', () => {
     expect(partly.unusedIn).toEqual(['env-prod']);
     expect(partly.usedIn).toContain('env-dev');
     expect(partly.candidate).toBe(false);
+    // Nothing of it is in the environment whose traffic is refused, so nothing of it "cannot be told".
+    expect(partly.environments.map((e: any) => e.environment).sort()).toEqual([
+      'env-dev',
+      'env-prod',
+    ]);
+    const drift = await get('/v1/spaces/demo-orders/drift');
+    expect(
+      drift.findings.filter(
+        (f: any) => f.name === 'tracking-api' && f.kind !== 'in-sync',
+      ),
+    ).toEqual([]);
     expect(orders.demo).toBe(true);
   });
 });
@@ -304,6 +322,38 @@ describePostgres('the demo that cannot be served', () => {
     const { get, logger } = await start(knex, '/nowhere/at/all');
     await nothing(knex, get, /demo data is not in this installation/);
     expect(logger.error.mock.calls.join(' ')).toContain('/nowhere/at/all');
+  });
+
+  it('looks in every table that names an organisation', async () => {
+    const knex = await database();
+    await knex.migrate.latest({
+      directory: path.resolve(__dirname, '../../migrations'),
+    });
+    const named = await knex('information_schema.columns')
+      .where({ column_name: 'organization' })
+      .pluck('table_name');
+    expect([...TABLES].sort()).toEqual(named.sort());
+  });
+
+  it('does not start on a database that cannot be checked', async () => {
+    await expect(
+      refuseOtherData({
+        getClient: async () => {
+          throw new Error('ECONNREFUSED');
+        },
+      }),
+    ).rejects.toThrow(/could not be checked/);
+  });
+
+  it('says to look at the log when the demo data cannot be read, naming no file', async () => {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-data-broken-'));
+    fs.writeFileSync(path.join(data, 'dataset.json'), '{');
+    const { get } = await start(await used(), data);
+    const status = await get('/v1/status');
+    expect(status.demoProblem).toBe(
+      'The demo could not be prepared: see the backend log, or remove apigeeExplorer.demo.',
+    );
+    fs.rmSync(data, { recursive: true });
   });
 
   it('does not touch a database that holds something else than the demo', async () => {

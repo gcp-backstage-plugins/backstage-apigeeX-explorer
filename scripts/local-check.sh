@@ -220,6 +220,11 @@ fi
 exit "$rc"
 CMD
 
+# The demo uses ports 3000 and 7007 and the PostgreSQL of APIGEE_EXPLORER_DEMO_DATABASE_URL, or the usual local one.
+step "The demo starts and leaves nothing behind (yarn dev)" "node curl setsid" "scripts/dev.cjs scripts/demo-smoke.sh dev/* plugins/* package.json yarn.lock" <<'CMD'
+bash scripts/demo-smoke.sh
+CMD
+
 # Second opinion before a release (ADR 0006), in full mode, and in quick mode when the lockfile or a manifest changed; the weekly Trivy scan of harness.yml is the regular CVE check.
 # Needs the registry: unreachable gives INCOMPLETE (exit 75), never OK. Own step, own paths: the lockfile and manifests.
 step "Dependency audit (yarn npm audit)" "node yarn" "yarn.lock package.json plugins/*/package.json scripts/yarn-audit.sh" <<'CMD'

@@ -24,6 +24,11 @@ const FIXTURE_ORGANIZATION = 'my-org';
 const DAY_MS = 86_400_000;
 /** Analytics of this environment is refused, to show what "cannot tell" looks like. */
 const REFUSED = 'env-test';
+/**
+ * Unused in production, used in development, and not deployed where the traffic is refused: nothing of it "cannot be
+ * told", so the page says it is partly unused.
+ */
+const PARTLY = 'tracking-api';
 const TIMES = new Set(['deployStartTime', 'createdAt', 'lastModifiedAt']);
 
 const SPACES = [
@@ -116,7 +121,7 @@ const requestKey = (pathname: string, query: Array<[string, string]>) =>
     .join('&')}`;
 
 /** Every table that says which organisation a row belongs to. */
-const TABLES = [
+export const TABLES = [
   'apigee_snapshots',
   'apigee_revision_metadata',
   'apigee_collector_runs',
@@ -204,7 +209,13 @@ export function prepareDemo(
         body: '{"error":{"code":404,"status":"NOT_FOUND"}}',
       };
     }
-    const body = JSON.stringify(shifted(read(file), offsetMs));
+    const answer = read(file);
+    if (answer.deployments) {
+      answer.deployments = answer.deployments.filter(
+        (d: any) => d.environment !== REFUSED || d.apiProxy !== PARTLY,
+      );
+    }
+    const body = JSON.stringify(shifted(answer, offsetMs));
     return {
       status: 200,
       body: body.split(FIXTURE_ORGANIZATION).join(DEMO_ORGANIZATION),
@@ -223,9 +234,9 @@ export function prepareDemo(
   const stopped = moved(
     new Date(Date.parse(dataset.now) - 40 * DAY_MS).toISOString(),
   );
-  traffic['env-prod']['tracking-api'] = traffic['env-prod'][
-    'tracking-api'
-  ].filter(d => d.date < stopped);
+  traffic['env-prod'][PARTLY] = traffic['env-prod'][PARTLY].filter(
+    d => d.date < stopped,
+  );
   const answered = simulatedAnalyticsTransport(traffic);
   const refused = simulatedAnalyticsTransport(traffic, { disabled: true });
   const analytics: ApigeeTransport = request =>
@@ -245,12 +256,20 @@ export function prepareDemo(
     schemaVersion: '1.1',
     spaces: SPACES.map(s => ({ ...s, owner: 'group:default/demo-team' })),
   });
+  const declared = JSON.parse(
+    JSON.stringify(read('expected/declared.json'))
+      .split(FIXTURE_ORGANIZATION)
+      .join(DEMO_ORGANIZATION),
+  );
+  for (const environment of declared.environments ?? []) {
+    if (environment.name === REFUSED) {
+      environment.proxies = environment.proxies.filter(
+        (p: any) => p.name !== PARTLY,
+      );
+    }
+  }
   write('desired-state.json', {
-    ...JSON.parse(
-      JSON.stringify(read('expected/declared.json'))
-        .split(FIXTURE_ORGANIZATION)
-        .join(DEMO_ORGANIZATION),
-    ),
+    ...declared,
     organization: DEMO_ORGANIZATION,
     generatedAt: new Date(now.getTime() - 3_600_000).toISOString(),
   });

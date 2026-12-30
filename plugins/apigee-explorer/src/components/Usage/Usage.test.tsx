@@ -458,6 +458,23 @@ describe('the panel of a Space', () => {
     click.mockRestore();
   });
 
+  it('names the file of a CSV of the demo so', async () => {
+    URL.createObjectURL = jest.fn(() => 'blob:csv');
+    URL.revokeObjectURL = jest.fn();
+    let name = '';
+    const click = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function named(this: HTMLAnchorElement) {
+        name = this.download;
+      });
+    const region = await panel(api({ ...answer, demo: true }));
+    fireEvent.click(
+      await within(region).findByRole('button', { name: /as CSV/ }),
+    );
+    expect(name).toBe('apigee-proxy-traffic-demo-invented.csv');
+    click.mockRestore();
+  });
+
   it('gives cards on a narrow screen', async () => {
     window.matchMedia = jest.fn().mockReturnValue({
       matches: true,
