@@ -210,6 +210,8 @@ describe('the words of a silence', () => {
     ['coverage:dead', 'fewer days were read than the rule asks for'],
     ['contradiction:dead', 'two sources disagree about the calls'],
     ['something-new', 'something-new'],
+    // The exception may be another entity's, with names that cannot be read: never "that names it".
+    ['exceptions-not-read', 'an exception could concern it, see why above'],
   ])('says why it cannot tell: %s', (reason, why) => {
     expect(say(verdict({ status: 'unknown', reason }), rules)).toBe(
       `Cannot tell: ${why}.`,
@@ -677,6 +679,31 @@ describe('the card of an entity', () => {
     expect(
       screen.getAllByText(/Check before you decide anything/),
     ).toHaveLength(1);
+  });
+
+  it('gives the reasons it sends to, above the environments', async () => {
+    const told = {
+      ...answer,
+      silencedBy: [
+        { reason: 'the names of component:default/x cannot be read' },
+      ],
+      proxies: [
+        {
+          ...answer.proxies[1],
+          environments: [
+            verdict({ status: 'unknown', reason: 'exceptions-not-read' }),
+          ],
+        },
+      ],
+    };
+    await card(api(told, { getProxyUsage: async () => told }));
+    const list = await screen.findByRole('list', {
+      name: 'Traffic of half-api',
+    });
+    const why = screen.getByText(/component:default\/x cannot be read/);
+    expect(
+      why.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('says "check first" once for the whole card', async () => {

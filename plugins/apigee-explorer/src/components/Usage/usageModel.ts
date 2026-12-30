@@ -23,7 +23,7 @@ const UNKNOWN: Record<string, string> = {
   'environment-not-read': 'the inventory does not read this environment',
   'inventory-partial': 'the inventory may miss deployments',
   'inventory-too-old': 'the inventory is too old',
-  'exceptions-not-read': 'an exception that names it cannot be applied',
+  'exceptions-not-read': 'an exception could concern it, see why above',
   'exception-class-undefined': 'an exception names a class nobody defined',
   'inventory-of-earlier-version': 'the inventory is from an earlier version',
 };
