@@ -53,7 +53,9 @@ jobs:
 
       - name: Workflows (actionlint)
         if: ${{ !cancelled() }}
-        run: actionlint -color
+        run: |
+          actionlint -color
+          actionlint -color templates/github-actions/*.yml
 
       - name: Install Terraform 1.17.3 (release archive, sha256 verified)
         if: ${{ !cancelled() }}
@@ -104,6 +106,12 @@ jobs:
         timeout-minutes: 2
         run: python3 scripts/genericity-check.py
 
+      - name: CI templates (their scripts on synthetic data, GitLab schema)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ci-templates"
+          "$RUNNER_TEMP/ci-templates/bin/pip" install --quiet --require-hashes -r scripts/ci-templates/requirements.txt
+          "$RUNNER_TEMP/ci-templates/bin/python" -m unittest discover -s scripts/ci-templates -p 'test_*.py'
+
       - name: Genericity guard tests
         if: ${{ !cancelled() }}
         timeout-minutes: 2
@@ -139,7 +147,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: yarn
