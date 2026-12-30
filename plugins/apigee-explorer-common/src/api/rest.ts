@@ -647,6 +647,8 @@ export const proxyResponseSchema = z.object({
       ),
       /** Absent while the placement is unknown (`spaces.json` not read yet). */
       space: assignment.optional(),
+      /** The owner of that Space, an entity reference as declared. */
+      spaceOwner: z.string().optional(),
       placedBy: z.enum(['name', 'pattern', 'annotation']).optional(),
       /** The class that counts: of `spaces.json`, else of an accepted annotation. */
       lifecycleException: z.string().optional(),

@@ -243,7 +243,8 @@ export interface Config {
 
     /**
      * Action-link URL templates by name: https, placeholders {organization}, {environment}, {proxy}, {revision}
-     * in the path and query only. Adopter value; none configured means no link is rendered.
+     * in the path and query values only. Adopter value; none configured means no link is rendered. Sent to the
+     * browser (the frontend package's schema).
      */
     links?: {
       [name: string]: string;

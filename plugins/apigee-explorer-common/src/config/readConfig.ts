@@ -1,3 +1,4 @@
+import { LINK_PLACEHOLDERS, linkTemplateProblem } from '../links';
 import { checkApigeeBaseUrl } from './baseUrl';
 import {
   APIGEE_EXPLORER_CONFIG_DEFAULTS as D,
@@ -41,12 +42,6 @@ const REFRESH_SCOPES: RefreshScope[] = [
   'usage',
 ];
 const SEVERITIES = ['info', 'low', 'medium', 'high'] as const;
-const LINK_PLACEHOLDERS = [
-  '{organization}',
-  '{environment}',
-  '{proxy}',
-  '{revision}',
-];
 // Backstage evaluates a `${VAR}` that is not set to `undefined`, so the key looks missing
 // (https://backstage.io/docs/conf/writing).
 const MISSING_HINT =
@@ -578,16 +573,6 @@ function readExceptions(
   return out;
 }
 
-/** True when the template, once its placeholders are filled with an inert value, is an https URL with a host. */
-function hasHost(template: string): boolean {
-  try {
-    const u = new URL(template.replace(/\{[^{}]*\}/g, 'x'));
-    return u.protocol === 'https:' && u.hostname !== '';
-  } catch {
-    return false;
-  }
-}
-
 function readLinks(
   r: Reader,
   raw: unknown,
@@ -600,22 +585,15 @@ function readLinks(
     const p = `${path}.${name}`;
     const t = r.string(v, p);
     if (t === undefined) continue;
-    const allowed = `an https:// URL template; placeholders only in the path and query: ${LINK_PLACEHOLDERS.join(
-      ', ',
-    )}`;
-    const m = /^https:\/\/([^/?#]*)(.*)$/s.exec(t);
-    if (!m || m[1] === '' || /[{}]/.test(m[1]) || !hasHost(t)) {
-      r.add(p, `must be ${allowed}`);
-      continue;
-    }
-    const bad = (t.match(/\{[^{}]*\}/g) ?? []).filter(
-      x => !LINK_PLACEHOLDERS.includes(x),
-    );
-    if (bad.length > 0)
-      r.add(p, `unknown placeholder; allowed: ${LINK_PLACEHOLDERS.join(', ')}`);
-    else if (/[{}]/.test(t.replace(/\{[^{}]*\}/g, '')))
-      r.add(p, `has an unbalanced brace; must be ${allowed}`);
-    else setOwn(out, name, t);
+    const problem = linkTemplateProblem(t);
+    if (problem) {
+      r.add(
+        p,
+        `${problem}; must be an https:// URL template, placeholders only in the path and query (as values): ${LINK_PLACEHOLDERS.join(
+          ', ',
+        )}`,
+      );
+    } else setOwn(out, name, t);
   }
   return out;
 }

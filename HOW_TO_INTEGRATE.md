@@ -507,8 +507,34 @@ The frontend plugin gives, built with `@backstage/ui`:
   one chosen (`?space=<id>`, `?organization=<name>` with several);
 - **a tab** "Apigee" on a `System` annotated `apigee.googleapis.com/space`: the matrix of that Space, one row per proxy
   or shared flow and one column per environment, with search and filters;
-- **a card** on an `API`, `Component` or `Resource` annotated `apigee.googleapis.com/proxy-name`. It only names the
-  proxies (what each runs where is issue #24) and, with a desired state configured, where each differs from it.
+- **a card** on an `API`, `Component` or `Resource` annotated `apigee.googleapis.com/proxy-name`: for each proxy, what
+  runs in each environment, its [links](#action-links), the owner of its Space and, with a desired state configured,
+  where it differs from it.
+
+#### Action links
+
+The card and the matrix link each proxy to the pages **you** name (your Cloud console, a dashboard, a runbook).
+**No address is built in:** without `apigeeExplorer.links`, there is no such link. The name of an entry is the text of
+the link.
+
+```yaml
+apigeeExplorer:
+  links:
+    # One per proxy: no {environment} nor {revision}.
+    Traffic: https://<console-host>/<path>/{organization}?proxy={proxy}
+    # One per deployment: with {environment} or {revision}.
+    Deployment: https://<console-host>/<path>/{organization}/{environment}/{proxy}?revision={revision}
+```
+
+Take the paths from the address bar of your own console: none was checked for this playbook. A template starts with
+`https://` and a host written out (a name or a bracketed IPv6 address, punycode for other alphabets, an optional
+port; no `user@`). Placeholders stand in the path, or in a query **value** (`name={proxy}`), never in the host, after
+`#`, or as a parameter's name; no space, backslash or `.`/`..` segment. Each value is percent-encoded; a value that is
+`.` or `..` in the path gives no link. A template that breaks a rule is reported at start with its key, and **no link**
+is shown until the `links` section is right. The browser builds the links, so **the templates are sent to it**: put
+nothing secret in them. Shared flows have none. A link opens in a new tab without access to the Backstage page.
+
+The owner of a Space links to its catalog page when the reference reads as an entity reference.
 
 With a [desired state](#drift-answers) configured, the Space page and tab open on the differences, deviations first,
 each said with a word and an icon; nothing with a deviation is folded away. The matrix marks cells and rows. A red
@@ -764,8 +790,6 @@ environment that was not read, or not whole, gives no verdict. It has not been t
 
 The Space page and tab then show it under the matrix, and the card of an entity under each proxy. A candidate is an
 invitation to check with the owner, never an order to delete.
-
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the action links are configured in a later lot.
 
 ## Phase 7. Report upstream
 

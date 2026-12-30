@@ -159,7 +159,8 @@ apigeeExplorer:
     #     windowDaysOverride: 90           # optional, 1 to 90
 
   # Action links by name: https URL templates, placeholders {organization} {environment} {proxy} {revision}
-  # in the path and query only. None is built in: without a template no link is rendered.
+  # in the path and in query values only. None is built in: without a template no link is shown. They are sent to the
+  # browser (HOW_TO_INTEGRATE.md, "Action links").
   # links:
   #   <link-name>: https://<console-host>/<path>/{organization}/{environment}?proxy={proxy}
 

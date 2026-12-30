@@ -1,7 +1,4 @@
-/**
- * The card of an entity that names API proxies. It names them and says when the explorer cannot be read; what each
- * proxy runs where comes with LOT-015 (issue #24).
- */
+/** The card of an entity that names API proxies: where each is deployed, its links, and what differs. */
 import { useApi } from '@backstage/core-plugin-api';
 import {
   Card,
@@ -11,8 +8,10 @@ import {
   Skeleton,
   Text,
 } from '@backstage/ui';
+import type { ProxyResponse } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import { useCallback } from 'react';
 import { ApigeeApiError, apigeeExplorerApiRef } from '../api';
+import { ActionLinks, Owner, useLinkTemplates } from './ActionLinks';
 import { DemoNotice } from './DemoNotice';
 import { CardDrift } from './Drift/CardDrift';
 import { LoadError } from './LoadError';
@@ -23,6 +22,65 @@ const noDrift = (status: string) =>
   status === 'ok'
     ? 'No desired state is configured: not checked.'
     : 'Not checked: the inventory is not available.';
+
+/** Where the proxy is deployed, environment by environment, with the links about it. */
+function Deployments(props: {
+  organization?: string;
+  proxy: NonNullable<ProxyResponse['proxy']>;
+}) {
+  const templates = useLinkTemplates();
+  const { organization } = props;
+  const { name, row, spaceOwner } = props.proxy;
+  const linked = row.kind === 'proxy';
+  return (
+    <Flex direction="column" gap="1">
+      {spaceOwner ? <Owner owner={spaceOwner} /> : null}
+      {linked ? (
+        <ActionLinks
+          templates={templates.proxy}
+          values={{ organization, proxy: name }}
+          about={name}
+        />
+      ) : null}
+      {row.cells.map(cell => (
+        <Flex key={cell.environment} gap="3" style={{ flexWrap: 'wrap' }}>
+          <Text>
+            {cell.environment}: {deployedText(cell)}
+          </Text>
+          {linked && cell.status === 'deployed'
+            ? cell.revisions.map(r => (
+                <ActionLinks
+                  key={r.revision}
+                  templates={templates.deployment}
+                  values={{
+                    organization,
+                    proxy: name,
+                    environment: cell.environment,
+                    revision: r.revision,
+                  }}
+                  about={`${name} in ${cell.environment}${
+                    cell.revisions.length > 1 ? `, revision ${r.revision}` : ''
+                  }`}
+                />
+              ))
+            : null}
+        </Flex>
+      ))}
+    </Flex>
+  );
+}
+
+function deployedText(
+  cell: NonNullable<ProxyResponse['proxy']>['row']['cells'][number],
+) {
+  if (cell.status === 'absent') return 'not deployed';
+  if (cell.status === 'deployed') {
+    return cell.revisions.map(r => `revision ${r.revision}`).join(', ');
+  }
+  return cell.reason === 'environment-not-collected'
+    ? 'not read'
+    : 'unknown, the inventory is partial';
+}
 
 export function ProxyCard(props: {
   proxyNames: string[];
@@ -46,6 +104,8 @@ export function ProxyCard(props: {
         return api.getProxy(name, { organization }).then(
           answer => ({
             name,
+            organization: answer.organization,
+            proxy: answer.proxy,
             usage,
             drift: answer.drift,
             // Why there is no comparison to show: never silent, which would read as "matches".
@@ -53,6 +113,8 @@ export function ProxyCard(props: {
           }),
           error => ({
             name,
+            organization: undefined,
+            proxy: undefined,
             usage,
             drift: undefined,
             why:
@@ -94,6 +156,12 @@ export function ProxyCard(props: {
               return (
                 <li key={name} style={{ overflowWrap: 'anywhere' }}>
                   <Text>{name}</Text>
+                  {proxy?.proxy ? (
+                    <Deployments
+                      organization={proxy.organization}
+                      proxy={proxy.proxy}
+                    />
+                  ) : null}
                   {proxy?.drift ? <CardDrift drift={proxy.drift} /> : null}
                   {proxy?.usage ? (
                     <UsageCard

@@ -38,6 +38,11 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   for that): `demo: true` now serves invented data from a clone, and nothing at all from an installed package (#21).
 - A migration (`20261228000000_usage.js`) adds three tables when the backend starts.
 
+- The card of a proxy says what runs in each environment and who owns its Space; the card and the matrix show the
+  links of your `apigeeExplorer.links` templates ([how](HOW_TO_INTEGRATE.md#action-links), #24). The templates are now
+  sent to the browser. A template is checked more strictly (no `user@`, space, backslash or dot segment; no
+  placeholder after `#` or as a parameter name): one that no longer passes switches the links off and says why at start.
+
 ### Changed
 
 - The examples of [the CI identity](docs/iam-permissions.md#the-ci-identity) are tighter: the identity that publishes is

@@ -180,7 +180,7 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 | LOT-012 | Demo mode: fixture-backed client and local dev entry, no GCP needed | 🟠 in review | #21 |
 | LOT-013 | Frontend scaffold: plugin, API client, both frontend systems | 🟢 shipped | #22, PR #152 |
 | LOT-014 | Space tab: cross-environment matrix | 🟢 shipped | #23, PR #152 |
-| LOT-015 | Entity card and action links (console, owner) | 🔴 blocked | #24 |
+| LOT-015 | Entity card and action links (console, owner) | 🟠 in review | #24 |
 | LOT-016 | Catalog module: optional EntityProvider (System per Space, Resource per proxy) | 🟠 in review | #25 |
 | LOT-017 | Desired-state loader, with staleness | 🟢 shipped | #26, PR #155 |
 | LOT-018 | Drift engine (pure) | 🟢 shipped | #27, PR #84 |
