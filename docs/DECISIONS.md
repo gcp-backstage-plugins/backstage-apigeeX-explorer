@@ -13,6 +13,7 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-30 | `refresh.verifier` | Does the plugin check the CI's ID token itself, instead of the `backend.auth.externalAccess` of ADR 0003 §11? "yes". ADR 0003, amendment of #30. | Owner, orchestrator relay of 2026-12-30 | in force |
 | 2026-12-30 | `dormancy.traffic` | Which calls count as traffic? "everything counts". #33. | Owner, orchestrator relay of 2026-12-30 | in force |
 | 2026-12-30 | `deps.age-gate` | The age gate goes down to 3 days for the less severe and 24 hours for the most severe advisories; and as long as no live version has been delivered to the first adopter, no delay is applied. How it is applied (the agents' way, not the owner's words): until the first live version, no waiting; a version that is needed is let through at once by its exact number in `npmPreapprovedPackages`, and the gate stays in `.yarnrc.yml` because the security check requires it. | Operator, 2026-12-30 (orchestrator relay) | in force |
 | 2026-12-26 | `drift.tls-lists` | Does the order of a TLS list count? "Order ignored for the protocols, kept for the ciphers." Settles the two lists `drift.same-value` left open; that row stays in force; #127. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/127#issuecomment-8097172885) | in force |

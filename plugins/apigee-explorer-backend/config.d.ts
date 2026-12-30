@@ -149,12 +149,42 @@ export interface Config {
        */
       minIntervalSeconds?: number;
       /**
-       * Scopes a request may name: inventory, spaces, desired-state, usage (`usage` spends Analytics quota).
+       * Scopes a request may name: inventory, spaces, desired-state. `usage` is taken here and cannot be asked for yet.
        * @default ["inventory","spaces","desired-state"]
        */
       allowedScopes?: string[];
-      /** Patterns over external caller subjects. Adopter value; empty means no external caller. */
+      /** Read by no release: `callers` says who may call. */
       allowedSubjects?: string[];
+      /**
+       * Refused CI requests per minute and per calling address, and requests per minute and per signed-in user. A
+       * valid CI token is not affected. Behind a proxy, set `backend.trustProxy`.
+       * @default 30
+       */
+      maxRequestsPerMinute?: number;
+      /**
+       * The CI jobs that may call with their own ID token. Empty: no CI may, and the CI route is not opened.
+       */
+      callers?: Array<{
+        provider: 'gitlab' | 'github';
+        /** The `iss` of the tokens, an https URL. */
+        issuer: string;
+        /** The `aud` the job asks for; choose one that names this backend only. */
+        audience: string;
+        /** Instead of what the issuer's OpenID discovery says. */
+        jwksUrl?: string;
+        /** The one branch. */
+        branch: string;
+        /** GitLab: numeric project id. */
+        projectId?: string | number;
+        /** GitHub: numeric repository id. */
+        repositoryId?: string | number;
+        /** GitHub: accepted `workflow_ref` values. */
+        workflows?: string[];
+        /** The environment the job must declare. */
+        environment?: string;
+        /** Accepted `pipeline_source` (GitLab) or `event_name` (GitHub) values. */
+        events?: string[];
+      }>;
     };
 
     /** The traffic of the proxies, read from Apigee Analytics. */

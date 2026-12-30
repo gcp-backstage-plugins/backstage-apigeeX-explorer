@@ -13,6 +13,7 @@ export type {
   DormancySeverity,
   DriftExclusion,
   OrganizationConfig,
+  RefreshCaller,
   RefreshScope,
   ScheduleConfig,
   SourceConfig,

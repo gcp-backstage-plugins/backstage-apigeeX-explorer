@@ -1948,6 +1948,7 @@ describePostgres('the REST API of the started plugin', () => {
       );
       expect(res.body.permissions.map((p: any) => p.name)).toEqual([
         'apigee-explorer.read',
+        'apigee-explorer.refresh',
       ]);
     });
 

@@ -83,25 +83,35 @@ describe('the demo prepared from recorded answers', () => {
 
   it('names the invented organisation in answers that name the recorded one', async () => {
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-data-test-'));
-    const write = (name: string, document: unknown) =>
-      fs.writeFileSync(path.join(data, name), JSON.stringify(document));
     fs.mkdirSync(path.join(data, 'expected'));
-    write('dataset.json', {
-      now: now.toISOString(),
-      environments: ['env-prod'],
-      files: [
-        {
-          path: 'apis.json',
-          request: { path: '/v1/organizations/my-org/apis' },
-        },
-      ],
-      illustrativeConfig: { dormancy: {}, driftExclusions: [] },
-    });
-    write('apis.json', { organization: 'my-org' });
-    write('expected/usage-series.json', {
-      series: [{ environment: 'env-prod', proxy: 'tracking-api', days: [] }],
-    });
-    write('expected/declared.json', {});
+    fs.writeFileSync(
+      path.join(data, 'dataset.json'),
+      JSON.stringify({
+        now: now.toISOString(),
+        environments: ['env-prod'],
+        files: [
+          {
+            path: 'apis.json',
+            request: { path: '/v1/organizations/my-org/apis' },
+          },
+        ],
+        illustrativeConfig: { dormancy: {}, driftExclusions: [] },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(data, 'apis.json'),
+      JSON.stringify({ organization: 'my-org' }),
+    );
+    fs.writeFileSync(
+      path.join(data, 'expected', 'usage-series.json'),
+      JSON.stringify({
+        series: [{ environment: 'env-prod', proxy: 'tracking-api', days: [] }],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(data, 'expected', 'declared.json'),
+      JSON.stringify({}),
+    );
     const demo = prepareDemo(adopter(), { now, data });
     const answer = await demo.transport({
       method: 'GET',
@@ -143,6 +153,7 @@ const demoDirectories = () =>
 async function start(
   knex: Awaited<ReturnType<ReturnType<typeof postgres>>>,
   demoData?: string,
+  more: object = {},
 ) {
   const logger = mockServices.logger.mock();
   logger.child.mockReturnValue(logger);
@@ -167,6 +178,7 @@ async function start(
           apigeeExplorer: {
             demo: true,
             organizations: [{ name: 'real-org', environments: 'all' }],
+            ...more,
           },
         },
       }),
@@ -174,7 +186,9 @@ async function start(
   });
   const get = async (url: string) =>
     (await request(backend.server).get(`/api/apigee-explorer${url}`)).body;
-  return { get, logger, tasks, stop: () => backend.stop() };
+  const post = (url: string) =>
+    request(backend.server).post(`/api/apigee-explorer${url}`);
+  return { get, post, logger, tasks, stop: () => backend.stop() };
 }
 
 describePostgres('the plugin in demo mode', () => {
@@ -243,6 +257,24 @@ describePostgres('the plugin in demo mode', () => {
         reason: expect.stringMatching(/refused|403/i),
       }),
     );
+  });
+
+  it('reads the invented data again when asked, calling nothing', async () => {
+    const t = await start(await database(), undefined, {
+      refresh: { enabled: true },
+    });
+    for (const scope of ['inventory', 'spaces', 'desired-state']) {
+      const asked = await t.post(`/v1/refresh?scope=${scope}`);
+      expect([scope, asked.status]).toEqual([scope, 202]);
+      await t.tasks.run(`refresh-${scope}`);
+      await t.tasks.run(`refresh-${scope}`);
+      expect([scope, await t.get(`/v1/runs/${asked.body.runId}`)]).toEqual([
+        scope,
+        expect.objectContaining({ state: 'succeeded' }),
+      ]);
+    }
+    expect(outbound).not.toHaveBeenCalled();
+    await t.stop();
   });
 
   it('removes its files when the backend stops', async () => {

@@ -245,17 +245,14 @@ export function prepareDemo(
       : answered(request);
 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'apigee-demo-'));
-  const write = (name: string, document: unknown) =>
-    fs.writeFileSync(
-      // a directory this process just made, and a name written here
-      // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-      path.join(directory, name),
-      JSON.stringify(document),
-    );
-  write('spaces.json', {
-    schemaVersion: '1.1',
-    spaces: SPACES.map(s => ({ ...s, owner: 'group:default/demo-team' })),
-  });
+  // A directory this process just made, and a name written here.
+  fs.writeFileSync(
+    path.join(directory, 'spaces.json'),
+    JSON.stringify({
+      schemaVersion: '1.1',
+      spaces: SPACES.map(s => ({ ...s, owner: 'group:default/demo-team' })),
+    }),
+  );
   const declared = JSON.parse(
     JSON.stringify(read('expected/declared.json'))
       .split(FIXTURE_ORGANIZATION)
@@ -268,11 +265,15 @@ export function prepareDemo(
       );
     }
   }
-  write('desired-state.json', {
-    ...declared,
-    organization: DEMO_ORGANIZATION,
-    generatedAt: new Date(now.getTime() - 3_600_000).toISOString(),
-  });
+  // A directory this process just made, and a name written here.
+  fs.writeFileSync(
+    path.join(directory, 'desired-state.json'),
+    JSON.stringify({
+      ...declared,
+      organization: DEMO_ORGANIZATION,
+      generatedAt: new Date(now.getTime() - 3_600_000).toISOString(),
+    }),
+  );
 
   const illustration = dataset.illustrativeConfig;
   return {

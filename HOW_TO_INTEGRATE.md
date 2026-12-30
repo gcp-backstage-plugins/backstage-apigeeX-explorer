@@ -448,6 +448,8 @@ The release before drift cannot use a database that holds a migration it does no
 database, then install the earlier release:
 
 ```sql
+DROP TABLE apigee_refresh_runs, apigee_refresh_tokens;
+DELETE FROM knex_migrations WHERE name = '20261229000000_refresh.js';
 DROP TABLE IF EXISTS apigee_usage_days;
 DROP TABLE IF EXISTS apigee_usage_environments;
 DROP TABLE IF EXISTS apigee_usage_seen;
@@ -456,8 +458,8 @@ DROP TABLE apigee_drift_reports;
 DELETE FROM knex_migrations WHERE name = '20261226000000_drift_reports.js';
 ```
 
-The drift table holds only the last drift report of each organisation and the number of environments of its desired
-state: both are made again after an upgrade. The `apigee_usage_*` tables hold the traffic read and the last call of
+The refresh tables hold the requests and the digests of used tokens. The drift table holds only the last drift report
+of each organisation and the number of environments of its desired state: both are made again after an upgrade. The `apigee_usage_*` tables hold the traffic read and the last call of
 each proxy: a call older than what Apigee still holds is lost with them. The inventory is not touched.
 
 #### Sources and answers
@@ -659,6 +661,82 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:7007/api/apigee-explo
 
 **Outputs**: `yarn.lock` pins the commit. **Stop and ask the operator if**: the build machines cannot reach
 `github.com`, or company policy forbids dependencies built at install time.
+
+### Refresh now (optional)
+
+Off by default. A CI job that has just published a file, or a signed-in user, asks the backend to read it at once
+instead of at its next turn. The request carries no data: the backend reads its configured sources again, as it would
+on schedule.
+
+```yaml
+apigeeExplorer:
+  refresh:
+    enabled: true
+    callers: # none: no CI may call, and its route stays closed
+      - provider: gitlab # first; github below
+        issuer: https://<your-gitlab-host> # the `iss` of the job's ID tokens
+        audience: <a value naming this backend only>
+        projectId: '<project-id-number>'
+        branch: <default-branch> # must be protected
+      - provider: github
+        issuer: <the issuer in GitHub's OIDC reference>
+        audience: <a value naming this backend only>
+        repositoryId: '<repository-id>'
+        branch: main
+        workflows:
+          - <owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main
+```
+
+The job presents its own ID token: nothing is stored on either side.
+
+```yaml
+# GitLab CI, after the job that publishes. One token serves once per scope.
+apigee-explorer-refresh:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  id_tokens:
+    APIGEE_EXPLORER_TOKEN:
+      aud: <the audience above>
+  script:
+    - >
+      curl --fail --silent --show-error --retry 3 --request POST --header "Authorization: Bearer $APIGEE_EXPLORER_TOKEN"
+      "<backstage-url>/api/apigee-explorer/v1/refresh/ci?scope=desired-state"
+```
+
+On GitHub Actions, a job with `id-token: write` asks for the token at `$ACTIONS_ID_TOKEN_REQUEST_URL&audience=…` with
+`$ACTIONS_ID_TOKEN_REQUEST_TOKEN`
+([OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)), then makes the same call with it.
+
+What is checked, in this order: no body; an RS256 signature by the issuer's keys (found through its
+`/.well-known/openid-configuration`, whose `issuer` must match, or `jwksUrl`; a read that failed waits 30 s); issuer;
+exactly this audience; expiry and issue time (60 s of clock difference); then the claims. GitLab
+([claims](https://docs.gitlab.com/ci/secrets/id_token_authentication/)): `project_id`, `ref`, `ref_type` = `branch`,
+`ref_protected` = `true`, `pipeline_source` (`push`, `schedule`, `web` unless `events` says otherwise), and
+`environment` when you set it. GitHub: `repository_id`, `ref`, `ref_type`, `workflow_ref` among `workflows`,
+`event_name` (`push`, `schedule`, `workflow_dispatch`), `environment`. **GitHub documents no claim for a protected
+branch**: protect it, and the workflow and event lists keep a pull request run out. Every refusal answers the same
+`401`; the backend's log says why.
+
+**Limits.** The minimum interval (`minIntervalSeconds`, 300) applies to every request: a scope is read no sooner than
+that after its last run ended. The rate limit of the CI route counts refusals only, per address
+(`maxRequestsPerMinute`, 30): past it, that address gets `429` for its refused requests, which are no longer logged; a
+valid token is not affected. A signed-in user has as many requests per minute. Behind a proxy or a load balancer, set
+Backstage's `backend.trustProxy` (Express's `trust proxy` setting), or every caller has the address
+of the proxy. Both counts are kept by each instance.
+
+Answers: `202` with `runId` (`coalesced: true` when you join a run already waiting). A request that arrives while a run
+is reading gets the next one: one more reading, after the interval, for all who asked meanwhile. With nothing running or
+waiting, a request within the interval gets `429` with `Retry-After`. `403` for a scope not in `allowedScopes`; `400`
+for one this backend cannot read. A token serves once per scope: a job that publishes two files asks for both with one
+token, and a retry after a lost answer gets the same `runId`. Scopes: `inventory`, `spaces`, `desired-state` (the traffic, `usage`, cannot be refreshed yet).  Each scope runs on its own, within 15 seconds of the request or of the end of the
+interval; with several instances, each reads its own copy of the two files. A run longer than its configured timeout
+(`schedules.<source>.timeoutMinutes`, plus 5 minutes for the comparison) is marked `failed`. Ended runs are kept 7 days.
+
+A signed-in user calls `POST /api/apigee-explorer/v1/refresh?scope=…` and needs the permission
+`apigee-explorer.refresh`; `GET /v1/runs/{id}` says how a run ended (users only). **With Backstage's permissions off, or
+an allow-all policy, every signed-in user has it.** The CI route is the one route opened in Backstage's authentication
+policy, and only when a caller is configured; the others are unchanged. The backend needs to reach the issuer over
+HTTPS. Not tried with a real GitLab or GitHub.
 
 ## Phase 6. Verify
 

@@ -3,9 +3,216 @@
   "info": {
     "title": "Apigee explorer API",
     "version": "1",
-    "description": "Read-only API over the stored snapshot, served under /api/apigee-explorer. Every route but /v1/health needs the permission apigee-explorer.read. No request calls Google."
+    "description": "API over the stored snapshot, served under /api/apigee-explorer. The reading routes need the permission apigee-explorer.read; /v1/health is public; the refresh routes are off unless apigeeExplorer.refresh.enabled and only ask for a reading. No request carries data or writes to Google."
   },
   "paths": {
+    "/v1/refresh": {
+      "post": {
+        "summary": "Read a source again now. A signed-in user with the permission apigee-explorer.refresh.",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "description": "What to read again.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inventory",
+                "spaces",
+                "desired-state",
+                "usage"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked for. No body is accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "string"
+                    },
+                    "coalesced": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "coalesced"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/refresh/ci": {
+      "post": {
+        "summary": "The same for a CI job, with its own ID token as the Bearer token. Every refusal of the caller is the same 401.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "description": "What to read again.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inventory",
+                "spaces",
+                "desired-state",
+                "usage"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked for. No body is accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "runId": {
+                      "type": "string"
+                    },
+                    "coalesced": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "coalesced"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/v1/runs/{id}": {
+      "get": {
+        "summary": "The run of a refresh.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Run id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "type": "string",
+                      "enum": [
+                        "inventory",
+                        "spaces",
+                        "desired-state",
+                        "usage"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed"
+                      ]
+                    },
+                    "requestedAt": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": "string"
+                    },
+                    "endedAt": {
+                      "type": "string"
+                    },
+                    "errorClass": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "scope",
+                    "state",
+                    "requestedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials: refused by the authentication policy of the backend, in the error format of Backstage."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/v1/health": {
       "get": {
         "summary": "The plugin is up. Public.",

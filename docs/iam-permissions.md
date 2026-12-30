@@ -180,8 +180,8 @@ Neither command has been run. Without `--allowed-audiences`, the provider accept
 `https://iam.googleapis.com/`, as audience: the GitLab template asks for that one.
 
 The CI templates are in [`templates/gitlab-ci/`](../templates/gitlab-ci/README.md) and
-[`templates/github-actions/`](../templates/github-actions/README.md). The "refresh now" call a CI would make to Backstage is not built (issue #30):
-there is no token to configure for it today.
+[`templates/github-actions/`](../templates/github-actions/README.md). The "refresh now" call a CI makes to Backstage uses the job's own ID token and needs no Google identity
+([HOW_TO_INTEGRATE.md](../HOW_TO_INTEGRATE.md#refresh-now-optional)).
 
 ## Other setups
 
