@@ -46,6 +46,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ### Fixed
 
+- Usage: an exception written on an entity that names more than 100 proxies, or names that cannot be read, now
+  protects the proxies it could concern, and the answer names the entity (#201).
 - Catalog module: only `catalogProvider.enabled: false` unregisters the providers; a section without `enabled` or
   misspelt leaves them idle, with an error, and the catalog keeps the entities (#196).
 - The collector no longer slows down on a very long queue of calls (#193).

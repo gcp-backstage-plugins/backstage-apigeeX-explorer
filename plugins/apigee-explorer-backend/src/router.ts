@@ -947,6 +947,9 @@ export function createRouter(options: RouterOptions): Router {
             ...notApplied(view),
           ]
         : [],
+      lost: byAnnotation
+        ? seen.claimsOf(organization.name)?.lostExceptions ?? []
+        : [],
       freshness: loaded.freshness,
       cache: candidateCache,
       lowest,
