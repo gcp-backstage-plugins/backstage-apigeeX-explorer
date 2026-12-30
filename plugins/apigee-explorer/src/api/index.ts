@@ -13,6 +13,9 @@ import {
   APIGEE_EXPLORER_PLUGIN_ID,
   DriftUnplacedResponse,
   ProxyResponse,
+  RefreshAccepted,
+  RefreshRun,
+  RefreshScope,
   SpaceDriftResponse,
   SpaceMatrixResponse,
   SpacesResponse,
@@ -47,6 +50,9 @@ export interface ApigeeExplorerApi {
     query: ApigeeListQuery,
   ): Promise<UsageResponse>;
   getProxyUsage(name: string, query: ApigeeListQuery): Promise<UsageResponse>;
+  /** Asks the backend to read a source again; the request carries no data. */
+  requestRefresh(scope: RefreshScope): Promise<RefreshAccepted>;
+  getRefreshRun(id: string): Promise<RefreshRun>;
 }
 
 /** @public */
@@ -127,13 +133,33 @@ export class ApigeeExplorerClient implements ApigeeExplorerApi {
     );
   }
 
-  private async get<T>(path: string): Promise<T> {
+  requestRefresh(scope: RefreshScope) {
+    return this.get<RefreshAccepted>(
+      `/v1/refresh?scope=${encodeURIComponent(scope)}`,
+      'runId',
+      { method: 'POST' },
+    );
+  }
+
+  getRefreshRun(id: string) {
+    return this.get<RefreshRun>(`/v1/runs/${encodeURIComponent(id)}`, 'state');
+  }
+
+  /** `expected` is a text every answer of the route has. */
+  private async get<T>(
+    path: string,
+    expected = 'status',
+    init?: RequestInit,
+  ): Promise<T> {
     let response: Response;
     try {
       const base = await this.deps.discoveryApi.getBaseUrl(
         APIGEE_EXPLORER_PLUGIN_ID,
       );
-      response = await this.deps.fetchApi.fetch(`${base}${path}`);
+      response = await this.deps.fetchApi.fetch(
+        `${base}${path}`,
+        ...(init ? [init] : []),
+      );
     } catch {
       throw new ApigeeApiError('NETWORK', 'The backend could not be reached');
     }
@@ -146,10 +172,16 @@ export class ApigeeExplorerClient implements ApigeeExplorerApi {
           : `HTTP_${response.status}`,
         typeof error?.message === 'string' ? error.message : 'Request failed',
         response.status,
-        error?.details,
+        response.status === 429
+          ? {
+              retryAfterSeconds:
+                Number(response.headers?.get('retry-after')) ||
+                error?.details?.retryAfterSeconds,
+            }
+          : error?.details,
       );
     }
-    if (typeof body?.status !== 'string') {
+    if (typeof body?.[expected] !== 'string') {
       throw new ApigeeApiError(
         'INVALID_ANSWER',
         'The answer of the backend cannot be read',

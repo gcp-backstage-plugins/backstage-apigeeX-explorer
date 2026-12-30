@@ -57,7 +57,7 @@ export function UsagePanel({
 }: {
   usage: SpaceUsage & { reload: () => void };
 }) {
-  const { phase, data, error, reload } = usage;
+  const { phase, data, error, former, reload } = usage;
   // Off, the page is as it was.
   if (phase === 'off' || phase === 'unknown') return null;
   return (
@@ -69,6 +69,15 @@ export function UsagePanel({
         {phase === 'reading' ? (
           <div role="status">
             <Text>Reading the traffic…</Text>
+          </div>
+        ) : null}
+        {former ? (
+          <div role="status">
+            <Text>
+              {error
+                ? 'What is shown here is of the data read before: it could not be read again.'
+                : 'What is shown here is of the data read before; it is being read again.'}
+            </Text>
           </div>
         ) : null}
         {error ? <LoadError error={error} onRetry={reload} /> : null}

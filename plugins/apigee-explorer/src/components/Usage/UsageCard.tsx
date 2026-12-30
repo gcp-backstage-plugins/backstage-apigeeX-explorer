@@ -31,6 +31,13 @@ export function UsageCard(props: {
   return (
     <>
       {summary(proxy) ? <Text as="p">{summary(proxy)}</Text> : null}
+      {proxy.environments.some(e => e.reason === 'exceptions-not-read')
+        ? answer.silencedBy.map(x => (
+            <Text as="p" key={x.reason} style={{ overflowWrap: 'anywhere' }}>
+              {x.reason}
+            </Text>
+          ))
+        : null}
       <ul aria-label={`Traffic of ${name}`}>
         {proxy.environments.map(verdict => (
           <li key={verdict.environment}>

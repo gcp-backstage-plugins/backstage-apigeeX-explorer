@@ -524,6 +524,14 @@ export const healthResponseSchema = z.object({ status: z.literal('ok') });
 /** `GET /v1/status`. @public */
 export const statusResponseSchema = z.object({
   status: dataStatusSchema,
+  /** Present for a signed-in user who may ask for a refresh, when it is enabled: what can be asked for. */
+  refresh: z
+    .object({
+      scopes: z.array(
+        z.enum(['inventory', 'spaces', 'desired-state', 'usage']),
+      ),
+    })
+    .optional(),
   configured: z.boolean(),
   /** Whether what is served is the invented data of the demo. */
   demo: z.boolean(),
@@ -738,6 +746,10 @@ export const refreshRunSchema = z.object({
   startedAt: z.string().optional(),
   endedAt: z.string().optional(),
   errorClass: z.string().optional(),
+  /** A waiting run: not before this time, because of the minimum interval. */
+  startsAt: z.string().optional(),
+  /** A waiting run: after the one of the same scope that is reading. */
+  afterCurrent: z.boolean().optional(),
 });
 /** @public */
 export type RefreshRun = z.infer<typeof refreshRunSchema>;

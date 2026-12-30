@@ -121,3 +121,6 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   (two entities asking different classes, outside the Space, on a System, unknown or missing organisation, unreadable)
   or an exception of a class nobody defined makes the proxy `unknown`, never a candidate, and the answer says why. The
   matrix rule "two different classes give none" does not hold for a deletion. One valid class applies on its own terms.
+- `usage.unreadable-names` (2026-12-30, #201): when an exception comes with proxy names that cannot be read, every
+  verdict of the organisation is silenced until the names are corrected, since which proxies were meant is not known.
+

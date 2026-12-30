@@ -25,7 +25,7 @@
 
 > [!IMPORTANT]
 > Pre-alpha, not released: the Spaces, the cross-environment matrix, the drift against your IaC and the unused
-> proxies (off by default) are built; action links are not. **Nothing has been tried against a real Apigee organization**: the tests run on
+> proxies (off by default), the action links and "refresh now" (off by default) are built. **Nothing has been tried against a real Apigee organization**: the tests run on
 > synthetic responses. See [what it does and does not do yet](#what-it-does-and-does-not-do-yet).
 
 **TL;DR**: on a large Apigee X platform nobody can answer "what is deployed where, does it match the code, and is it
@@ -71,16 +71,14 @@ All changes and what to do when you upgrade: [CHANGELOG.md](CHANGELOG.md).
 
 ## What it changes, concretely
 
-Rows marked *planned* are not built yet.
-
 | Without it | With it |
 |---|---|
 | Apigee proxies are listed per organization and environment in the Cloud console | A **Spaces** view groups them the way your teams think (`schemas/spaces.schema.json`) |
 | Comparing `dev`, `test` and `prod` means opening each environment | One **cross-environment matrix**: which revision of which proxy runs where |
 | Nobody knows if production still matches the Terraform or Apigeecli state | **IaC drift**: the real platform against a desired state exported by your CI (`schemas/desired-state.schema.json`) |
 | Dead or dormant endpoints stay for years, nobody dares to remove them | **Unused proxies** from Apigee Analytics, per environment, with configurable rules and exceptions, each with what it stands on |
-| Finding the right console page or pipeline to act is tribal knowledge | *Planned*: **action links** from each row to where the change is made (the link to the IaC source of a difference is built) |
-| Integrating a plugin is a week of reading and trial and error | **Agent-ready integration**: a playbook and schemas that an agent in your company follows. *Planned*: the CI templates |
+| Finding the right console page or pipeline to act is tribal knowledge | **Action links** from each row and from the entity card to the addresses you give (your console, a dashboard), and to the IaC source of a difference |
+| Integrating a plugin is a week of reading and trial and error | **Agent-ready integration**: a playbook, schemas and CI templates (GitLab, GitHub Actions) that an agent in your company follows |
 
 ## What it does and does not do yet
 
@@ -88,13 +86,17 @@ Rows marked *planned* are not built yet.
 |---|---|
 | Groups proxies into Spaces from `spaces.json` and catalog annotations | Native Apigee Spaces as a grouping source |
 | Stores, on a schedule, what runs in each environment of your organizations | The demo from the published packages: it runs from a clone |
-| Shows the cross-environment matrix of a Space, on its page and on the `System` tab | What each proxy runs where on the entity card |
-| Compares a desired state you publish with Apigee, and shows every difference | The CI templates that export it from your IaC, and a tool that validates it |
+| Shows the cross-environment matrix of a Space, on its page and on the `System` tab, and on an entity card what each of its proxies runs where | |
+| Compares a desired state you publish with Apigee, and shows every difference | A tool that validates the exported file before you publish it |
 | Compares the service account of a deployment, and API products when you switch it on | Operation groups of API products |
-| Reads with `GET` only and writes nothing to Google Cloud | Action links, a "refresh now" button |
-| Reads again when your CI or a user asks, off by default | |
+| Reads with `GET` only and writes nothing to Google Cloud | |
+| Links to your console and dashboards from the matrix and the card, from the address templates you give | |
+| Ships CI templates (GitLab, GitHub Actions) that export and publish the two files | A run of them on a real runner; a call of "refresh now" from them |
+| Reads again when your CI or a user asks (a button in the Space tab), off by default | |
 | Says where a proxy shows no call, when you switch usage on | Proof against a real organization that Analytics answers as documented |
-| Installs from GitHub | Packages on npm, a release, the catalog module (empty) |
+| Installs from GitHub | Packages on npm, a release |
+| Creates a `System` per Space and a `Resource` per proxy with the optional catalog module, off by default | |
+| Shows itself on invented data, from a clone, with `yarn dev` | |
 
 None of it has been tried against a real Apigee organization.
 
@@ -203,7 +205,7 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 | LOT-035 | Worked IaC adapters: Terraform and Pulumi examples to `desired-state.json` | 🔴 blocked | #38 |
 | LOT-036 | Genericity guard in CI: no company-specific value in the repository | 🟢 shipped | #13, PR #46 |
 | LOT-037 | Refresh now: trigger endpoint authenticated by short-lived federated tokens (backend) | 🟠 in review | #30 |
-| LOT-038 | Refresh now: button in the Space tab (frontend) | 🔴 blocked | #31 |
+| LOT-038 | Refresh now: button in the Space tab (frontend) | 🟠 in review | #31 |
 | LOT-039 | GitLab CI templates and refresh now from GitLab OIDC tokens | 🔴 blocked | #68 |
 | LOT-040 | Native Apigee Spaces as an optional grouping source and default owner | 🔴 blocked | #71 |
 <!-- harness:end progress -->

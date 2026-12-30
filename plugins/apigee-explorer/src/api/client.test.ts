@@ -67,6 +67,59 @@ describe('the API client', () => {
     },
   );
 
+  it('asks for a refresh with no body, and reads its run', async () => {
+    const accepted = { runId: 'r1', coalesced: false };
+    const posted = client(() => json(accepted, 202));
+    await expect(posted.api.requestRefresh('desired-state')).resolves.toEqual(
+      accepted,
+    );
+    expect(posted.fetch).toHaveBeenCalledWith(
+      `${BASE}/v1/refresh?scope=desired-state`,
+      { method: 'POST' },
+    );
+    const run = {
+      id: 'r1',
+      scope: 'spaces',
+      state: 'queued',
+      requestedAt: '2026-01-15T09:00:00.000Z',
+    };
+    const got = client(() => json(run));
+    await expect(got.api.getRefreshRun('a/b')).resolves.toEqual(run);
+    expect(got.fetch).toHaveBeenCalledWith(`${BASE}/v1/runs/a%2Fb`);
+  });
+
+  it('keeps the time a 429 gives', async () => {
+    const { api } = client(
+      () =>
+        ({
+          ...json({ error: { code: 'TOO_MANY_REQUESTS', message: 'x' } }, 429),
+          headers: new Headers({ 'Retry-After': '30' }),
+        } as Response),
+    );
+    await expect(api.requestRefresh('spaces')).rejects.toMatchObject({
+      status: 429,
+      details: { retryAfterSeconds: 30 },
+    });
+  });
+
+  it('takes the time of a 429 from the body when the header cannot be read', async () => {
+    const { api } = client(() =>
+      json(
+        {
+          error: {
+            code: 'TOO_MANY_REQUESTS',
+            message: 'x',
+            details: { retryAfterSeconds: 45 },
+          },
+        },
+        429,
+      ),
+    );
+    await expect(api.requestRefresh('spaces')).rejects.toMatchObject({
+      details: { retryAfterSeconds: 45 },
+    });
+  });
+
   it('keeps the code, the status and the details of an error', async () => {
     const { api } = client(() =>
       json(

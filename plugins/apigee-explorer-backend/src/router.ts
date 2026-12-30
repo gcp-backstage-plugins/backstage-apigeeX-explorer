@@ -389,7 +389,14 @@ export function createRouter(options: RouterOptions): Router {
       res
         .status(429)
         .set('Retry-After', String(seconds))
-        .json({ error: { code: 'TOO_MANY_REQUESTS', message: 'Try later' } });
+        .json({
+          error: {
+            code: 'TOO_MANY_REQUESTS',
+            message: 'Try later',
+            // A page on another origin cannot read the header.
+            details: { retryAfterSeconds: seconds },
+          },
+        });
     };
     // Only what is refused counts: a valid token is never turned away for what others sent.
     const refused = (req: Request, res: Response, reason: string) => {
@@ -514,6 +521,27 @@ export function createRouter(options: RouterOptions): Router {
     return help.join(' ') || undefined;
   }
 
+  /** What this caller may ask to read again; nothing for a service, or without the permission. */
+  async function refreshOffered(req: Request) {
+    if (!refresh) return undefined;
+    try {
+      const credentials = await httpAuth.credentials(req, { allow: ['user'] });
+      const [decision] = await permissions.authorize(
+        [{ permission: apigeeExplorerRefreshPermission }],
+        { credentials },
+      );
+      if (decision.result !== AuthorizeResult.ALLOW) return undefined;
+    } catch {
+      // A service, or a permission backend that does not answer: the action is not offered, the status is.
+      return undefined;
+    }
+    return {
+      scopes: refresh.service
+        .scopes()
+        .filter(s => config?.refresh.allowedScopes.includes(s)),
+    };
+  }
+
   get('/v1/status', statusResponseSchema, async req => {
     input(z.strictObject({}), req.query);
     const seen = capture();
@@ -539,6 +567,7 @@ export function createRouter(options: RouterOptions): Router {
     }
     return {
       status,
+      refresh: await refreshOffered(req),
       configured: Boolean(config),
       demo: config?.demo ?? false,
       demoProblem: options.demoProblem,

@@ -7,7 +7,7 @@ import { EntityProvider } from '@backstage/plugin-catalog-react';
 import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { screen } from '@testing-library/react';
 import { apigeeExplorerApiRef } from './api';
-import { fakeApi } from './testData';
+import { fakeApi, statusAnswer } from './testData';
 // Required, not imported: the type check of the workspace has no `@backstage/plugin-catalog` for the template.
 const template = () =>
   require(`${__dirname}/../../../templates/frontend-wiring-legacy`);
@@ -28,6 +28,13 @@ jest.mock(
   { virtual: true },
 );
 
+const offering = () =>
+  fakeApi({
+    getStatus: async () => ({
+      ...statusAnswer(),
+      refresh: { scopes: ['inventory'] },
+    }),
+  });
 const entity = (kind: string, annotations: Record<string, string>): Entity => ({
   apiVersion: 'backstage.io/v1alpha1',
   kind,
@@ -48,7 +55,7 @@ it.each([
 ])('%s: the tab %s, the card %s', async (kind, tab, card) => {
   const { apigeeSpaceRoute, apigeeProxyCard } = template();
   await renderInTestApp(
-    <TestApiProvider apis={[[apigeeExplorerApiRef, fakeApi()]]}>
+    <TestApiProvider apis={[[apigeeExplorerApiRef, offering()]]}>
       <EntityProvider entity={entity(kind, BOTH)}>
         <div>page</div>
         {apigeeSpaceRoute}
@@ -65,6 +72,10 @@ it.each([
     screen.queryByRole('heading', { name: 'Apigee API proxies' }) !== null,
   ).toBe(card);
   expect(screen.queryByRole('heading', { name: 'Payments' }) !== null).toBe(
+    tab,
+  );
+  if (tab) await screen.findByRole('button', { name: 'Refresh now' });
+  expect(screen.queryByRole('button', { name: 'Refresh now' }) !== null).toBe(
     tab,
   );
   expect(screen.queryByText(/Missing Annotation/)).not.toBeInTheDocument();
