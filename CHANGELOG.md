@@ -12,6 +12,9 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ### Added
 
+- Templates for GitLab CI that export, check and publish `spaces.json` and `desired-state.json`, to a bucket or by a
+  commit, without a key ([templates/gitlab-ci](templates/gitlab-ci/README.md), #68). Not run on a real runner.
+- The same for GitHub Actions ([templates/github-actions](templates/github-actions/README.md), #37).
 - The traffic of the proxies, **off by default** (`apigeeExplorer.usage.enabled`): read from Apigee Analytics, kept
   per day, judged by your dormancy rules, served by two read routes. Its permission, `apigee.environments.getStats`,
   joins the Terraform example only with `collect_usage` ([analytics](docs/analytics.md), #32, #33, #34). Not tried on a
@@ -20,12 +23,32 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   stand on and why some cannot be told, a CSV, and the card of an entity (#35). Nothing changes while usage is off.
 - A demo, from a clone of the repository: `yarn install && yarn dev`, on a PostgreSQL you already have, invented data,
   no Google account (#21).
+- The catalog module, **off by default** (`apigeeExplorer.catalogProvider.enabled`), now emits a `System` per Space of
+  `spaces.json` and a `Resource` per proxy of it ([what it emits](plugins/catalog-backend-module-apigee-explorer/README.md),
+  #25). Only a complete, recent reading removes an entity, never most of them at once, and a mistake in its settings
+  removes none.
 
 ### To do when you upgrade
 
 - If you set `apigeeExplorer.demo: true` to pause collection, remove `organizations` instead (there is no other key
   for that): `demo: true` now serves invented data from a clone, and nothing at all from an installed package (#21).
 - A migration (`20261228000000_usage.js`) adds three tables when the backend starts.
+
+### Changed
+
+- The examples of [the CI identity](docs/iam-permissions.md#the-ci-identity) are tighter: the identity that publishes is
+  bound to the templates' workflows or jobs (on GitHub the two workflow files) at the branch that publishes, and to the
+  environment `apigee-explorer-publish`. For an existing setup, in this order: protect that branch; copy the new
+  templates, which declare the environment; create a new workload identity pool and provider with the new mappings and
+  conditions; grant the bucket role to the new principals; point the variable `INVENTORY_WIF_PROVIDER` to the new
+  provider; run each publication once; then remove the previous grant. To go back before that removal, restore the
+  variable. Leave the previous provider as it is for whatever else uses it.
+
+### Fixed
+
+- Catalog module: only `catalogProvider.enabled: false` unregisters the providers; a section without `enabled` or
+  misspelt leaves them idle, with an error, and the catalog keeps the entities (#196).
+- The collector no longer slows down on a very long queue of calls (#193).
 
 ## 2026-12-26
 

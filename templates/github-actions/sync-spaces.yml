@@ -1,0 +1,144 @@
+# Sync Spaces for the Apigee explorer
+# Read README.md next to this file. Copy it to .github/workflows/ of the repository that holds your infrastructure code.
+#
+# Sources: workflow syntax and OIDC, https://docs.github.com/en/actions/reference/security/oidc ; the two Google actions,
+# their READMEs at the pinned commits (github.com/google-github-actions/auth and /setup-gcloud); the federation,
+# https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables; none is a secret):
+#   one of the two publications
+#     INVENTORY_BUCKET           the bucket, without gs://
+#     INVENTORY_BRANCH           or: the branch to commit to, when no bucket is set
+#   with a bucket
+#     INVENTORY_WIF_PROVIDER     projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
+#     INVENTORY_PROJECT_ID       the project of the bucket
+#     INVENTORY_SERVICE_ACCOUNT  optional: a service account to act as
+#   optional
+#     APIGEE_EXPLORER_DIR        where you copied templates/ci and schemas/ (default apigee-explorer)
+#     PUBLISH_BRANCH             the only branch that publishes (default main)
+#     SPACES_OBJECT            object or path to publish to (default apigee-explorer/spaces.json)
+name: Sync Spaces for the Apigee explorer
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every day.
+    - cron: "17 3 * * *"
+
+permissions: {}
+
+concurrency:
+  group: apigee-explorer-spaces
+  cancel-in-progress: false
+
+env:
+  APIGEE_EXPLORER_DIR: ${{ vars.APIGEE_EXPLORER_DIR || 'apigee-explorer' }}
+  TARGET: ${{ vars.SPACES_OBJECT || 'apigee-explorer/spaces.json' }}
+
+jobs:
+  export:
+    name: Export and check
+    if: github.ref == format('refs/heads/{0}', vars.PUBLISH_BRANCH || 'main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # If the adapter step reads Google Cloud, add "id-token: write" and sign in there with a READING identity, from
+      # another pool: never with INVENTORY_WIF_PROVIDER, and never with the publishing environment (README.md).
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Settings
+        env:
+          INVENTORY_BUCKET: ${{ vars.INVENTORY_BUCKET }}
+          INVENTORY_BRANCH: ${{ vars.INVENTORY_BRANCH }}
+          INVENTORY_WIF_PROVIDER: ${{ vars.INVENTORY_WIF_PROVIDER }}
+          INVENTORY_PROJECT_ID: ${{ vars.INVENTORY_PROJECT_ID }}
+          PUBLISH_BRANCH: ${{ vars.PUBLISH_BRANCH || 'main' }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          missing() { echo "Nothing is published: $1" >&2; exit 1; }
+          [ "$REF_PROTECTED" = true ] || missing "protect the branch $PUBLISH_BRANCH (branch protection or a ruleset)."
+          [ -n "$INVENTORY_BUCKET$INVENTORY_BRANCH" ] || missing "set the variable INVENTORY_BUCKET or INVENTORY_BRANCH."
+          if [ -n "$INVENTORY_BUCKET" ]; then
+            [ -n "$INVENTORY_WIF_PROVIDER" ] || missing "set the variable INVENTORY_WIF_PROVIDER."
+            [ -n "$INVENTORY_PROJECT_ID" ] || missing "set the variable INVENTORY_PROJECT_ID."
+          fi
+      - name: Export (THE ADAPTER STEP, fill in the script)
+        env:
+          OUTPUT: spaces.json
+        run: bash "$APIGEE_EXPLORER_DIR/ci/adapter-spaces.sh"
+      - name: Check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check/bin/pip" install --quiet --require-hashes -r "$APIGEE_EXPLORER_DIR/ci/requirements.txt"
+          # The time of this export travels with the file: a later one is never replaced by it.
+          "$RUNNER_TEMP/check/bin/python" "$APIGEE_EXPLORER_DIR/ci/inventory.py" stamp spaces.json --at "$(date -u +%s)"
+          "$RUNNER_TEMP/check/bin/python" "$APIGEE_EXPLORER_DIR/ci/inventory.py" check spaces spaces.json \
+            --schema "$APIGEE_EXPLORER_DIR/schemas/spaces.schema.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: spaces
+          path: spaces.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-bucket:
+    name: Publish to the bucket
+    needs: export
+    # Only this and the commit job name it: the publisher's identity asks for it (README.md).
+    environment: apigee-explorer-publish
+    if: vars.INVENTORY_BUCKET != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # The token stays in the clone, read only: the present commit of the branch is read before the upload.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: spaces
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: ${{ vars.INVENTORY_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.INVENTORY_WIF_PROVIDER }}
+          service_account: ${{ vars.INVENTORY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: "596.0.2"
+      - name: Publish
+        env:
+          INVENTORY_BUCKET: ${{ vars.INVENTORY_BUCKET }}
+          SOURCE_BRANCH: ${{ vars.PUBLISH_BRANCH || 'main' }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: bash "$APIGEE_EXPLORER_DIR/ci/publish-bucket.sh" spaces spaces.json "gs://$INVENTORY_BUCKET/$TARGET"
+
+  publish-commit:
+    name: Publish by a commit
+    needs: export
+    environment: apigee-explorer-publish
+    if: vars.INVENTORY_BUCKET == '' && vars.INVENTORY_BRANCH != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # This job alone keeps the job token in the clone: it pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: spaces
+          path: ${{ runner.temp }}/inventory
+      - name: Publish
+        env:
+          INVENTORY_BRANCH: ${{ vars.INVENTORY_BRANCH }}
+          SOURCE_BRANCH: ${{ vars.PUBLISH_BRANCH || 'main' }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          PUBLISHED_PATHS: >-
+            ${{ vars.SPACES_OBJECT || 'apigee-explorer/spaces.json' }}
+            ${{ vars.DESIRED_STATE_OBJECT || 'apigee-explorer/desired-state.json' }}
+          DOWNLOADED: ${{ runner.temp }}/inventory/spaces.json
+        run: bash "$APIGEE_EXPLORER_DIR/ci/publish-git.sh" spaces "$DOWNLOADED" "$TARGET" "$INVENTORY_BRANCH"
