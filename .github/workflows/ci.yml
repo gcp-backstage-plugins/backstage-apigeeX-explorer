@@ -190,4 +190,9 @@ jobs:
       # The two commands of the README, on the PostgreSQL above, at the usual local address.
       - name: The demo starts and leaves nothing behind (yarn dev)
         if: ${{ !cancelled() }}
-        run: bash scripts/demo-smoke.sh
+        timeout-minutes: 10
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "create role demo login createdb password 'demo'"
+          bash scripts/demo-smoke.sh

@@ -8,7 +8,8 @@ const net = require('node:net');
 const path = require('node:path');
 
 const VARIABLE = 'APIGEE_EXPLORER_DEMO_DATABASE_URL';
-const USUAL = 'postgresql://postgres:postgres@127.0.0.1:5432/postgres';
+// A role of its own that may create databases (README, "Try it"), never the password of the superuser.
+const USUAL = 'postgresql://demo:demo@127.0.0.1:5432/postgres';
 const EXAMPLE = `${VARIABLE}=postgresql://user:password@host:port/postgres`;
 const PREFIX = 'apigee_explorer_demo_';
 // dev/app-config.demo.yaml

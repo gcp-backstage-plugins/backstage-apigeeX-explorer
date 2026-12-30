@@ -214,11 +214,13 @@ States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 
 ### Try it
 
 On your own machine, with invented data and no Google account. It needs a PostgreSQL (13 or later) you already have;
-either of these gives one at the usual local address:
+either of these gives one at the usual local address, with a role `demo` that may create databases:
 
 ```bash
-docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=postgres postgres:16   # a container
-sudo apt install postgresql && sudo -u postgres psql -c "alter user postgres password 'postgres'"   # Debian, Ubuntu
+# a container, thrown away when it stops
+docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_USER=demo -e POSTGRES_PASSWORD=demo postgres:16
+# or, on Debian and Ubuntu, your own server: a role of its own, nothing else of it changes
+sudo apt install postgresql && sudo -u postgres psql -c "create role demo login createdb password 'demo'"
 ```
 
 ```bash
@@ -228,7 +230,9 @@ yarn dev
 
 Then open <http://localhost:3000/apigee-explorer>: two Spaces of a made-up organisation, their matrix, the differences
 with a desired state, and proxies with and without traffic. Every screen says that the data is invented. `yarn dev`
-makes a database of its own there and removes it when you stop with Ctrl-C. For a PostgreSQL elsewhere or with another
+makes a database of its own there and removes it when you stop with Ctrl-C. A demo stopped abruptly (killed, the
+machine shut down) leaves a database named `apigee_explorer_demo_…`: list them with `psql -l` and remove one with
+`DROP DATABASE "<name>" WITH (FORCE)`. For a PostgreSQL elsewhere or with another
 user (Homebrew's is your own account, without a password):
 
 ```bash

@@ -40,8 +40,8 @@ describe('the PostgreSQL of yarn dev', () => {
     expect(dev.serverOf({})).toMatchObject({
       host: '127.0.0.1',
       port: 5432,
-      user: 'postgres',
-      password: 'postgres',
+      user: 'demo',
+      password: 'demo',
       database: 'postgres',
     });
     expect(
