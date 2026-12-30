@@ -142,6 +142,21 @@ describe('collectInventory on the recorded fixtures', () => {
     expect(result.snapshot.notCheckedEnvironments).toEqual(
       ENVS.filter(e => e !== 'env-dev').sort(),
     );
+    // and who is deployed there is kept, by name: nothing is known of them (#34)
+    expect(result.snapshot.notCheckedDeployments).toEqual(
+      expectedSnapshot.deployments
+        .filter((d: Json) => d.kind === 'proxy' && d.environment !== 'env-dev')
+        .map((d: Json) => ({ name: d.name, environment: d.environment }))
+        .sort((a: Json, b: Json) =>
+          `${a.environment}/${a.name}` < `${b.environment}/${b.name}` ? -1 : 1,
+        )
+        .filter(
+          (d: Json, i: number, all: Json[]) =>
+            !i ||
+            d.name !== all[i - 1].name ||
+            d.environment !== all[i - 1].environment,
+        ),
+    );
   });
 
   it('counts an environment that only a shared flow deployment names as not checked', async () => {

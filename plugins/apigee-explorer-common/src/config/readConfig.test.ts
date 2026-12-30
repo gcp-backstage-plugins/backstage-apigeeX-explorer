@@ -64,6 +64,7 @@ describe('readApigeeExplorerConfig', () => {
         maxRequestsPerMinute: 30,
         callers: [],
       },
+      usage: { enabled: false, toleranceHours: 36, inventoryMaxAgeHours: 36 },
       dormancy: { windows: [7, 30, 90], rules: [], exceptions: {} },
       links: {},
       catalogProvider: {

@@ -255,6 +255,8 @@ Only if `apigeeExplorer.drift.compareApiProducts` is on, add `apigee.apiproducts
 ([organizations.apiproducts.list](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.apiproducts/list))
 to that role.
 
+Only if `apigeeExplorer.usage.enabled` is on, add `apigee.environments.getStats` (with Terraform, `collect_usage`).
+
 A custom role with exactly these permissions has **not been tried on a real Apigee organization**.
 
 ## Phase 5. Install and configure the Backstage packages
@@ -447,12 +449,17 @@ database, then install the earlier release:
 ```sql
 DROP TABLE apigee_refresh_runs, apigee_refresh_tokens;
 DELETE FROM knex_migrations WHERE name = '20261229000000_refresh.js';
+DROP TABLE IF EXISTS apigee_usage_days;
+DROP TABLE IF EXISTS apigee_usage_environments;
+DROP TABLE IF EXISTS apigee_usage_seen;
+DELETE FROM knex_migrations WHERE name = '20261228000000_usage.js';
 DROP TABLE apigee_drift_reports;
 DELETE FROM knex_migrations WHERE name = '20261226000000_drift_reports.js';
 ```
 
-The refresh tables hold the requests and the digests of used tokens. The drift table holds only the last drift report of each organisation and the number of environments of its desired state:
-both are made again after an upgrade. The inventory is not touched.
+The refresh tables hold the requests and the digests of used tokens. The drift table holds only the last drift report
+of each organisation and the number of environments of its desired state: both are made again after an upgrade. The `apigee_usage_*` tables hold the traffic read and the last call of
+each proxy: a call older than what Apigee still holds is lost with them. The inventory is not touched.
 
 #### Sources and answers
 
@@ -693,8 +700,7 @@ Answers: `202` with `runId` (`coalesced: true` when you join a run already waiti
 is reading gets the next one: one more reading, after the interval, for all who asked meanwhile. With nothing running or
 waiting, a request within the interval gets `429` with `Retry-After`. `403` for a scope not in `allowedScopes`; `400`
 for one this backend cannot read. A token serves once per scope: a job that publishes two files asks for both with one
-token, and a retry after a lost answer gets the same `runId`. Scopes: `inventory`, `spaces`, `desired-state` (`usage`
-comes with the traffic collection). Each scope runs on its own, within 15 seconds of the request or of the end of the
+token, and a retry after a lost answer gets the same `runId`. Scopes: `inventory`, `spaces`, `desired-state` (the traffic, `usage`, cannot be refreshed yet).  Each scope runs on its own, within 15 seconds of the request or of the end of the
 interval; with several instances, each reads its own copy of the two files. A run longer than its configured timeout
 (`schedules.<source>.timeoutMinutes`, plus 5 minutes for the comparison) is marked `failed`. Ended runs are kept 7 days.
 
@@ -724,8 +730,37 @@ HTTPS. Not tried with a real GitLab or GitHub.
 **Stop and ask the operator if**: a check fails and the cause is not in the adopter's setup: that is a bug or a gap
 here, go to phase 7.
 
-> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the dormant-endpoint rules and their exceptions, and the action links,
-> are configured in later lots.
+### Unused proxies (traffic and dormancy)
+
+Off by default. To turn it on:
+
+```yaml
+apigeeExplorer:
+  usage:
+    enabled: true            # reads Apigee Analytics: the role needs apigee.environments.getStats
+  dormancy:
+    rules:                   # none is built in: without one, traffic is shown and nothing is called unused
+      - { id: dead, windowDays: 90, maxRequests: 0, severity: high }
+      - { id: dormant, windowDays: 30, maxRequests: 0, severity: medium }
+```
+
+**Memory.** With 30 environments and 5,000 proxies, computing the candidates takes 0.6 to 0.9 GB more for some 10 s,
+once per change (measured, inside the test runner). Give the backend 1 GB of headroom above what it uses today at that
+size; a few hundred proxies need none.
+
+On Pay-as-you-go, the Analytics add-on must be enabled in each environment. The traffic is read every
+`schedules.usage.frequencyMinutes` (two requests and a total per environment) and served by
+`GET /api/apigee-explorer/v1/spaces/{id}/usage`, `GET /api/apigee-explorer/v1/usage/proxies/{name}` and
+`GET /api/apigee-explorer/v1/usage/candidates`. Nothing is concluded without a complete and recent
+inventory, and nothing about a proxy deployed where nothing is read: configure every environment
+(`environments: all`). `silencedBy` in each answer says what is missing.
+
+**Before anybody deletes a proxy**, read [what the plugin can and cannot tell](docs/analytics.md): every call counts
+(health checks and robots included); a verdict stands on the days it names, in the environments it names; an
+environment that was not read, or not whole, gives no verdict. It has not been tried on a real Apigee organization
+(#175).
+
+> 🚧 Planned, see [docs/LOTS.md](docs/LOTS.md): the action links are configured in a later lot.
 
 ## Phase 7. Report upstream
 

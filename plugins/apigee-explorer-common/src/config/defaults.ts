@@ -32,6 +32,7 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
     maxRequestsPerMinute: 30,
   },
   // Windows only: no rule and no exception class is built in (ADR 0004 §6).
+  usage: { enabled: false, toleranceHours: 36, inventoryMaxAgeHours: 36 },
   dormancy: { windows: [7, 30, 90] },
   // Off: it writes entities into the catalog (ADR 0005 §3).
   catalogProvider: {

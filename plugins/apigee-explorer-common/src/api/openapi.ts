@@ -11,6 +11,7 @@ import {
   refreshAcceptedSchema,
   refreshRunSchema,
   spaceDriftResponseSchema,
+  usageResponseSchema,
   spaceMatrixResponseSchema,
   spacesResponseSchema,
   statusResponseSchema,
@@ -188,6 +189,31 @@ export function generateOpenApi(): string {
         driftSummaryResponseSchema,
         [organization],
         ['400', '404'],
+      ),
+      '/v1/spaces/{id}/usage': operation(
+        'The traffic of the proxies of a Space, per environment, with the period it covers.',
+        usageResponseSchema,
+        [pathParameter('id', 'Space identifier.'), organization, ...paging],
+        ['400', '404'],
+      ),
+      '/v1/usage/proxies/{name}': operation(
+        'The traffic of one proxy, per environment.',
+        usageResponseSchema,
+        [pathParameter('name', 'Proxy name, exact.'), organization],
+        ['400'],
+      ),
+      '/v1/usage/candidates': operation(
+        'The proxies a dormancy rule names in some environment, oldest last call first, with every environment they are in.',
+        usageResponseSchema,
+        [
+          organization,
+          query('severity', 'Lowest severity of the rule to list.', {
+            type: 'string',
+            enum: ['info', 'low', 'medium', 'high'],
+          }),
+          ...paging,
+        ],
+        ['400'],
       ),
       '/v1/proxies/{name}': operation(
         'One API proxy. With a desired state configured, a declared proxy that Apigee does not hold answers 200 with `drift` and without `proxy`.',

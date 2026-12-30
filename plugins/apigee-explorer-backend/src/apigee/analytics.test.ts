@@ -65,7 +65,7 @@ describe('the Apigee usage source', () => {
     expect(read.series).toHaveLength(
       series.filter((s: any) => s.environment === 'env-prod').length,
     );
-    expect(queries(stub)[0]).toEqual({
+    expect(queries(stub)[1]).toEqual({
       select: 'sum(message_count),sum(is_error)',
       timeUnit: 'day',
       timeRange: '08/31/2026 00:00~11/30/2026 12:00',
@@ -73,8 +73,8 @@ describe('the Apigee usage source', () => {
       limit: '1000',
       offset: '0',
     });
-    expect(stub.requests[0].method).toBe('GET');
-    expect(new URL(stub.requests[0].url).pathname).toBe(
+    expect(stub.requests[1].method).toBe('GET');
+    expect(new URL(stub.requests[1].url).pathname).toBe(
       '/v1/organizations/my-org/environments/env-prod/stats/apiproxy',
     );
     expect(stub.unknown).toEqual([]);
@@ -123,7 +123,7 @@ describe('the Apigee usage source', () => {
       '08/15/2026 00:00~11/14/2026 23:59',
       '11/15/2026 00:00~11/30/2026 12:00',
       '11/15/2026 00:00~11/30/2026 12:00',
-      '11/15/2026 00:00~11/29/2026 23:59',
+      '11/15/2026 00:00~11/30/2026 12:00',
     ]);
   });
 
@@ -134,14 +134,25 @@ describe('the Apigee usage source', () => {
       [proxy('b', [bucket('2026-11-28', '2.0')])],
     ];
     const { api, stub } = source({
-      respond: () =>
-        json(200, {
-          environments: [{ name: 'env-prod', dimensions: pages[at++] ?? [] }],
-        }),
+      respond: request =>
+        json(
+          200,
+          new URL(request.url).pathname.endsWith('/stats/')
+            ? {}
+            : {
+                environments: [
+                  { name: 'env-prod', dimensions: pages[at++] ?? [] },
+                ],
+              },
+        ),
     });
     const read = await api.collectUsage('my-org', 'env-prod', range);
     expect(read.series.map(s => s.proxy)).toEqual(['a', 'b']);
-    expect(queries(stub).map(q => q.offset)).toEqual(['0', '1', '2']);
+    expect(
+      queries(stub)
+        .filter(q => q.offset !== undefined)
+        .map(q => q.offset),
+    ).toEqual(['0', '1', '2']);
     expect(read.complete).toBe(false);
   });
 

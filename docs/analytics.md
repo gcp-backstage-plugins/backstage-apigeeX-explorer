@@ -9,8 +9,8 @@ One `GET` per environment and page:
 `/v1/organizations/{org}/environments/{env}/stats/apiproxy` with `select=sum(message_count),sum(is_error)`,
 `timeUnit=day`, a `timeRange` in GMT, `sortby`, `limit` and `offset`
 ([stats.get](https://docs.cloud.google.com/apigee/docs/reference/apis/apigee/rest/v1/organizations.environments.stats/get)),
-under the permission `apigee.environments.getStats`. Then one more request per range for the **total of the
-environment**, `…/stats/` with no dimension, over the days that were over ("Omit the dimension to return raw metrics
+under the permission `apigee.environments.getStats`. Before them, one request per range for the **total of the
+environment**, `…/stats/` with no dimension, over the same range ("Omit the dimension to return raw metrics
 for the entire organization and environment",
 [metrics API](https://docs.cloud.google.com/apigee/docs/api-platform/analytics/use-analytics-api-measure-api-program-performance)).
 
@@ -38,21 +38,60 @@ The [observability page](https://docs.cloud.google.com/apigee/docs/api-platform/
 gives 60 days, 90 days and 14 months for the three plans: the pages do not agree. **The retention of an organisation is
 therefore never assumed**: the plugin concludes nothing about a day for which the environment shows no data at all.
 
+## What is kept, and from which day it counts
+
+With `apigeeExplorer.usage.enabled` (off by default), each environment is read on the `usage` schedule: the longest
+window the first time, then from the day before the last one. One row per proxy and day with calls is kept, for 100
+days, and the last call of each proxy for as long as the database.
+
+An API with no data for a day, for lack of retention or of the add-on, answers like a day without calls. So
+(proposed, `docs/DECISIONS.md` › `usage.coverage`):
+
+- an environment is covered from the first day it shows a call, never before;
+- after more than 7 days without any call in the whole environment, what is before is not covered; with no call in the
+  last 7 days, nothing is;
+- a read that failed or is not whole adds no day and removes none; the days it skips are never covered.
+
+The last call of a proxy that left the inventory is kept 180 days.
+
+## Per environment, and a candidate only everywhere
+
+A verdict is about one proxy in one environment. Each proxy says where a rule names it with no call read
+(`unusedIn`) and where calls are known (`usedIn`). It is a `candidate` only when unused **everywhere** it is deployed
+(proposed, `docs/DECISIONS.md` › `usage.candidate`): what is used in one place is not to be removed everywhere.
+
+Verdicts are `unknown`, and every answer says why in `silencedBy`:
+
+| What happened | Which proxies |
+|---|---|
+| Deployed where the inventory reads nothing (environment not configured) | those deployed there, in that environment (`environment-not-read`) |
+| The traffic of an environment was refused, failed or not read whole | those deployed there, in that environment |
+| The inventory refused an environment, or may miss proxies (`inventory-partial`) | all |
+| Its oldest part older than `usage.inventoryMaxAgeHours` (36), or stored by an earlier release | all |
+| `spaces.json` not read; with exceptions by annotation on, the catalog late or down | all |
+| An exception annotation that cannot be applied (unreadable, disputed, outside the Space, on a System, unknown organisation), or a class nobody defined | those it names |
+
+A window longer than the days read has no figure at all: never "0 calls".
+
+The candidates are computed once at a time and kept until the inventory, the traffic or the exceptions change, or
+something gets too old.
+
 ## A number only when one was read
 
 - A row is read only when every day of it has both a count of calls and a count of errors, each a whole number written
   as text, on a day of the range asked, given once. Anything else refuses the whole environment.
 - A day outside the range refuses the answer: a `timestamp` that is not in milliseconds ends there.
-- The day that is not over is marked `partial`: its calls prove a use, its absence proves nothing. They are kept even
-  where the total proves the listing only through yesterday. The total does not cover today, so a listing cut today is
-  not seen: a proxy first called today can still read as without calls through yesterday. A range ending at midnight ends the day before.
+- **Never today.** "No call" is proved through yesterday at most, and every verdict says through which day. The day
+  that is not over is marked `partial`: its calls prove a use, its absence proves nothing.
+- The total is asked **before** the rows, over the same range. A day that was over must add up exactly. For today, rows
+  that hold less than the total had already counted mean that today was cut: the read is "partial" and nothing is
+  concluded until the next reading.
 - An empty answer, a total without proxies, an environment without any data or an empty range is "nothing was said",
   never "no traffic": the environment is unknown.
 - **The rows are compared with the total**, day by day, calls and errors. A difference means the listing is not whole,
   or changed while it was read: the read is "partial" and says on which day. So is it when the total cannot be read.
 - A listing that reaches `limit` (by rows or by days: what `limit` counts is not known), or has rows after a short
-  page, is whole only if the total proves it, and then only for the days that were over (proposed,
-  `docs/DECISIONS.md` › `usage.total-check`). Without that proof it is "partial". A row named `(other)` makes it
+  page, is whole only if the total proves it (proposed, `docs/DECISIONS.md` › `usage.total-check`). Without that proof it is "partial". A row named `(other)` makes it
   "partial" whatever the total.
 - Every "partial" says why.
 - A row named `(not set)` is no proxy.
@@ -72,3 +111,10 @@ organisation ([#175](https://github.com/gcp-backstage-plugins/backstage-apigeeX-
 - what a row named `(other)` is;
 - whether results are sampled, and whether the total of an environment always equals the sum of its rows;
 - the status and body of an exhausted quota beyond HTTP 429.
+
+## Size
+
+Measured on PostgreSQL 16 with 30 environments, 5,000 proxies and 90 days of calls (13.5 million rows, 1.9 GB),
+inside the test runner: a page of 100 proxies of a Space in under half a second, of 1,000 in about 3 s; the candidates
+of the whole organization about 10 s and 0.9 GB more the first time, whether one or six readers ask, then under 0.2 s
+a page until something changes. The database adds the days up and proxies are judged 250 at a time.

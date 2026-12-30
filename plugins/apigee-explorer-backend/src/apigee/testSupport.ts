@@ -24,9 +24,13 @@ type Json = any; // fixture files are arbitrary JSON, checked by the schemas of 
 export const dataset: Json = JSON.parse(
   fs.readFileSync(path.join(FIXTURES_DIR, 'dataset.json'), 'utf8'),
 );
-export const expectedSnapshot: Json = JSON.parse(
-  fs.readFileSync(path.join(FIXTURES_DIR, 'expected/snapshot.json'), 'utf8'),
-);
+export const expectedSnapshot: Json = {
+  // The collector writes it even when empty (#34): the normaliser, which the fixture describes, does not.
+  notCheckedDeployments: [],
+  ...JSON.parse(
+    fs.readFileSync(path.join(FIXTURES_DIR, 'expected/snapshot.json'), 'utf8'),
+  ),
+};
 
 export const readFixture = (rel: string): string =>
   fs.readFileSync(path.join(FIXTURES_DIR, rel), 'utf8');

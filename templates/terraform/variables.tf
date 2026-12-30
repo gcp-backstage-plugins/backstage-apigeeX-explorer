@@ -21,7 +21,7 @@ variable "compare_api_products" {
 }
 
 variable "collect_usage" {
-  description = "Leave false: nothing reads the traffic of the proxies yet. It adds apigee.environments.getStats."
+  description = "Set to true only when apigeeExplorer.usage.enabled is on: it adds apigee.environments.getStats."
   type        = bool
   default     = false
 }
