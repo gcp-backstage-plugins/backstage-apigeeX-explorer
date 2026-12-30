@@ -82,6 +82,11 @@ export interface OrganizationAnnotations {
    * says why.
    */
   unreadableExceptions: Array<{ proxy: string; cause: string }>;
+  /**
+   * Why an exception may concern a proxy that cannot be told: names of its entity could not be read. Nothing is then
+   * concluded about any proxy of the organisation.
+   */
+  lostExceptions: string[];
 }
 
 export interface CatalogAnnotations {
@@ -136,7 +141,12 @@ export function readAnnotations(
   const byOrganization = new Map<string, OrganizationAnnotations>(
     organizations.map(o => [
       o.name,
-      { spaces: [], lifecycleExceptionClaims: [], unreadableExceptions: [] },
+      {
+        spaces: [],
+        lifecycleExceptionClaims: [],
+        unreadableExceptions: [],
+        lostExceptions: [],
+      },
     ]),
   );
   /** Per kind, so that a frequent one does not push the others out. */
@@ -184,6 +194,9 @@ export function readAnnotations(
     const space = systemRef ? systems.get(systemRef) : undefined;
 
     const names: string[] = [];
+    // What the entity names and is not kept: the names past the limit, or some that cannot be told at all.
+    let beyond: string[] = [];
+    let unreadNames = false;
     const value = annotations[A.proxyName];
     if (value !== undefined) {
       const items =
@@ -197,6 +210,9 @@ export function readAnnotations(
       if (valid.length > MAX_NAMES_PER_ENTITY) {
         warn('too-many-proxy-names', ref);
       }
+      unreadNames =
+        value.length > MAX_VALUE_LENGTH || valid.length < items.length;
+      beyond = valid.slice(MAX_NAMES_PER_ENTITY);
       names.push(...valid.slice(0, MAX_NAMES_PER_ENTITY).sort(byCodeUnit));
       claimed += names.length;
       if (claimed > MAX_PROXY_CLAIMS) throw new TooManyClaimsError();
@@ -228,6 +244,29 @@ export function readAnnotations(
       }
     };
     const asked = annotations[A.lifecycleException] !== undefined;
+    // The names that were not kept are protected too: those that are known by name, else every proxy.
+    if (asked && (beyond.length || unreadNames)) {
+      claimed += beyond.length;
+      if (claimed > MAX_PROXY_CLAIMS) throw new TooManyClaimsError();
+      const targets =
+        organization !== undefined && byOrganization.has(organization)
+          ? [organization]
+          : [...byOrganization.keys()];
+      for (const target of targets) {
+        const concerned = byOrganization.get(target)!;
+        concerned.unreadableExceptions.push(
+          ...beyond.map(proxy => ({
+            proxy,
+            cause: `the exception annotation of ${ref} names more than ${MAX_NAMES_PER_ENTITY} proxies: split them over several entities`,
+          })),
+        );
+        if (unreadNames) {
+          concerned.lostExceptions.push(
+            `the exception annotation of ${ref} comes with proxy names that cannot be read: correct them`,
+          );
+        }
+      }
+    }
     if (organization !== undefined && !byOrganization.has(organization)) {
       if (asked) {
         protect(byOrganization.keys(), 'is for an organisation not configured');
@@ -321,7 +360,8 @@ const hasClaims = (annotations: CatalogAnnotations | undefined) =>
     o =>
       o.spaces.length ||
       o.lifecycleExceptionClaims.length ||
-      o.unreadableExceptions.length,
+      o.unreadableExceptions.length ||
+      o.lostExceptions.length,
   );
 
 export class TooManyEntitiesError extends Error {

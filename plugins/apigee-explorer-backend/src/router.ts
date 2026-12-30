@@ -980,6 +980,9 @@ export function createRouter(options: RouterOptions): Router {
             ...notApplied(view),
           ]
         : [],
+      lost: byAnnotation
+        ? seen.claimsOf(organization.name)?.lostExceptions ?? []
+        : [],
       freshness: loaded.freshness,
       cache: candidateCache,
       lowest,
@@ -1214,6 +1217,7 @@ export function createRouter(options: RouterOptions): Router {
         snapshot.revisionInfo.filter(r => r.proxy === name),
       ),
       space: placed,
+      spaceOwner: space?.summary.owner,
       placedBy: spaceId === undefined ? undefined : source,
       lifecycleException: placed ? exceptionOf(view, name, spaceId) : undefined,
       environmentRestriction: restriction,

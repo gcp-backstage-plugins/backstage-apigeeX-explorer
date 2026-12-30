@@ -19,4 +19,5 @@ export * from './contracts';
 export * from './engine';
 export * from './model';
 export * from './permissions';
+export * from './links';
 export { APIGEE_ANNOTATIONS } from './annotations';

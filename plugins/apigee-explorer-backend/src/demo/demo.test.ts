@@ -5,6 +5,7 @@ import {
   createServiceFactory,
 } from '@backstage/backend-plugin-api';
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
+import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -154,6 +155,7 @@ async function start(
   knex: Awaited<ReturnType<ReturnType<typeof postgres>>>,
   demoData?: string,
   more: object = {},
+  catalog = catalogServiceMock.factory({ entities: [] }),
 ) {
   const logger = mockServices.logger.mock();
   logger.child.mockReturnValue(logger);
@@ -171,7 +173,7 @@ async function start(
         deps: {},
         factory: () => logger,
       }),
-      catalogServiceMock.factory({ entities: [] }),
+      catalog,
       tasks.factory,
       mockServices.rootConfig.factory({
         data: {
@@ -274,6 +276,42 @@ describePostgres('the plugin in demo mode', () => {
       ]);
     }
     expect(outbound).not.toHaveBeenCalled();
+    await t.stop();
+  });
+
+  it('reads nothing of the catalog: no real entity among invented data', async () => {
+    // A System of the adopter that names a Space and a proxy.
+    const real = {
+      apiVersion: 'backstage.io/v1alpha1',
+      kind: 'System',
+      metadata: {
+        name: 'real-system',
+        annotations: {
+          'apigee.googleapis.com/space': 'real-space',
+          'apigee.googleapis.com/proxy-name': 'real-proxy',
+        },
+      },
+      spec: { owner: 'x' },
+    };
+    const read = jest.fn(async () => ({ items: [real], pageInfo: {} }));
+    const t = await start(
+      await database(),
+      undefined,
+      {},
+      createServiceFactory({
+        service: catalogServiceRef,
+        deps: {},
+        factory: () => ({ getEntities: read, queryEntities: read } as any),
+      }) as any,
+    );
+    await t.tasks.run('annotations-refresh').catch(() => {});
+    const spaces = await t.get('/v1/spaces');
+    expect(spaces.spaces.map((s: any) => s.id)).toEqual([
+      'demo-orders',
+      'demo-reports',
+    ]);
+    expect(spaces.sources.annotations.status).toBe('off');
+    expect(read).not.toHaveBeenCalled();
     await t.stop();
   });
 

@@ -119,6 +119,8 @@ export async function usageReport(options: {
   exceptionsRead: boolean;
   /** Proxies an exception annotation names that cannot be applied, and why. */
   unreadable?: Array<{ proxy: string; cause: string }>;
+  /** Exceptions whose proxies cannot be told: nothing is concluded then. */
+  lost?: string[];
   freshness?: Freshness;
   /** Keeps the candidates between two changes; without it they are computed each time. */
   cache?: CandidateCache;
@@ -139,8 +141,9 @@ export async function usageReport(options: {
     snapshot.coverage === 'complete' ? 'complete' : ('partial' as const);
   // Why nothing at all can be concluded from the absence of calls.
   let doubt: string | undefined;
-  if (!options.exceptionsRead) doubt = 'exceptions-not-read';
-  else if (
+  if (!options.exceptionsRead || options.lost?.length) {
+    doubt = 'exceptions-not-read';
+  } else if (
     now.getTime() - Date.parse(inventoryReadAt) >
     config.usage.inventoryMaxAgeHours * HOUR_MS
   ) {
@@ -528,6 +531,7 @@ function silenced(
     view: OrganizationView;
     freshness?: Freshness;
     unreadable?: Array<{ proxy: string; cause: string }>;
+    lost?: string[];
   },
   doubt: string | undefined,
   reads: Map<string, UsageEnvironment>,
@@ -540,6 +544,7 @@ function silenced(
   );
   const out: UsageResponse['silencedBy'] = [];
   if (doubt) out.push({ reason: DOUBTS[doubt] });
+  for (const reason of new Set(options.lost ?? [])) out.push({ reason });
   if (freshness?.lastRun?.status === 'failed') {
     out.push({ reason: 'the last collection of the inventory failed' });
   }

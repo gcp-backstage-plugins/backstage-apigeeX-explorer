@@ -6011,6 +6011,9 @@
                             }
                           ]
                         },
+                        "spaceOwner": {
+                          "type": "string"
+                        },
                         "placedBy": {
                           "type": "string",
                           "enum": [

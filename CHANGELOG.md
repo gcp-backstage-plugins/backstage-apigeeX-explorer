@@ -41,6 +41,11 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   for that): `demo: true` now serves invented data from a clone, and nothing at all from an installed package (#21).
 - A migration (`20261228000000_usage.js`) adds three tables when the backend starts.
 
+- The card of a proxy says what runs in each environment and who owns its Space; the card and the matrix show the
+  links of your `apigeeExplorer.links` templates ([how](HOW_TO_INTEGRATE.md#action-links), #24). The templates are now
+  sent to the browser. A template is checked more strictly (no `user@`, space, backslash or dot segment; no
+  placeholder after `#` or as a parameter name): one that no longer passes switches the links off and says why at start.
+
 ### Changed
 
 - The examples of [the CI identity](docs/iam-permissions.md#the-ci-identity) are tighter: the identity that publishes is
@@ -53,6 +58,9 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ### Fixed
 
+- Usage: an exception written on an entity that names more than 100 proxies, or names that cannot be read, now
+  protects the proxies it could concern, and the answer names the entity (#201).
+- Demo mode no longer reads the catalog: the entities of your own could appear among the invented data.
 - Catalog module: only `catalogProvider.enabled: false` unregisters the providers; a section without `enabled` or
   misspelt leaves them idle, with an error, and the catalog keeps the entities (#196).
 - The collector no longer slows down on a very long queue of calls (#193).
