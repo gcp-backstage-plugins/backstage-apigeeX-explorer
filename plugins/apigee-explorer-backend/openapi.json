@@ -295,6 +295,9 @@
                     "demo": {
                       "type": "boolean"
                     },
+                    "demoProblem": {
+                      "type": "string"
+                    },
                     "invalidSections": {
                       "type": "array",
                       "items": {
@@ -4374,6 +4377,9 @@
                     "organization": {
                       "type": "string"
                     },
+                    "demo": {
+                      "type": "boolean"
+                    },
                     "traffic": {
                       "type": "string"
                     },
@@ -4737,6 +4743,9 @@
                     },
                     "organization": {
                       "type": "string"
+                    },
+                    "demo": {
+                      "type": "boolean"
                     },
                     "traffic": {
                       "type": "string"
@@ -5125,6 +5134,9 @@
                     },
                     "organization": {
                       "type": "string"
+                    },
+                    "demo": {
+                      "type": "boolean"
                     },
                     "traffic": {
                       "type": "string"

@@ -11,8 +11,10 @@ export interface Config {
    */
   apigeeExplorer?: {
     /**
-     * Planned (LOT-012): serve synthetic data and require no organisation. Today it only skips the `organizations`
-     * requirement; no synthetic data is served.
+     * Show an invented organisation instead of yours, with no call to Google, to try the plugin. The configured
+     * organisations and sources are ignored. It works from a clone of the repository (`yarn dev`): an installed package
+     * holds no demo data, logs an error, serves nothing and says why. A database that holds data other than the demo's
+     * is left alone, with the same refusal.
      * @default false
      */
     demo?: boolean;

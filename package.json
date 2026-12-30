@@ -8,6 +8,7 @@
   },
   "scripts": {
     "preinstall": "node scripts/check-node-version.cjs",
+    "dev": "node scripts/dev.cjs",
     "tsc": "tsc",
     "lint": "backstage-cli repo lint",
     "test": "backstage-cli repo test --no-watch",
@@ -45,6 +46,7 @@
     "@types/jest": "^30.0.0",
     "jest": "^30.5.0",
     "jsdom": "^31.3.0",
+    "pg": "^8.11.3",
     "prettier": "^2.3.2",
     "typescript": "~5.9.0"
   },
