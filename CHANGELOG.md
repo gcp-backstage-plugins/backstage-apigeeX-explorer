@@ -25,6 +25,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   real organization.
 - The page shows it: a line in each cell of a Space matrix, the proxies a rule names with their figures, what they
   stand on and why some cannot be told, a CSV, and the card of an entity (#35). Nothing changes while usage is off.
+- A demo, from a clone of the repository: `yarn install && yarn dev`, on a PostgreSQL you already have, invented data,
+  no Google account (#21).
 - The catalog module, **off by default** (`apigeeExplorer.catalogProvider.enabled`), now emits a `System` per Space of
   `spaces.json` and a `Resource` per proxy of it ([what it emits](plugins/catalog-backend-module-apigee-explorer/README.md),
   #25). Only a complete, recent reading removes an entity, never most of them at once, and a mistake in its settings
@@ -32,6 +34,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 ### To do when you upgrade
 
+- If you set `apigeeExplorer.demo: true` to pause collection, remove `organizations` instead (there is no other key
+  for that): `demo: true` now serves invented data from a clone, and nothing at all from an installed package (#21).
 - A migration (`20261228000000_usage.js`) adds three tables when the backend starts.
 
 ### Changed

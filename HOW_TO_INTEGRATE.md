@@ -312,7 +312,8 @@ An application that already has `apigeeExplorer.organizations` starts collecting
 
 1. Make the grants of [phase 4](#phase-4-iam) on each configured organisation.
 2. Check that `backend.database` is PostgreSQL.
-3. Not ready? Remove `organizations`, or set `demo: true`, until it is.
+3. Not ready? To pause the collection, remove `organizations` until it is: there is no other key for that. Do not use
+   `demo: true`: from a clone it shows invented data, and an installed package then serves nothing.
 
 After the upgrade, the backend log says for each organisation what was stored, or why not.
 
@@ -485,7 +486,7 @@ With several organisations, an organisation without an inventory answers `collec
 With `ok`, `freshness` still says what is old or incomplete: `collectedAt`, `lastRun`, `coverage`,
 `staleEnvironments` and `warnings` (`collector-off`, `last-run-failed`, `outdated`, `partial`,
 `environments-not-checked`, `environments-stale`). `outdated` means older than two collection periods and one timeout.
-With `demo: true` or an invalid `apigee` section the collector is off and what was stored is still served.
+With an invalid `apigee` section the collector is off and what was stored is still served.
 
 **Names in `spaces.json` that Apigee does not list.** With one organisation configured, the proxy names of
 `spaces.json` are given to the collector: a name `apis.list` does not return makes the inventory `partial`, and every
@@ -543,7 +544,8 @@ on a schedule** (`GET` only, never a key value map entry) and stores what runs w
 ([inventory](#what-the-inventory-collector-needs)). The frontend plugin gives
 the [screens](#the-screens); the optional catalog module adds entities only when installed and
 [enabled](plugins/catalog-backend-module-apigee-explorer/README.md);
-`demo: true` serves no synthetic data and collects nothing. It writes nothing to Google Cloud. Without
+`demo: true` is for [trying the plugin](README.md#try-it) from a clone, never for your instance. The plugin writes
+nothing to Google Cloud. Without
 `organizations` it needs no cloud access, no IAM grant and no database of its own.
 
 **Inputs**: an application on **Yarn 4** (what `@backstage/create-app` makes), on the **new backend system** and the
@@ -612,7 +614,7 @@ backend.add(import('@gcp-backstage/backstage-plugin-catalog-backend-module-apige
 
 **To check it**, without any cloud access: with no `apigeeExplorer` section the backend logs one warning
 (`apigeeExplorer is not configured`) and starts; `apigeeExplorer: { demo: true }` in `app-config.yaml` removes the
-warning. The health route is public; the other routes need a signed-in caller and answer `401` without a token. With
+warning (the installed package holds no demo data: it says so in an error, and serves nothing). The health route is public; the other routes need a signed-in caller and answer `401` without a token. With
 the guest sign-in of a new application, on your own machine:
 
 ```bash

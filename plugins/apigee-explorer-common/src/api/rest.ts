@@ -525,7 +525,10 @@ export const healthResponseSchema = z.object({ status: z.literal('ok') });
 export const statusResponseSchema = z.object({
   status: dataStatusSchema,
   configured: z.boolean(),
+  /** Whether what is served is the invented data of the demo. */
   demo: z.boolean(),
+  /** A demo was asked for and is not served: why. */
+  demoProblem: z.string().optional(),
   invalidSections: names,
   /** The configuration keys at fault, never their values. */
   invalidKeys: names,
@@ -787,6 +790,8 @@ export const usageResponseSchema = z.object({
     'collecting',
   ]),
   organization: z.string().optional(),
+  /** The figures are the invented ones of the demo. */
+  demo: z.boolean().optional(),
   /** What counts as a call. */
   traffic: z.string(),
   windows: z.array(count),

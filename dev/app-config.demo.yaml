@@ -1,0 +1,16 @@
+# `yarn dev`: the demo, on your own machine only. No Google account, no value of yours.
+app:
+  title: Apigee explorer demo
+  baseUrl: http://localhost:3000
+backend:
+  baseUrl: http://localhost:7007
+  listen:
+    host: 127.0.0.1
+    port: 7007
+  cors:
+    origin: http://localhost:3000
+  database:
+    # `yarn dev` gives the connection: a database of its own in your PostgreSQL, removed when you stop.
+    client: pg
+apigeeExplorer:
+  demo: true

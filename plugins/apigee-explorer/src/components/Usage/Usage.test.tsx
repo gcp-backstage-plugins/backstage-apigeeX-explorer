@@ -426,6 +426,15 @@ describe('the panel of a Space', () => {
     ).toBeInTheDocument();
   });
 
+  it('says in every row of a CSV of the demo, and in its name, that the data is invented', () => {
+    const rows = csv([lull], [30], rules, undefined, true).split('\r\n');
+    expect(rows[0].startsWith('"data","proxy"')).toBe(true);
+    expect(rows.slice(1).every(r => r.startsWith('"invented (demo)",'))).toBe(
+      true,
+    );
+    expect(csv([lull], [30], rules)).not.toContain('invented');
+  });
+
   it('builds the CSV when it is asked for, and not before', async () => {
     const made: Blob[] = [];
     URL.createObjectURL = jest.fn((blob: Blob) => {
@@ -446,6 +455,23 @@ describe('the panel of a Space', () => {
     const text = await made[0].text();
     expect(text).toContain('"\'=old-api","yes","prod dev"');
     expect(click).toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it('names the file of a CSV of the demo so', async () => {
+    URL.createObjectURL = jest.fn(() => 'blob:csv');
+    URL.revokeObjectURL = jest.fn();
+    let name = '';
+    const click = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function named(this: HTMLAnchorElement) {
+        name = this.download;
+      });
+    const region = await panel(api({ ...answer, demo: true }));
+    fireEvent.click(
+      await within(region).findByRole('button', { name: /as CSV/ }),
+    );
+    expect(name).toBe('apigee-proxy-traffic-demo-invented.csv');
     click.mockRestore();
   });
 
