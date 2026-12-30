@@ -20,8 +20,9 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   `spaces.json` or the desired state again ([how](HOW_TO_INTEGRATE.md#refresh-now-optional), #30). Two tables are
   added. If your permission policy allows everything, every signed-in user may ask once you switch it on.
 - A **Refresh now** action in the Space tab for users who may ask: it follows the run to its end and reads the page
-  again in place ([who may](plugins/apigee-explorer/README.md#refresh-now), #31). `GET /v1/status` says what the caller
-  may ask for, and a waiting run says what it waits for.
+  again in place ([who may](plugins/apigee-explorer/README.md#refresh-now), #31). When the data of the Space changes,
+  the traffic and the list of candidates are read again, the former list kept and said to be so meanwhile (#202).
+  `GET /v1/status` says what the caller may ask for, and a waiting run says what it waits for.
 - The traffic of the proxies, **off by default** (`apigeeExplorer.usage.enabled`): read from Apigee Analytics, kept
   per day, judged by your dormancy rules, served by two read routes. Its permission, `apigee.environments.getStats`,
   joins the Terraform example only with `collect_usage` ([analytics](docs/analytics.md), #32, #33, #34). Not tried on a
@@ -43,8 +44,9 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 
 - The card of a proxy says what runs in each environment and who owns its Space; the card and the matrix show the
   links of your `apigeeExplorer.links` templates ([how](HOW_TO_INTEGRATE.md#action-links), #24). The templates are now
-  sent to the browser. A template is checked more strictly (no `user@`, space, backslash or dot segment; no
-  placeholder after `#` or as a parameter name): one that no longer passes switches the links off and says why at start.
+  sent to the browser, where whoever loads the application can read them, `apigee-explorer.read` or not. A template is
+  checked more strictly (no `user@`, space, backslash or dot segment; no placeholder after `#` or as a parameter name):
+  one that no longer passes is not shown, the others are, and the backend says why at start.
 
 ### Changed
 

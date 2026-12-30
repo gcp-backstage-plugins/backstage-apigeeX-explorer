@@ -230,6 +230,27 @@ describe('readAnnotations', () => {
     });
   });
 
+  it.each([
+    [MAX_NAMES_PER_ENTITY, []],
+    [MAX_NAMES_PER_ENTITY + 1, [`p${MAX_NAMES_PER_ENTITY}`]],
+  ])(
+    'protects by name only what is past the limit: %i names',
+    (count, past) => {
+      const names = Array.from({ length: count }, (_, i) => `p${i}`).join(',');
+      const out = readAnnotations(
+        [
+          system('shop', 'shop'),
+          component('member', names, 'shop', {
+            [APIGEE_ANNOTATIONS.lifecycleException]: 'batch',
+          }),
+        ],
+        ONE,
+      ).byOrganization.get('demo-org')!;
+      expect(out.unreadableExceptions.map(u => u.proxy)).toEqual(past);
+      expect(out.lostExceptions).toEqual([]);
+    },
+  );
+
   it('bounds the warnings and counts the others', () => {
     const many = Array.from({ length: 300 }, (_, i) => system(`s${i}`, ''));
     const out = readAnnotations(many, ONE);
@@ -458,6 +479,19 @@ describe('CatalogAnnotationsSource', () => {
 
     expect((await s.refresh()).emptied).toBe(true);
     expect((await s.refresh()).emptied).toBe(false);
+  });
+
+  it('counts an exception whose proxies cannot be told as something read', async () => {
+    let items: Entity[] = [
+      entity('Component', 'garbled', {
+        [APIGEE_ANNOTATIONS.proxyName]: 'a b',
+        [APIGEE_ANNOTATIONS.lifecycleException]: 'batch',
+      }),
+    ];
+    const s = source(async () => ({ items, pageInfo: {}, totalItems: 0 }));
+    await s.refresh();
+    items = [];
+    expect((await s.refresh()).emptied).toBe(true);
   });
 
   it('gives up on a catalog that does not answer', async () => {

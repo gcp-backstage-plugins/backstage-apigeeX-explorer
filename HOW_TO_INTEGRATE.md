@@ -530,9 +530,10 @@ Take the paths from the address bar of your own console: none was checked for th
 `https://` and a host written out (a name or a bracketed IPv6 address, punycode for other alphabets, an optional
 port; no `user@`). Placeholders stand in the path, or in a query **value** (`name={proxy}`), never in the host, after
 `#`, or as a parameter's name; no space, backslash or `.`/`..` segment. Each value is percent-encoded; a value that is
-`.` or `..` in the path gives no link. A template that breaks a rule is reported at start with its key, and **no link**
-is shown until the `links` section is right. The browser builds the links, so **the templates are sent to it**: put
-nothing secret in them. Shared flows have none. A link opens in a new tab without access to the Backstage page.
+`.` or `..` in the path gives no link. A template that breaks a rule is reported by the backend at start with its key;
+in the browser, **that link only** is not shown, the others are. The browser builds the links, so **the templates are
+sent to it**: whoever can load the application can read them, with or without `apigee-explorer.read`; put nothing
+secret in them. Shared flows have none. A link opens in a new tab without access to the Backstage page.
 
 The owner of a Space links to its catalog page when the reference reads as an entity reference.
 
@@ -740,7 +741,8 @@ HTTPS. Not tried with a real GitLab or GitHub.
 
 The Space tab offers the same as a **Refresh now** action to a user who may ask
 ([who may, and an example of policy](plugins/apigee-explorer/README.md#refresh-now)). It follows the run and, at its
-end, reads the page again in place; it reads nothing while the browser tab is hidden. With several backend instances,
+end, reads the page again in place (the traffic too when the data of the Space changed, the former list said so until
+then); it reads nothing while the browser tab is hidden. With several backend instances,
 the page may for a few seconds be answered by one that has not read its copy of the two files yet.
 
 ## Phase 6. Verify
