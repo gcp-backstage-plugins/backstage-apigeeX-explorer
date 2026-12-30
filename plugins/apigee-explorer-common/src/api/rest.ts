@@ -554,6 +554,8 @@ export const statusResponseSchema = z.object({
       ])
       .optional(),
   }),
+  /** Whether the traffic is read: the pages ask for it only then. */
+  usage: z.object({ enabled: z.boolean() }).optional(),
   organizations: z.array(
     z.object({
       name: z.string(),
@@ -746,3 +748,94 @@ export const refreshRunSchema = z.object({
 });
 /** @public */
 export type RefreshRun = z.infer<typeof refreshRunSchema>;
+
+const usageWindow = z.object({ requests: count, errors: count });
+
+const usageVerdict = z.object({
+  environment: z.string(),
+  /** A rule id of the configuration, or `active` (no rule matches), `exempt` or `unknown`. */
+  status: z.string(),
+  reason: z.string().optional(),
+  severity: z.enum(['info', 'low', 'medium', 'high']).optional(),
+  silencedRule: z.string().optional(),
+  /** The last day with a call that is known; null when none is. */
+  /** For `exempt`, or an exception applied: its class. */
+  exceptionClass: z.string().optional(),
+  lastCallDate: z.string().nullable(),
+  /** Days covered, ending at `to`; 0 when nothing can be said. */
+  dataCoverageDays: count,
+  /** "No call" is proved through this day, never today; absent when nothing can be said. */
+  through: z.string().optional(),
+  /** Calls of the N days that end at `to`, and any made since. */
+  windows: z.record(z.string(), usageWindow),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  readAt: z.string().optional(),
+});
+
+const usageEnvironment = z.object({
+  environment: z.string(),
+  status: z.enum(['ok', 'partial', 'failed', 'not-read']),
+  readAt: z.string().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  days: count,
+  /** Why it was not read, or not whole. */
+  because: z.array(z.string()).optional(),
+});
+
+/**
+ * `GET /v1/spaces/{id}/usage` and `GET /v1/usage/candidates`: per proxy, one verdict for every environment it is
+ * deployed in. A candidate is a proxy that a rule names somewhere; the other environments are beside it.
+ *
+ * @public
+ */
+export const usageResponseSchema = z.object({
+  status: z.enum([
+    'ok',
+    'disabled',
+    'not-configured',
+    'unavailable',
+    'collecting',
+  ]),
+  organization: z.string().optional(),
+  /** What counts as a call. */
+  traffic: z.string(),
+  windows: z.array(count),
+  rules: z.array(
+    z.object({
+      id: z.string(),
+      windowDays: count,
+      severity: z.enum(['info', 'low', 'medium', 'high']),
+    }),
+  ),
+  environments: z.array(usageEnvironment),
+  proxies: z.array(
+    z.object({
+      name: z.string(),
+      /** Unused everywhere it is deployed: only then is the proxy as a whole to be looked at. */
+      candidate: z.boolean(),
+      /** Where a rule names it and no call was read in the period of the rule. */
+      unusedIn: z.array(z.string()),
+      /** Where calls are known. */
+      usedIn: z.array(z.string()),
+      environments: z.array(usageVerdict),
+    }),
+  ),
+  /** Why some verdicts are unknown: the environment when it is one, and the reason. */
+  silencedBy: z.array(
+    z.object({ environment: z.string().optional(), reason: z.string() }),
+  ),
+  /** When the oldest part of the inventory used was read. */
+  inventoryReadAt: z.string().optional(),
+  /** `partial`: proxies may be missing from the inventory. */
+  inventory: z.enum(['complete', 'partial']),
+  undefinedExceptionClasses: z.array(
+    z.object({ proxy: z.string(), class: z.string() }),
+  ),
+  page: page,
+});
+/** @public */
+export type UsageResponse = z.infer<typeof usageResponseSchema>;
+/** @public */
+export type UsageProxy = UsageResponse['proxies'][number];

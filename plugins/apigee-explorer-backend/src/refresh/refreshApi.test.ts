@@ -254,7 +254,15 @@ describePostgres('refresh now in the started plugin', () => {
   it('opens nothing else to a CI token', async () => {
     const t = await start();
     const token = await job();
-    for (const url of ['/spaces', '/inventory', '/status']) {
+    for (const url of [
+      '/spaces',
+      '/inventory',
+      '/status',
+      // The traffic (#177).
+      '/spaces/orders/usage',
+      '/usage/proxies/billing-api',
+      '/usage/candidates',
+    ]) {
       const answer = await t.http
         .get(`${BASE}${url}`)
         .set('authorization', `Bearer ${token}`);

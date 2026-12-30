@@ -104,7 +104,7 @@ apigeeExplorer:
     enabled: false
     # Minimum seconds between two refreshes of the same scope and environment.
     minIntervalSeconds: 300
-    # inventory | spaces | desired-state | usage. `usage` spends Analytics quota: off unless you list it.
+    # inventory | spaces | desired-state. `usage` is taken here and cannot be asked for yet.
     allowedScopes:
       - inventory
       - spaces
@@ -126,6 +126,15 @@ apigeeExplorer:
     #     branch: main
     #     workflows:
     #       - <owner>/<repository>/.github/workflows/<workflow-file>@refs/heads/main
+
+  # The traffic of the proxies, read from Apigee Analytics. Off: nothing is read. On, the role needs
+  # `apigee.environments.getStats`, and on Pay-as-you-go the Analytics add-on per environment.
+  usage:
+    enabled: false
+    # Hours after the end of the data read before it says nothing anymore.
+    toleranceHours: 36
+    # Hours after which the stored inventory is too old to call a proxy unused.
+    inventoryMaxAgeHours: 36
 
   # Dormancy: usage windows, and YOUR rules. With no rule, usage is shown and nothing is classified.
   dormancy:
@@ -153,6 +162,18 @@ apigeeExplorer:
   # in the path and query only. None is built in: without a template no link is rendered.
   # links:
   #   <link-name>: https://<console-host>/<path>/{organization}/{environment}?proxy={proxy}
+
+  # Optional catalog module: a System per Space of spaces.json and a Resource per proxy of it. Off; leave it off when
+  # your catalog already has an entity per proxy.
+  # Once it has added entities, `enabled: false` is what has them removed; anything else leaves them.
+  catalogProvider:
+    enabled: false
+    frequencyMinutes: 30
+    # The share of its entities one reading may remove, in percent (the module's README).
+    maxRemovalPercent: 20
+    # The proxies in no Space too, owned by defaultOwner.
+    emitUnassigned: false
+    # defaultOwner: <owner-entity-ref>
 
   # The catalog annotations (apigee.googleapis.com/...) the backend reads.
   annotations:

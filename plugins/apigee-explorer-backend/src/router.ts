@@ -11,6 +11,13 @@ import type {
 import { InputError, NotAllowedError, NotFoundError } from '@backstage/errors';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
 import {
+  CandidateCache,
+  TRAFFIC,
+  usageReport,
+  windowsOf,
+} from './service/usage';
+import type { UsageStore } from './store/usageStore';
+import {
   ApigeeExplorerConfig,
   apigeeExplorerReadPermission,
   apigeeExplorerRefreshPermission,
@@ -30,6 +37,8 @@ import {
   proxyResponseSchema,
   Sources,
   spaceDriftResponseSchema,
+  usageResponseSchema,
+  DormancySeverity,
   spaceMatrixResponseSchema,
   spacesResponseSchema,
   SpacesDocument,
@@ -72,7 +81,12 @@ export interface RouterOptions {
   logger: LoggerService;
   httpAuth: HttpAuthService;
   permissions: PermissionsService;
-  storage: { store?: SnapshotStore; problem?: StorageProblem };
+  storage: {
+    store?: SnapshotStore;
+    /** Where the traffic is kept; absent with no database. */
+    usage?: UsageStore;
+    problem?: StorageProblem;
+  };
   /** Absent: no storage, or no organisation. */
   drift?: DriftService;
   /** Why the inventory is not collected; absent: it is. */
@@ -558,6 +572,7 @@ export function createRouter(options: RouterOptions): Router {
       invalidKeys: bounded(options.invalidKeys),
       storage: { status: storageStatus, reason: storage.problem },
       collector: { enabled: !collectorOff, reason: collectorOff },
+      usage: { enabled: config?.usage.enabled ?? false },
       organizations: organizations.map((o, i) => ({
         name: o.name,
         environments: o.environments,
@@ -875,6 +890,138 @@ export function createRouter(options: RouterOptions): Router {
         ...findingReasons(countsOf(own), countsOf(shared)),
       ]),
     };
+  });
+
+  const usageQuery = listQuery.extend({
+    severity: z.enum(['info', 'low', 'medium', 'high']).optional(),
+  });
+
+  const candidateCache = new CandidateCache();
+
+  /** The exceptions by annotation that two entities disagree on, or that come from outside the Space. */
+  const notApplied = (view: OrganizationView) =>
+    view.claims.ignoredExceptions.flatMap(e => {
+      if (e.reason === 'conflicting') {
+        return [
+          {
+            proxy: e.proxy,
+            cause: `the exception annotations of ${e.other} and ${e.entity} disagree: keep one`,
+          },
+        ];
+      }
+      return e.reason === 'outside-space'
+        ? [
+            {
+              proxy: e.proxy,
+              cause: `the exception annotation of ${e.entity} is outside the Space of ${e.proxy}`,
+            },
+          ]
+        : [];
+    });
+
+  /** The traffic of the proxies `names` picks, or why there is none. */
+  async function usage(
+    query: z.infer<typeof listQuery>,
+    route: 'matrix' | 'proxy',
+    pick: (view: OrganizationView) => ReadonlySet<string>,
+    lowest?: DormancySeverity,
+  ) {
+    const organization = selectOrganization(query.organization);
+    const seen = capture();
+    const loaded = await load(seen, organization, route);
+    const rules = (config?.dormancy.rules ?? []).map(
+      ({ id, windowDays, severity }) => ({ id, windowDays, severity }),
+    );
+    const nothing = {
+      organization: organization?.name,
+      traffic: TRAFFIC,
+      windows: config ? windowsOf(config) : [],
+      rules,
+      environments: [],
+      proxies: [],
+      inventory: 'partial' as const,
+      undefinedExceptionClasses: [],
+      silencedBy: [],
+      page: pageOf([], query).page,
+    };
+    if (!config?.usage.enabled) {
+      return { status: 'disabled' as const, ...nothing };
+    }
+    if (!organization) return { status: 'not-configured' as const, ...nothing };
+    if (!storage.usage) return { status: 'unavailable' as const, ...nothing };
+    const { view } = loaded;
+    if (!view) {
+      const status =
+        loaded.status === 'unavailable' ? 'unavailable' : 'collecting';
+      return { status: status as 'unavailable' | 'collecting', ...nothing };
+    }
+    // A source that is late or lost may hold an exception nobody sees: nothing is concluded then. The catalog
+    // counts only where exceptions by annotation are on.
+    const { spaces, annotations } = seen.sources;
+    const byAnnotation = config.annotations.lifecycleExceptions;
+    const exceptionsRead =
+      ['ok', 'not-configured'].includes(spaces.status) &&
+      (!byAnnotation || ['ok', 'off'].includes(annotations.status));
+    const { offset, limit } = pageOf([], query).page;
+    const report = await usageReport({
+      config,
+      organization: organization.name,
+      view,
+      store: storage.usage,
+      names: pick(view),
+      exceptionsRead,
+      unreadable: byAnnotation
+        ? [
+            ...(seen.claimsOf(organization.name)?.unreadableExceptions ?? []),
+            ...notApplied(view),
+          ]
+        : [],
+      freshness: loaded.freshness,
+      cache: candidateCache,
+      lowest,
+      offset,
+      limit,
+      now: now(),
+    });
+    return {
+      ...nothing,
+      status: 'ok' as const,
+      environments: report.environments,
+      proxies: report.proxies,
+      inventory: report.inventory,
+      inventoryReadAt: report.inventoryReadAt,
+      silencedBy: report.silencedBy,
+      undefinedExceptionClasses: report.undefinedExceptionClasses,
+      page: { limit, offset, total: report.total },
+    };
+  }
+
+  get('/v1/spaces/:id/usage', usageResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const id = key(input(z.string().regex(SPACE_ID), req.params.id, 'id'));
+    return usage(query, 'matrix', view => {
+      const space = view.spaces.get(id);
+      if (!space) throw new NotFoundError('Unknown Space');
+      return new Set(
+        space.rows.filter(r => r.kind === 'proxy').map(r => r.name),
+      );
+    });
+  });
+
+  get('/v1/usage/proxies/:name', usageResponseSchema, async req => {
+    const query = input(listQuery, req.query);
+    const name = input(z.string().min(1).max(255), req.params.name, 'name');
+    return usage(query, 'proxy', () => new Set([name]));
+  });
+
+  get('/v1/usage/candidates', usageResponseSchema, async req => {
+    const { severity, ...query } = input(usageQuery, req.query);
+    return usage(
+      query,
+      'proxy',
+      view => new Set(view.proxyRows.keys()),
+      severity ?? 'info',
+    );
   });
 
   get('/v1/drift/unplaced', driftUnplacedResponseSchema, async req => {

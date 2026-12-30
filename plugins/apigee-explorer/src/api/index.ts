@@ -20,6 +20,7 @@ import {
   SpaceMatrixResponse,
   SpacesResponse,
   StatusResponse,
+  UsageResponse,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 
 /** @public */
@@ -43,6 +44,12 @@ export interface ApigeeExplorerApi {
   ): Promise<SpaceDriftResponse>;
   getUnplacedDrift(query: ApigeeListQuery): Promise<DriftUnplacedResponse>;
   getProxy(name: string, query: ApigeeListQuery): Promise<ProxyResponse>;
+  /** The traffic of the proxies of a Space and what the dormancy rules say of it. */
+  getSpaceUsage(
+    spaceId: string,
+    query: ApigeeListQuery,
+  ): Promise<UsageResponse>;
+  getProxyUsage(name: string, query: ApigeeListQuery): Promise<UsageResponse>;
   /** Asks the backend to read a source again; the request carries no data. */
   requestRefresh(scope: RefreshScope): Promise<RefreshAccepted>;
   getRefreshRun(id: string): Promise<RefreshRun>;
@@ -113,6 +120,19 @@ export class ApigeeExplorerClient implements ApigeeExplorerApi {
       `/v1/proxies/${encodeURIComponent(name)}${search(query)}`,
     );
   }
+
+  getSpaceUsage(spaceId: string, query: ApigeeListQuery) {
+    return this.get<UsageResponse>(
+      `/v1/spaces/${encodeURIComponent(spaceId)}/usage${search(query)}`,
+    );
+  }
+
+  getProxyUsage(name: string, query: ApigeeListQuery) {
+    return this.get<UsageResponse>(
+      `/v1/usage/proxies/${encodeURIComponent(name)}${search(query)}`,
+    );
+  }
+
 
   requestRefresh(scope: RefreshScope) {
     return this.get<RefreshAccepted>(

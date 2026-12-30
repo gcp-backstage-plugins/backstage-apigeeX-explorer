@@ -537,8 +537,20 @@ export async function collectInventory(
       ...namedEnvironments.filter(n => n && !readEnvironments.has(n)),
       ...unread,
     ]).sort();
+    const notCheckedDeployments = unique(
+      (proxyListing.response.deployments ?? [])
+        .filter(d => !readEnvironments.has(d.environment as string))
+        .map(d => `${d.environment}\n${d.apiProxy}`),
+    )
+      .sort()
+      .map(key => {
+        const [environment, name] = key.split('\n');
+        return { name, environment };
+      });
     const snapshot: ObservedSnapshot = {
       ...base,
+      // Written even when empty: its absence marks an inventory of an earlier release.
+      notCheckedDeployments,
       ...(notChecked.length ? { notCheckedEnvironments: notChecked } : {}),
       unlisted,
       coverage:

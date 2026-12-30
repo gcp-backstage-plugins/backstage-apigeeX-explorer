@@ -22,9 +22,20 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 - A **Refresh now** action in the Space tab for users who may ask: it follows the run to its end and reads the page
   again in place ([who may](plugins/apigee-explorer/README.md#refresh-now), #31). `GET /v1/status` says what the caller
   may ask for, and a waiting run says what it waits for.
-- The client of Apigee Analytics, not called yet: nothing changes for a running instance. Its permission,
-  `apigee.environments.getStats`, joins the Terraform example only with `collect_usage`, off by default
-  ([analytics](docs/analytics.md), #32).
+- The traffic of the proxies, **off by default** (`apigeeExplorer.usage.enabled`): read from Apigee Analytics, kept
+  per day, judged by your dormancy rules, served by two read routes. Its permission, `apigee.environments.getStats`,
+  joins the Terraform example only with `collect_usage` ([analytics](docs/analytics.md), #32, #33, #34). Not tried on a
+  real organization.
+- The page shows it: a line in each cell of a Space matrix, the proxies a rule names with their figures, what they
+  stand on and why some cannot be told, a CSV, and the card of an entity (#35). Nothing changes while usage is off.
+- The catalog module, **off by default** (`apigeeExplorer.catalogProvider.enabled`), now emits a `System` per Space of
+  `spaces.json` and a `Resource` per proxy of it ([what it emits](plugins/catalog-backend-module-apigee-explorer/README.md),
+  #25). Only a complete, recent reading removes an entity, never most of them at once, and a mistake in its settings
+  removes none.
+
+### To do when you upgrade
+
+- A migration (`20261228000000_usage.js`) adds three tables when the backend starts.
 
 ### Changed
 
@@ -35,6 +46,12 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   conditions; grant the bucket role to the new principals; point the variable `INVENTORY_WIF_PROVIDER` to the new
   provider; run each publication once; then remove the previous grant. To go back before that removal, restore the
   variable. Leave the previous provider as it is for whatever else uses it.
+
+### Fixed
+
+- Catalog module: only `catalogProvider.enabled: false` unregisters the providers; a section without `enabled` or
+  misspelt leaves them idle, with an error, and the catalog keeps the entities (#196).
+- The collector no longer slows down on a very long queue of calls (#193).
 
 ## 2026-12-26
 

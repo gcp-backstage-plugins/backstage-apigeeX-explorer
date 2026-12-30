@@ -17,6 +17,7 @@ import {
   SpacesDocument,
   SpacesResponse,
   StatusResponse,
+  UsageResponse,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 import type { ApigeeExplorerApi } from './api';
 
@@ -350,11 +351,29 @@ export function statusAnswer(): StatusResponse {
     invalidKeys: [],
     storage: { status: 'ok' },
     collector: { enabled: true },
+    usage: { enabled: false },
     organizations: [{ name: 'example-org', environments: ['dev'] }],
     sources: {
       spaces: { status: 'ok', errorCount: 0, errors: [], warningCount: 0 },
       annotations: { status: 'ok', warningCount: 0, warnings: [] },
     },
+  };
+}
+
+export function usageAnswer(over: Partial<UsageResponse> = {}): UsageResponse {
+  return {
+    status: 'disabled',
+    traffic:
+      'Every call Apigee counts: errors, health checks and robots included.',
+    windows: [7, 30, 90],
+    rules: [],
+    environments: [],
+    proxies: [],
+    silencedBy: [],
+    inventory: 'complete',
+    undefinedExceptionClasses: [],
+    page: { limit: 1000, offset: 0, total: 0 },
+    ...over,
   };
 }
 
@@ -375,6 +394,12 @@ export function fakeApi(
           state: 'succeeded' as const,
           requestedAt: COLLECTED_AT,
         })),
+    ),
+    getSpaceUsage: jest.fn(
+      overrides.getSpaceUsage ?? (async () => usageAnswer()),
+    ),
+    getProxyUsage: jest.fn(
+      overrides.getProxyUsage ?? (async () => usageAnswer()),
     ),
     listSpaces: jest.fn(overrides.listSpaces ?? (async () => spacesAnswer())),
     getSpaceMatrix: jest.fn(

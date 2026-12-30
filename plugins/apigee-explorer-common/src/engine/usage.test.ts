@@ -86,7 +86,15 @@ const RULE_IDS = config.dormancy.rules.map((r: Json) => r.id);
 describe('classifyUsage', () => {
   it('gives the golden verdicts of the fixtures', () => {
     const { verdicts } = classifyUsage(fixtureInput());
-    expect(byKey(verdicts)).toEqual(byKey(golden));
+    // Proved through the day before the read, wherever something was read.
+    const read_ = new Set(['env-dev', 'env-prod']);
+    expect(byKey(verdicts)).toEqual(
+      byKey(
+        golden.map(v =>
+          read_.has(v.environment) ? { ...v, through: isoDay(1) } : v,
+        ),
+      ),
+    );
   });
 
   it('warns of an exception class nobody defined', () => {
@@ -179,6 +187,17 @@ describe('classifyUsage', () => {
       days: [{ date: isoDay(7), requests: 3, errors: 0 }],
     });
     expect(verdict(input).windows['7']).toEqual({ requests: 3, errors: 0 });
+  });
+
+  it('ends its windows where the data ends, and its staleness at the read', () => {
+    // Read now, proved through yesterday only.
+    const input = one({
+      covered: 7,
+      days: [{ date: isoDay(7), requests: 3, errors: 0 }],
+    });
+    input.runs[0].dataThrough = ago(1).toISOString();
+    expect(verdict(input).windows['7']).toEqual({ requests: 3, errors: 0 });
+    expect(verdict(input).reason).not.toBe('usage-run-stale');
   });
 
   it('gives no rule to any proxy without usage data, whatever the rules', () => {
@@ -586,5 +605,95 @@ describe('classifyUsage', () => {
       });
       expect(verdict(input).reason).toBe('deploy-date-unknown:dead');
     });
+  });
+
+  describe('the day a verdict is proved through', () => {
+    it('is never today', () => {
+      expect(verdict(one({})).through).toBe(isoDay(1));
+      const input = one({});
+      input.runs[0].dataThrough = ago(3).toISOString();
+      input.toleranceHours = 100;
+      expect(verdict(input).through).toBe(isoDay(3));
+      expect(verdict(one({ status: 'failed' })).through).toBeUndefined();
+    });
+
+    it('refuses old data behind a fresh reading', () => {
+      const input = one({});
+      input.runs[0].dataThrough = ago(2).toISOString();
+      expect(verdict(input)).toMatchObject({
+        status: 'unknown',
+        reason: 'usage-run-stale',
+      });
+    });
+  });
+
+  it('adds up two entries for one proxy, whichever comes first', () => {
+    const day = (back: number) => ({
+      date: isoDay(back),
+      requests: 2,
+      errors: 0,
+    });
+    const entry = (days: ReturnType<typeof day>[]) => ({
+      environment: 'prod',
+      proxy: 'p',
+      days,
+    });
+    for (const series of [
+      [entry([day(1)]), entry([])],
+      [entry([]), entry([day(1)])],
+      [entry([day(1)]), entry([day(1)])],
+    ]) {
+      const input = { ...one({}), series };
+      const got = verdict(input);
+      expect(got.status).toBe('active');
+      expect(got.windows['7'].requests).toBe(
+        series[0].days.length + series[1].days.length > 1 ? 4 : 2,
+      );
+    }
+    const seen = one({});
+    seen.lastSeen = [
+      { environment: 'prod', proxy: 'p', date: isoDay(1) },
+      { environment: 'prod', proxy: 'p', date: isoDay(200) },
+    ];
+    expect(verdict(seen).lastCallDate).toBe(isoDay(1));
+  });
+
+  it('calls an error without a call a contradiction', () => {
+    expect(
+      verdict(one({ days: [{ date: isoDay(1), requests: 0, errors: 1 }] })),
+    ).toMatchObject({ reason: 'contradiction:dead' });
+  });
+
+  it('takes a rule as not holding over an override the data does not cover', () => {
+    const input = one({ covered: 40 });
+    input.rules = [
+      { id: 'dormant', windowDays: 30, maxRequests: 0, severity: 'low' },
+    ];
+    input.assignments = [{ proxy: 'p', lifecycleException: 'longview' }];
+    expect(verdict(input)).toMatchObject({
+      status: 'exempt',
+      silencedRule: 'dormant',
+    });
+  });
+
+  it('keeps the grace of a rule that is not about silence', () => {
+    const input = one({
+      age: 5,
+      days: [{ date: isoDay(1), requests: 10, errors: 10 }],
+    });
+    input.rules = [
+      {
+        id: 'broken',
+        windowDays: 7,
+        minErrorRate: 0.5,
+        minDeployedDays: 30,
+        severity: 'low',
+      },
+    ];
+    expect(verdict(input).reason).toBe('too-recent:broken');
+  });
+
+  it('counts no covered day of a read that failed, whatever it says', () => {
+    expect(verdict(one({ status: 'failed' })).dataCoverageDays).toBe(0);
   });
 });

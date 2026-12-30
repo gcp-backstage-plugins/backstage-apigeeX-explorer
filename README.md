@@ -24,8 +24,8 @@
 </p>
 
 > [!IMPORTANT]
-> Pre-alpha, not released: the Spaces, the cross-environment matrix and the drift against your IaC are built; dormant
-> endpoints and action links are not. **Nothing has been tried against a real Apigee organization**: the tests run on
+> Pre-alpha, not released: the Spaces, the cross-environment matrix, the drift against your IaC and the unused
+> proxies (off by default) are built; action links are not. **Nothing has been tried against a real Apigee organization**: the tests run on
 > synthetic responses. See [what it does and does not do yet](#what-it-does-and-does-not-do-yet).
 
 **TL;DR**: on a large Apigee X platform nobody can answer "what is deployed where, does it match the code, and is it
@@ -78,7 +78,7 @@ Rows marked *planned* are not built yet.
 | Apigee proxies are listed per organization and environment in the Cloud console | A **Spaces** view groups them the way your teams think (`schemas/spaces.schema.json`) |
 | Comparing `dev`, `test` and `prod` means opening each environment | One **cross-environment matrix**: which revision of which proxy runs where |
 | Nobody knows if production still matches the Terraform or Apigeecli state | **IaC drift**: the real platform against a desired state exported by your CI (`schemas/desired-state.schema.json`) |
-| Dead or dormant endpoints stay for years, nobody dares to remove them | *Planned*: **dormant endpoints** from Apigee Analytics, with configurable rules and per-endpoint exceptions |
+| Dead or dormant endpoints stay for years, nobody dares to remove them | **Unused proxies** from Apigee Analytics, per environment, with configurable rules and exceptions, each with what it stands on |
 | Finding the right console page or pipeline to act is tribal knowledge | *Planned*: **action links** from each row to where the change is made (the link to the IaC source of a difference is built) |
 | Integrating a plugin is a week of reading and trial and error | **Agent-ready integration**: a playbook and schemas that an agent in your company follows. *Planned*: the CI templates |
 
@@ -91,8 +91,9 @@ Rows marked *planned* are not built yet.
 | Shows the cross-environment matrix of a Space, on its page and on the `System` tab | What each proxy runs where on the entity card |
 | Compares a desired state you publish with Apigee, and shows every difference | The CI templates that export it from your IaC, and a tool that validates it |
 | Compares the service account of a deployment, and API products when you switch it on | Operation groups of API products |
-| Reads with `GET` only and writes nothing to Google Cloud | Dormant endpoints, action links |
+| Reads with `GET` only and writes nothing to Google Cloud | Action links |
 | Reads again when your CI or a user asks (a button in the Space tab), off by default | |
+| Says where a proxy shows no call, when you switch usage on | Proof against a real organization that Analytics answers as documented |
 | Installs from GitHub | Packages on npm, a release, the catalog module (empty) |
 
 None of it has been tried against a real Apigee organization.
@@ -108,6 +109,12 @@ the read API. The Space page and tab show them first, and the card of an entity 
 differs.
 
 <img src="docs/assets/drift.png" width="100%" alt="The differences of a Space with its desired state, on sample data: the counts, then each difference with its word and icon (changed, missing, not declared, excluded), what is declared and observed, and the link to the IaC source; below, the matrix with a badge on each cell.">
+
+With `usage.enabled`, the same Space says where its proxies show no call. A proxy is a candidate only when it is
+unused everywhere it is deployed, and whatever could not be read is listed with its reason
+([what it can and cannot tell](docs/analytics.md)).
+
+<img src="docs/assets/unused.png" width="100%" alt="Traffic and unused proxies of a Space, on sample data with one environment refused: what counts as a call, what was read and when, why some verdicts cannot be told, then one line per proxy with the environments where it is unused, its last known call, the day no call is proved through, the period and its state, the third line opened on its figures.">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/functional-dark.svg">
@@ -174,15 +181,15 @@ Diagram sources, and how to redraw them: [docs/diagrams/README.md](docs/diagrams
 | LOT-013 | Frontend scaffold: plugin, API client, both frontend systems | 🟢 shipped | #22, PR #152 |
 | LOT-014 | Space tab: cross-environment matrix | 🟢 shipped | #23, PR #152 |
 | LOT-015 | Entity card and action links (console, owner) | 🔴 blocked | #24 |
-| LOT-016 | Catalog module: optional EntityProvider (System per Space, Resource per proxy) | 🔴 blocked | #25 |
+| LOT-016 | Catalog module: optional EntityProvider (System per Space, Resource per proxy) | 🟠 in review | #25 |
 | LOT-017 | Desired-state loader, with staleness | 🟢 shipped | #26, PR #155 |
 | LOT-018 | Drift engine (pure) | 🟢 shipped | #27, PR #84 |
 | LOT-019 | Drift in the backend: scheduled evaluation, storage, API | 🟢 shipped | #28, PR #157 |
 | LOT-020 | Drift UI: deviations first, red badges, counts, detail panel, IaC source link, card summary | 🟢 shipped | #29, PR #160 |
-| LOT-021 | Apigee Analytics client (`stats` API): windows, pagination, quota | 🔴 blocked | #32 |
-| LOT-022 | Dormancy engine (pure): windows, rules, exceptions | 🔴 blocked | #33 |
-| LOT-023 | Usage in the backend: scheduled collection, last-seen persistence, API | 🔴 blocked | #34 |
-| LOT-024 | Dormancy UI: usage badges, clean-up candidates view, CSV export, card summary | 🔴 blocked | #35 |
+| LOT-021 | Apigee Analytics client (`stats` API): windows, pagination, quota | 🟢 shipped | #32, PR #173 |
+| LOT-022 | Dormancy engine (pure): windows, rules, exceptions | 🟢 shipped | #33, PR #176 |
+| LOT-023 | Usage in the backend: scheduled collection, last-seen persistence, API | 🟡 in review | #34, PR #177 |
+| LOT-024 | Dormancy UI: usage badges, clean-up candidates view, CSV export, card summary | 🟡 in review | #35 |
 | LOT-025 | Contract validation CLI for adopters' CI | 🔴 blocked | #36 |
 | LOT-026 | GitHub Actions templates: `sync-spaces.yml`, `export-iac-state.yml` | 🔴 blocked | #37 |
 | LOT-027 | `docs/iam-permissions.md`: identities and minimal permissions of the reference deployment, checked against the client | 🟢 shipped | #39, PR #163 |
