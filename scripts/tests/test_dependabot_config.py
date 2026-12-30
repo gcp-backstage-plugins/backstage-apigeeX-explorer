@@ -53,11 +53,9 @@ class DependabotCase(unittest.TestCase):
     def test_actions_are_grouped(self):
         self.assertEqual(self.updates["github-actions"]["groups"]["actions"]["patterns"], ["*"])
 
-    def test_cooldown_is_written_out(self):
-        # docs/DECISIONS.md `deps.age-gate`: no delay before the first live version at the first adopter. Absent, the key
-        # would mean 3 days; set it back with the gate of .yarnrc.yml.
+    def test_cooldown_is_set(self):
         for eco in ("npm", "github-actions"):
-            self.assertEqual(self.updates[eco]["cooldown"]["default-days"], 0)
+            self.assertGreaterEqual(self.updates[eco]["cooldown"]["default-days"], 3)
 
 
 if __name__ == "__main__":
