@@ -51,6 +51,8 @@ export interface UsageVerdict {
   environment: string;
   proxy: string;
   dataCoverageDays: number;
+  /** "No call" is proved through this day at most, never the day of the read; absent when nothing was read. */
+  through?: string;
   /** Calls and errors of the days read within each window, counted back from the day of the read. */
   windows: Record<string, UsageWindow>;
   /** The last day with a call, in what was read or remembered; null when none is known. */
@@ -228,7 +230,9 @@ function unread(
   ) {
     return 'read-date-invalid';
   }
-  if (now.getTime() - readAt > toleranceHours * 3_600_000) {
+  // The age is that of the data: an old export behind a fresh reading says nothing more.
+  const dataAt = instant(run.dataThrough, now) ?? readAt;
+  if (now.getTime() - dataAt > toleranceHours * 3_600_000) {
     return 'usage-run-stale';
   }
   return run.dataCoverageDays > 0 ? undefined : 'not-read';
@@ -245,12 +249,17 @@ export function classifyUsage(input: UsageInput): {
 } {
   const id = (environment: string, proxy: string) => `${environment}\n${proxy}`;
   const runs = new Map(input.runs.map(r => [r.environment, r]));
-  const series = new Map(
-    input.series.map(s => [id(s.environment, s.proxy), s.days]),
-  );
-  const lastSeen = new Map(
-    input.lastSeen.map(s => [id(s.environment, s.proxy), s.date]),
-  );
+  // Two entries for one proxy are added up, never one for the other.
+  const series = new Map<string, UsageSeries['days']>();
+  for (const s of input.series) {
+    const key = id(s.environment, s.proxy);
+    series.set(key, [...(series.get(key) ?? []), ...s.days]);
+  }
+  const lastSeen = new Map<string, string[]>();
+  for (const s of input.lastSeen) {
+    const key = id(s.environment, s.proxy);
+    lastSeen.set(key, [...(lastSeen.get(key) ?? []), s.date]);
+  }
   const assigned = new Map<string, UsageException[]>();
   for (const a of input.assignments) {
     assigned.set(a.proxy, [...(assigned.get(a.proxy) ?? []), a]);
@@ -290,16 +299,13 @@ export function classifyUsage(input: UsageInput): {
       input.now.getTime();
     const covered = run && run.status !== 'failed' ? run.dataCoverageDays : 0;
     const days = series.get(id(environment, proxy)) ?? [];
-    const remembered = lastSeen.get(id(environment, proxy));
+    const remembered = lastSeen.get(id(environment, proxy)) ?? [];
     // Every trace of a call, from the days read and from what is remembered.
     const traces = [
       ...days.filter(d => d.requests > 0 || d.errors > 0).map(d => d.date),
-      ...(remembered === undefined ? [] : [remembered]),
+      ...remembered,
     ];
-    const unreadable = [
-      ...days.map(d => d.date),
-      ...(remembered === undefined ? [] : [remembered]),
-    ].some(date => {
+    const unreadable = [...days.map(d => d.date), ...remembered].some(date => {
       const day = calendarDay(date);
       return day === undefined || day > today;
     });
@@ -344,6 +350,15 @@ export function classifyUsage(input: UsageInput): {
         reason: 'call-date-invalid' as const,
       };
     }
+
+    Object.assign(base, {
+      through: new Date(
+        Math.min(dayNumber(anchor), dayNumber(Date.parse(run!.lastRunAt)) - 1) *
+          DAY_MS,
+      )
+        .toISOString()
+        .slice(0, 10),
+    });
 
     const facts: Facts = {
       environment,

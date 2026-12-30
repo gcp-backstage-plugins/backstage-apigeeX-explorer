@@ -65,7 +65,11 @@ describe('the simulated Analytics', () => {
       ['a', 2],
       ['b', 1],
     ]);
-    expect([got.from, got.to]).toEqual(['2026-11-01', NOW.toISOString()]);
+    // Proved through yesterday, never today.
+    expect([got.from, got.to]).toEqual([
+      '2026-11-01',
+      '2026-11-29T23:59:00.000Z',
+    ]);
   });
 
   it.each([
@@ -350,24 +354,52 @@ describe('the simulated Analytics', () => {
       },
     );
 
-    it('takes one figure over the whole range when the total has no days', async () => {
-      const whole = (calls: string): SimulatedFaults => ({
-        total: () => ({
-          environments: [
-            {
-              name: 'prod',
-              metrics: [
-                { name: 'sum(message_count)', values: [calls] },
-                { name: 'sum(is_error)', values: ['2.0'] },
-              ],
-            },
-          ],
-        }),
+    it('asks the total before the rows, one request more per range', async () => {
+      const asked: string[] = [];
+      const source = createApigeeUsageSource({
+        baseUrl: 'https://simulated.invalid',
+        tokenProvider: async () => 'simulated',
+        transport: async request => {
+          asked.push(new URL(request.url).pathname.split('/stats/')[1]);
+          return simulatedAnalyticsTransport(traffic)(request);
+        },
       });
-      expect((await read(whole('13.0'))).complete).toBe(true);
-      expect((await read(whole('14.0'))).because!.join(' ')).toMatch(
-        /14 calls and the proxies 13/,
+      await source.collectUsage('my-org', 'prod', range);
+      expect(asked).toEqual(['', 'apiproxy', 'apiproxy']);
+    });
+
+    it('says that today was cut when the rows hold less of it than the total', async () => {
+      const got = await read(
+        { rows: rows => rows.filter(r => r.name !== 'b') },
+        { prod: { a: [day(3)], b: [day(30, 4, 0)] } },
       );
+      expect(got.complete).toBe(false);
+      expect(got.because!.join(' ')).toMatch(/today/);
+      // Calls that arrive between the total and the rows cut nothing.
+      const grown = await read(spoil(0, { value: '9' }), {
+        prod: { a: [day(30)] },
+      });
+      expect(grown.complete).toBe(true);
+    });
+
+    it.each([
+      [
+        'errors it reports itself',
+        (b: any) => ({ ...b, metaData: { errors: ['partial'] } }),
+        /reports errors/,
+      ],
+      [
+        'no figure for a day the proxies have',
+        (b: any) => {
+          b.environments[0].metrics.forEach((m: any) => m.values.shift());
+          return b;
+        },
+        /has no figure/,
+      ],
+    ])('proves nothing with %s', async (_n, total, why) => {
+      const got = await read({ total });
+      expect(got.complete).toBe(false);
+      expect(got.because!.join(' ')).toMatch(why);
     });
   });
 
@@ -430,6 +462,28 @@ describe('the simulated Analytics', () => {
       await expect(read(faults)).rejects.toThrow(why);
     },
   );
+
+  it('says that a listing did not end', async () => {
+    let n = 0;
+    const got = await read(
+      {
+        total: () => ({}),
+        rows: () => [
+          {
+            name: `p${n++}`,
+            metrics: ['sum(message_count)', 'sum(is_error)'].map(name => ({
+              name,
+              values: [
+                { timestamp: Date.parse('2026-11-03T00:00:00Z'), value: '1' },
+              ],
+            })),
+          },
+        ],
+      },
+      traffic,
+    );
+    expect(got.because!.join(' ')).toMatch(/did not end after 20 pages/);
+  });
 
   it('stops when told to, between two requests', async () => {
     const stop = new AbortController();

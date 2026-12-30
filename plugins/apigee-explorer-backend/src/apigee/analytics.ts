@@ -48,7 +48,7 @@ export interface UsageRead {
   complete: boolean;
   /** With `complete: false`: why, for an operator. */
   because?: string[];
-  /** The first day asked for, and the instant the range ends at. */
+  /** The first day asked for, and the end of the last day that was proved: never the day of the read. */
   from: string;
   to: string;
 }
@@ -182,10 +182,9 @@ interface Page {
   other: boolean;
 }
 
-/** The total of an environment: one figure per day, or one over the range; a string says why it is neither. */
+/** The total of an environment, one figure per day; a string says why it is none. */
 type Total =
   | { days: Map<number, { requests: number; errors: number }> }
-  | { range: { requests: number; errors: number } }
   | string;
 
 function readTotal(body: RawStats, environment: string, slice: Slice): Total {
@@ -194,25 +193,21 @@ function readTotal(body: RawStats, environment: string, slice: Slice): Total {
     e => e.name === undefined || e.name === environment,
   );
   if (!env?.metrics?.length) return 'the answer holds no figure';
-  const values = METRICS.map(
-    name => env.metrics!.find(m => m.name === name)?.values ?? [],
-  );
-  if (values.every(v => v.length === 1 && typeof v[0] === 'string')) {
-    const [requests, errors] = values.map(v => count(v[0]));
-    return requests === undefined || errors === undefined
-      ? 'a value is not a count'
-      : { range: { requests, errors } };
-  }
   const days = rowDays(env.metrics, slice);
   return typeof days === 'string' ? days : { days };
 }
 
-/** Where the total and the sum of the rows differ, over the days that were over; undefined when they do not. */
+/**
+ * Where the total and the sum of the rows differ: any figure of a day that was over, and, for a day that was not, rows
+ * that hold less than the total counted before they were asked. Undefined when nothing differs.
+ */
 function difference(
   total: Exclude<Total, string>,
   sums: Page['sums'],
   first: number,
   last: number,
+  /** The last day of the range, which may not be over. */
+  end: number,
 ): string | undefined {
   const at = (day: number) => sums.get(day) ?? { requests: 0, errors: 0 };
   const said = (
@@ -226,14 +221,6 @@ function difference(
       ? undefined
       : `${when} the environment counts ${whole[key]} ${what} and the proxies ${rows[key]}: the listing is not whole, or changed while it was read; run again (issue #175)`;
   };
-  if ('range' in total) {
-    const rows = { requests: 0, errors: 0 };
-    for (let day = first; day <= last; day++) {
-      rows.requests += at(day).requests;
-      rows.errors += at(day).errors;
-    }
-    return said(`from ${isoDay(first)} to ${isoDay(last)}`, total.range, rows);
-  }
   for (let day = first; day <= last; day++) {
     const whole = total.days.get(day);
     if (!whole && sums.has(day)) {
@@ -243,6 +230,17 @@ function difference(
     }
     const why = whole && said(`on ${isoDay(day)}`, whole, at(day));
     if (why) return why;
+  }
+  // Traffic only grows: rows asked after the total hold at least what it counted, unless some were cut.
+  for (let day = last + 1; day <= end; day++) {
+    const whole = total.days.get(day);
+    if (whole && at(day).requests < whole.requests) {
+      return `today's calls are not all listed: the environment had counted ${
+        whole.requests
+      } on ${isoDay(day)} and the proxies hold ${
+        at(day).requests
+      }; nothing is concluded until the next reading`;
+    }
   }
   return undefined;
 }
@@ -389,9 +387,9 @@ export function createApigeeUsageSource(
       const because: string[] = [];
       const sums: Page['sums'] = new Map();
       let said = false;
-      /** Proved whole for the days that were over only: nothing is concluded from the absence of a call today. */
-      let closedOnly = false;
-      const closed = (day: number) => (day + 1) * DAY_MS - 60_000 <= end;
+      // The last day that can be proved: the one before the day the range ends in, never today.
+      const proved = dayNumber(to.getTime()) - 1;
+      const closed = (day: number) => day <= proved;
       const keep = (read: Page) => {
         if (read.other) {
           because.push(
@@ -429,6 +427,17 @@ export function createApigeeUsageSource(
         const range = `from ${isoDay(slice.first)} to ${isoDay(slice.last)}`;
         /** Signs that the listing was cut: the total of the environment may still prove it whole. */
         const cuts = new Set<string>();
+        // Before the rows: what today's rows must hold at least.
+        const total = readTotal(
+          await asked(environment, () =>
+            reads.environmentStats(organization, environment, slice.timeRange, {
+              signal,
+              onAttempt: options.onRequest,
+            }),
+          ),
+          environment,
+          slice,
+        );
         let offset = 0;
         let ended = false;
         let rows = 0;
@@ -473,34 +482,18 @@ export function createApigeeUsageSource(
         }
         said = true;
 
-        // The total of the environment over the days that were over: what no silent cut passes.
-        let last = slice.last;
-        while (last >= slice.first && !closed(last)) last--;
+        // Against the total of the environment: what no silent cut passes.
+        const last = Math.min(slice.last, proved);
         let unproven: string | undefined;
         if (last < slice.first) {
           unproven = `no day ${range} was over: there is no total to check against`;
         } else {
-          const total = readTotal(
-            await asked(environment, () =>
-              reads.environmentStats(
-                organization,
-                environment,
-                `${stamp(new Date(slice.first * DAY_MS))}~${stamp(
-                  new Date((last + 1) * DAY_MS - 60_000),
-                )}`,
-                { signal, onAttempt: options.onRequest },
-              ),
-            ),
-            environment,
-            { ...slice, last },
-          );
           unproven =
             typeof total === 'string'
               ? `the total of the environment could not be read (${total}): run again`
-              : difference(total, sums, slice.first, last);
+              : difference(total, sums, slice.first, last, slice.last);
         }
         if (unproven) because.push(...cuts, unproven);
-        else if (cuts.size && last < slice.last) closedOnly = true;
       }
       if (!said) throw nothing('the answer holds no row');
       const series = [...byProxy.entries()].map(([proxy, days]) => ({
@@ -516,9 +509,7 @@ export function createApigeeUsageSource(
         complete: !because.length,
         ...(because.length ? { because } : {}),
         from: isoDay(dayNumber(start)),
-        to: new Date(
-          closedOnly ? dayNumber(end) * DAY_MS - 60_000 : end,
-        ).toISOString(),
+        to: new Date((proved + 1) * DAY_MS - 60_000).toISOString(),
       };
     },
   };

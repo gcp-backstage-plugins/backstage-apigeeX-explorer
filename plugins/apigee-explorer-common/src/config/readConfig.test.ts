@@ -62,6 +62,7 @@ describe('readApigeeExplorerConfig', () => {
         allowedScopes: ['inventory', 'spaces', 'desired-state'],
         allowedSubjects: [],
       },
+      usage: { enabled: false, toleranceHours: 36, inventoryMaxAgeHours: 36 },
       dormancy: { windows: [7, 30, 90], rules: [], exceptions: {} },
       links: {},
       catalogProvider: {

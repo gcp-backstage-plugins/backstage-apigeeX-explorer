@@ -13,6 +13,7 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-30 | `dormancy.traffic` | Which calls count as traffic? "everything counts". #33. | Owner, orchestrator relay of 2026-12-30 | in force |
 | 2026-12-30 | `deps.age-gate` | The age gate goes down to 3 days for the less severe and 24 hours for the most severe advisories; and as long as no live version has been delivered to the first adopter, no delay is applied. How it is applied (the agents' way, not the owner's words): until the first live version, no waiting; a version that is needed is let through at once by its exact number in `npmPreapprovedPackages`, and the gate stays in `.yarnrc.yml` because the security check requires it. | Operator, 2026-12-30 (orchestrator relay) | in force |
 | 2026-12-26 | `drift.tls-lists` | Does the order of a TLS list count? "Order ignored for the protocols, kept for the ciphers." Settles the two lists `drift.same-value` left open; that row stays in force; #127. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/127#issuecomment-8097172885) | in force |
 | 2026-12-26 | `drift.products-not-compared` | "All clear" when declared API products were not compared? "No, with the reason shown. Products bound through operation groups only get a note."; #28. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/28#issuecomment-8097173099) | in force |
@@ -91,9 +92,6 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   `minDeployedDays` is shorter. A later rule whose period it has lived through still holds.
 - `dormancy.read-date` (2026-12-28, #33): windows are counted back from the day the environment was read, not from the
   day the page is looked at; a read in part gives no rule.
-- `dormancy.traffic` (2026-12-28, #33): every call Apigee counts is traffic (`message_count`): errors, health checks
-  and robots included. Nothing is filtered, so that no proxy is called unused while something calls it; the errors are
-  shown beside the calls.
 - `usage.total-check` (2026-12-28, #32): each read is compared, day by day, with the total of the environment asked
   without a dimension. A difference is "not read whole". A listing that reaches the page limit, or is cut below it, is
   concluded from only when the total proves it, and then for the days that were over; this is what lets an environment
@@ -102,3 +100,23 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   of them prevents it: a day of the read, today's figures even though the day is not over, a remembered last call, an
   error. Sums and a remembered call that disagree, or a date that cannot be read or is of the future, give `unknown`.
   A partial day proves a use, never an absence.
+- `usage.coverage` (2026-12-28, #34): an environment's traffic is covered from the first day it shows a call; more than
+  7 days without any call in the environment breaks the coverage. An environment nobody calls for a week is therefore
+  `unknown`, not unused.
+- `usage.last-attempt` (2026-12-28, #34): when the last read of an environment failed or was not whole, its verdicts
+  are `unknown` at once, not after the tolerance; a run that fails as a whole (quota, outage) leaves them until it.
+- `usage.proved-day` (2026-12-28, #34): every verdict says through which day "no call" is proved, never the day of the
+  reading; the age checked against `toleranceHours` (36 by default) is that of the data, not of the reading. Today's
+  total is read before the rows: rows that hold less mean today was cut, and the environment is concluded from at the
+  next reading only.
+- `usage.candidate` (2026-12-28, #34): verdicts are per proxy and environment (`unusedIn`, `usedIn`). A proxy is a
+  `candidate` only when it is unused everywhere it is deployed. Nothing is concluded about it unless everything needed
+  was read, recently: an **inventory** that could not read an environment (refused, failed) is partial and leaves every
+  verdict `unknown`, as does one older than `usage.inventoryMaxAgeHours` (36 by default), one of an earlier release,
+  or exceptions not all read. An environment that is not configured, or whose **traffic** could not be read, silences
+  only the proxies deployed there. An exception annotation that cannot be read silences only the proxies its entity
+  names. With exceptions by annotation off, the catalog changes nothing.
+- `usage.exception-protects` (2026-12-28, #34): an exception by annotation that names a proxy and cannot be applied
+  (two entities asking different classes, outside the Space, on a System, unknown or missing organisation, unreadable)
+  or an exception of a class nobody defined makes the proxy `unknown`, never a candidate, and the answer says why. The
+  matrix rule "two different classes give none" does not hold for a deletion. One valid class applies on its own terms.
