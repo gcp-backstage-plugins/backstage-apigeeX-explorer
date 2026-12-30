@@ -179,8 +179,9 @@ export function createApigeeExplorerPlugin(
             });
             spacesState = spaces.getSpaces;
             spacesRead = spaces.refresh;
-            // Claims are per organisation: without one there is nothing to read them for.
-            if (loaded.organizations.length) {
+            // Claims are per organisation: without one there is nothing to read them for. A demo reads none either: a
+            // real entity would appear among invented data.
+            if (loaded.organizations.length && !loaded.demo) {
               const annotations = await createCatalogAnnotationsSource({
                 spaces: spaces.getSpaces,
                 config: loaded,
