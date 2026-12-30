@@ -702,6 +702,68 @@ describePostgres('the traffic in the started plugin', () => {
       },
     );
 
+    const annotated = (entities: any[]) =>
+      start({
+        extra: {
+          annotations: { lifecycleExceptions: true },
+          dormancy: {
+            ...DORMANCY,
+            exceptions: { batch: { skipRules: 'all' } },
+          },
+        },
+        entities: [system, ...entities],
+      });
+    /** Names that are no proxy of this suite. */
+    const fillers = (count: number) =>
+      Array.from({ length: count }, (_, i) => `filler-${i}`).join(',');
+
+    it('protects the proxies an exception names past the first 100, and names the entity', async () => {
+      const { get } = await annotated([
+        component('many', `${fillers(129)},order-api`, exception('batch')),
+      ]);
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(body.proxies[0].candidate).toBe(false);
+      expect(verdicts(body, 'order-api')['env-prod'].status).toBe('unknown');
+      expect(body.silencedBy.map((s: any) => s.reason).join(' ')).toContain(
+        'component:default/many',
+      );
+      // Only the names that were dropped: the others are judged as before.
+      const other = await get('/v1/usage/proxies/pay-api');
+      expect(verdicts(other.body, 'pay-api')['env-prod'].reason).not.toBe(
+        'exceptions-not-read',
+      );
+    });
+
+    it.each([
+      ['a name that cannot be used', 'filler-a,order-api pay-api'],
+      ['a list too long to be read', `order-api,${'x,'.repeat(6000)}y`],
+    ])(
+      'concludes nothing when an exception comes with %s: which proxies were meant is not known',
+      async (_n, names) => {
+        const { get } = await annotated([
+          component('garbled', names, exception('batch')),
+        ]);
+        const { body } = await get('/v1/usage/candidates');
+        expect(body.proxies).toEqual([]);
+        expect(body.silencedBy.map((s: any) => s.reason).join(' ')).toContain(
+          'component:default/garbled',
+        );
+        const one = await get('/v1/usage/proxies/order-api');
+        expect(verdicts(one.body, 'order-api')['env-prod']).toMatchObject({
+          status: 'unknown',
+          reason: 'exceptions-not-read',
+        });
+      },
+    );
+
+    it('changes nothing for an entity with no exception, however its names read', async () => {
+      const { get } = await annotated([
+        component('many', `${fillers(129)},a b`, {}),
+      ]);
+      const { body } = await get('/v1/usage/proxies/order-api');
+      expect(verdicts(body, 'order-api')['env-prod'].status).toBe('dead');
+    });
+
     it('does not depend on the catalog while exceptions by annotation are off', async () => {
       const { get } = await start({ catalogDown: true });
       const { body } = await get('/v1/usage/proxies/order-api');
