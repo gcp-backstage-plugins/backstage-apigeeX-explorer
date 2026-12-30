@@ -11,8 +11,10 @@ export interface Config {
    */
   apigeeExplorer?: {
     /**
-     * Planned (LOT-012): serve synthetic data and require no organisation. Today it only skips the `organizations`
-     * requirement; no synthetic data is served.
+     * Show an invented organisation instead of yours, with no call to Google, to try the plugin. The configured
+     * organisations and sources are ignored. It works from a clone of the repository (`yarn dev`): an installed package
+     * holds no demo data, logs an error, serves nothing and says why. A database that holds data other than the demo's
+     * is left alone, with the same refusal.
      * @default false
      */
     demo?: boolean;
@@ -155,6 +157,28 @@ export interface Config {
       allowedSubjects?: string[];
     };
 
+    /** The traffic of the proxies, read from Apigee Analytics. */
+    usage?: {
+      /**
+       * Read it. Off by default: the identity of the backend needs `apigee.environments.getStats`.
+       * @visibility backend
+       * @default false
+       */
+      enabled?: boolean;
+      /**
+       * Hours after the end of the data read before it says nothing anymore.
+       * @visibility backend
+       * @default 36
+       */
+      toleranceHours?: number;
+      /**
+       * Hours after which the stored inventory is too old to call a proxy unused.
+       * @visibility backend
+       * @default 36
+       */
+      inventoryMaxAgeHours?: number;
+    };
+
     /** Dormancy classification. No rule and no exception class is built in. */
     dormancy?: {
       /**
@@ -194,6 +218,29 @@ export interface Config {
      */
     links?: {
       [name: string]: string;
+    };
+
+    /**
+     * The optional EntityProvider of the catalog module: a System per Space of spaces.json and a Resource per proxy of
+     * it. Leave it off when your catalog already has an entity per proxy.
+     */
+    catalogProvider?: {
+      /** @default false */
+      enabled?: boolean;
+      /** @default 30 */
+      frequencyMinutes?: number;
+      /**
+       * Emit the proxies in no Space too.
+       * @default false
+       */
+      emitUnassigned?: boolean;
+      /**
+       * The share of its entities one reading may remove, in percent; 100 removes any, the last one included.
+       * @default 20
+       */
+      maxRemovalPercent?: number;
+      /** Their owner, an entity reference; required with `emitUnassigned`. */
+      defaultOwner?: string;
     };
 
     /** The catalog annotations the backend reads (ADR 0005). */

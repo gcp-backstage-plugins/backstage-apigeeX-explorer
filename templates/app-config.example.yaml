@@ -23,8 +23,8 @@
 # apigee-explorer.read; it is not a key of this file but a rule of YOUR permission policy.
 
 apigeeExplorer:
-  # 🚧 Planned (LOT-012): serve synthetic data and require no organisation (zero-configuration trial). Default false.
-  # Today this key only validates: when true, the organizations requirement is skipped and no synthetic data is served.
+  # An invented organisation instead of yours, with no call to Google: to try the plugin from a clone of its repository
+  # (`yarn dev`). Your organisations and sources are then ignored. Never on a real instance. Default false.
   demo: false
 
   # Apigee API access (read-only).
@@ -114,6 +114,15 @@ apigeeExplorer:
     # allowedSubjects:
     #   - <subject-pattern>
 
+  # The traffic of the proxies, read from Apigee Analytics. Off: nothing is read. On, the role needs
+  # `apigee.environments.getStats`, and on Pay-as-you-go the Analytics add-on per environment.
+  usage:
+    enabled: false
+    # Hours after the end of the data read before it says nothing anymore.
+    toleranceHours: 36
+    # Hours after which the stored inventory is too old to call a proxy unused.
+    inventoryMaxAgeHours: 36
+
   # Dormancy: usage windows, and YOUR rules. With no rule, usage is shown and nothing is classified.
   dormancy:
     # Days, each from 1 to 90.
@@ -141,6 +150,18 @@ apigeeExplorer:
   # browser (HOW_TO_INTEGRATE.md, "Action links").
   # links:
   #   <link-name>: https://<console-host>/<path>/{organization}/{environment}?proxy={proxy}
+
+  # Optional catalog module: a System per Space of spaces.json and a Resource per proxy of it. Off; leave it off when
+  # your catalog already has an entity per proxy.
+  # Once it has added entities, `enabled: false` is what has them removed; anything else leaves them.
+  catalogProvider:
+    enabled: false
+    frequencyMinutes: 30
+    # The share of its entities one reading may remove, in percent (the module's README).
+    maxRemovalPercent: 20
+    # The proxies in no Space too, owned by defaultOwner.
+    emitUnassigned: false
+    # defaultOwner: <owner-entity-ref>
 
   # The catalog annotations (apigee.googleapis.com/...) the backend reads.
   annotations:

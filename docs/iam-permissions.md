@@ -46,7 +46,7 @@ One row per method the client can call. A test fails when a method is added with
 
 `apigee.environments.list` serves only `environments: all` in the configuration: with the environments named, the
 client does not list them. `apigee.apiproducts.list` is needed **only** with `apigeeExplorer.drift.compareApiProducts: true`. `apigee.environments.getStats` is needed
-**only** to read the traffic of the proxies ([analytics](analytics.md)), which is off by default; nothing reads it yet.
+**only** with `apigeeExplorer.usage.enabled: true`, to read the traffic of the proxies ([analytics](analytics.md)).
 
 **No `keyvaluemapentries` permission is needed**: the plugin shows the names of key value maps, never a value.
 `roles/apigee.readOnlyAdmin` would cover every method above, and it is **not** recommended: among much else it holds

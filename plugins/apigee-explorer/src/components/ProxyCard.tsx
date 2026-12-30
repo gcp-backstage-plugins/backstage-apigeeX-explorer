@@ -12,8 +12,10 @@ import type { ProxyResponse } from '@gcp-backstage/backstage-plugin-apigee-explo
 import { useCallback } from 'react';
 import { ApigeeApiError, apigeeExplorerApiRef } from '../api';
 import { ActionLinks, Owner, useLinkTemplates } from './ActionLinks';
+import { DemoNotice } from './DemoNotice';
 import { CardDrift } from './Drift/CardDrift';
 import { LoadError } from './LoadError';
+import { UsageCard } from './Usage/UsageCard';
 import { useLoad } from './useLoad';
 
 const noDrift = (status: string) =>
@@ -88,14 +90,23 @@ export function ProxyCard(props: {
   const { proxyNames, organization } = props;
   const names = proxyNames.join('\n');
   const read = useCallback(async () => {
-    await api.getStatus();
+    const status = await api.getStatus();
+    const reading = status.usage?.enabled ?? false;
     return Promise.all(
-      names.split('\n').map(name =>
-        api.getProxy(name, { organization }).then(
+      names.split('\n').map(async name => {
+        // Beside the rest: a traffic that cannot be read hides nothing else.
+        const usage = reading
+          ? await api
+              .getProxyUsage(name, { organization })
+              // Said on the card, never taken for "off".
+              .catch(() => 'failed' as const)
+          : undefined;
+        return api.getProxy(name, { organization }).then(
           answer => ({
             name,
             organization: answer.organization,
             proxy: answer.proxy,
+            usage,
             drift: answer.drift,
             // Why there is no comparison to show: never silent, which would read as "matches".
             why: answer.drift ? undefined : noDrift(answer.status),
@@ -104,14 +115,15 @@ export function ProxyCard(props: {
             name,
             organization: undefined,
             proxy: undefined,
+            usage,
             drift: undefined,
             why:
               error instanceof ApigeeApiError && error.status === 404
                 ? 'Not in the inventory of Apigee: not checked against the desired state.'
                 : 'Whether it differs from the desired state could not be read.',
           }),
-        ),
-      ),
+        );
+      }),
     );
   }, [api, names, organization]);
   const { loading, data, error, reload } = useLoad(read);
@@ -124,8 +136,20 @@ export function ProxyCard(props: {
       </CardHeader>
       <CardBody>
         <Flex direction="column" gap="2">
+          <DemoNotice />
           {loading ? <Skeleton width="100%" height={24} /> : null}
           {error ? <LoadError error={error} onRetry={reload} /> : null}
+          {data?.some(
+            p =>
+              p.usage !== 'failed' &&
+              p.usage?.proxies.some(
+                x => x.name === p.name && x.unusedIn.length,
+              ),
+          ) ? (
+            <Text as="p">
+              Check before you decide anything about a proxy said unused.
+            </Text>
+          ) : null}
           <ul>
             {proxyNames.map(name => {
               const proxy = data?.find(p => p.name === name);
@@ -139,6 +163,15 @@ export function ProxyCard(props: {
                     />
                   ) : null}
                   {proxy?.drift ? <CardDrift drift={proxy.drift} /> : null}
+                  {proxy?.usage ? (
+                    <UsageCard
+                      name={name}
+                      answer={
+                        proxy.usage === 'failed' ? undefined : proxy.usage
+                      }
+                      onRetry={reload}
+                    />
+                  ) : null}
                   {proxy?.why ? (
                     <div>
                       <Text>{proxy.why}</Text>

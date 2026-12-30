@@ -288,3 +288,14 @@ otherwise coverage becomes partial (ADR 0003 §9). The UI says "Apigee Space" fo
 - A template using `{environment}` or `{revision}` is shown per deployment, the others per proxy. Shared flows get none.
 - The "IaC source" link is the drift one (#29); the owner link goes to the catalog page of the Space's owner.
 
+## Amendment 2026-12-28 (LOT-016, issue #25): what the provider removes
+
+- Only a complete, recent reading removes an entity; a partial or old one adds and updates. One run removes at most
+  `catalogProvider.maxRemovalPercent` of its entities, and an empty reading removes nothing unless that is 100
+  (**proposed**, default 20).
+- A mistake in the settings leaves the providers registered and idle, so that the catalog deletes nothing.
+
+**Proposed, awaiting the operator** (open question "Systems for an adopter that already has one entity per proxy"): a
+later option of the provider, "Systems only", off by default, that emits the `System` of each Space with
+`apigee.googleapis.com/space` and no `Resource`. Not built.
+

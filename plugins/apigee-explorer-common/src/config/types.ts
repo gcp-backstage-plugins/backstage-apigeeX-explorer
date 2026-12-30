@@ -20,8 +20,10 @@ export type ConfigSection =
   | 'drift'
   | 'refresh'
   | 'dormancy'
+  | 'usage'
   | 'links'
-  | 'annotations';
+  | 'annotations'
+  | 'catalogProvider';
 
 /**
  * One validation failure: the exact configuration key and what is allowed there.
@@ -164,12 +166,28 @@ export interface ApigeeExplorerConfig {
     allowedScopes: RefreshScope[];
     allowedSubjects: string[];
   };
+  /** The traffic of the proxies (Apigee Analytics). Off unless `enabled`: it needs a permission of its own. */
+  usage: {
+    enabled: boolean;
+    toleranceHours: number;
+    inventoryMaxAgeHours: number;
+  };
   dormancy: {
     windows: number[];
     rules: DormancyRule[];
     exceptions: Record<string, DormancyException>;
   };
   links: Record<string, string>;
+  /** The optional EntityProvider of the catalog module (ADR 0005 §3). */
+  catalogProvider: {
+    enabled: boolean;
+    frequencyMinutes: number;
+    emitUnassigned: boolean;
+    /** The share of its entities one reading may remove; 100 removes any. */
+    maxRemovalPercent: number;
+    /** The owner of the proxies in no Space, needed with `emitUnassigned`. */
+    defaultOwner?: string;
+  };
   annotations: {
     /** Whether a lifecycle exception set by a catalog annotation is taken. */
     lifecycleExceptions: boolean;

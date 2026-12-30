@@ -1,3 +1,7 @@
+import { createApigeeUsageSource } from './apigee';
+import { scheduleUsage } from './collectors/usage';
+import { windowsOf } from './service/usage';
+import { UsageStore } from './store/usageStore';
 import {
   coreServices,
   createBackendPlugin,
@@ -23,6 +27,7 @@ import {
 import { DriftService } from './service/drift';
 import { DriftStore } from './store/driftStore';
 import { CollectorOffReason, createRouter, RouterOptions } from './router';
+import { Demo, DemoRefused, prepareDemo, refuseOtherData } from './demo/demo';
 import { prepareDatabase } from './store/database';
 import { SnapshotStore } from './store/snapshotStore';
 
@@ -36,10 +41,17 @@ export function createApigeeExplorerPlugin(
     apigeeClient?: typeof createApigeeInventoryClient;
     /** Instead of the bound on the wait for `spaces.json`: the tests. */
     spacesWaitMs?: number;
+    /** Instead of the Analytics API: the tests and the demo. */
+    usageSource?: typeof createApigeeUsageSource;
+    /** Where the demo data is, instead of looking for it: the tests. */
+    demoData?: string;
+    /** Keeps the collector off and serves what is stored: the tests of the answers on seeded data. */
+    collectorOff?: CollectorOffReason;
   } = {},
 ) {
   const apigeeClient = overrides.apigeeClient ?? createApigeeInventoryClient;
   const spacesWaitMs = overrides.spacesWaitMs ?? SPACES_WAIT_MS;
+  const usageSource = overrides.usageSource ?? createApigeeUsageSource;
   return createBackendPlugin({
     pluginId: APIGEE_EXPLORER_PLUGIN_ID,
     register(env) {
@@ -47,6 +59,7 @@ export function createApigeeExplorerPlugin(
         deps: {
           httpRouter: coreServices.httpRouter,
           config: coreServices.rootConfig,
+          lifecycle: coreServices.lifecycle,
           logger: coreServices.logger,
           database: coreServices.database,
           scheduler: coreServices.scheduler,
@@ -69,6 +82,7 @@ export function createApigeeExplorerPlugin(
           httpAuth,
           permissions,
           permissionsRegistry,
+          lifecycle,
         }) {
           permissionsRegistry.addPermissions(apigeeExplorerPermissions);
           let settings: ApigeeExplorerConfig | undefined;
@@ -76,6 +90,7 @@ export function createApigeeExplorerPlugin(
           let invalidKeys: string[] = [];
           const storage: RouterOptions['storage'] = {};
           let collectorOff: CollectorOffReason | undefined = 'no-organization';
+          let demoProblem: string | undefined;
           let spacesState: RouterOptions['spaces'];
           let desired: DesiredStateSource | undefined;
           let drift: DriftService | undefined;
@@ -96,7 +111,49 @@ export function createApigeeExplorerPlugin(
                 `Invalid configuration, ${formatConfigIssue(issue)}`,
               );
             }
-            const loaded = result.config;
+            let loaded = result.config;
+            let clientFactory = apigeeClient;
+            let usageFactory = usageSource;
+            if (loaded.demo) {
+              const configured = loaded.organizations.map(o => o.name);
+              let demo: Demo | undefined;
+              try {
+                demo = prepareDemo(loaded, { data: overrides.demoData });
+                await refuseOtherData(database);
+                lifecycle.addShutdownHook(demo.remove);
+                loaded = demo.config;
+                clientFactory = demo.apigeeClient;
+                usageFactory = demo.usageSource;
+                logger.warn(
+                  `Demo mode: every organisation, proxy and figure served is invented and nothing is asked of Google.${
+                    configured.length
+                      ? ` The configured organisations (${configured.join(
+                          ', ',
+                        )}) are ignored.`
+                      : ''
+                  }`,
+                );
+              } catch (error) {
+                demo?.remove();
+                const refused = error as DemoRefused;
+                demoProblem =
+                  error instanceof DemoRefused
+                    ? error.message
+                    : 'The demo could not be prepared: see the backend log, or remove apigeeExplorer.demo.';
+                logger.error(
+                  `${demoProblem} Nothing is served. (${
+                    refused.detail ?? refused.message
+                  })`,
+                );
+                // Never the configured data under the name of a demo, and nothing of it touched.
+                loaded = {
+                  ...loaded,
+                  demo: false,
+                  organizations: [],
+                  sources: {},
+                };
+              }
+            }
             settings = loaded;
             invalidSections = result.invalidSections;
             invalidKeys = result.issues.map(issue => issue.path);
@@ -124,11 +181,12 @@ export function createApigeeExplorerPlugin(
               annotationsState = () => annotations.getState();
             }
             // The collector needs the organisations and the API it was told to call. Demo mode calls no API.
-            if (!loaded.organizations.length) collectorOff = 'no-organization';
-            else if (loaded.demo) collectorOff = 'demo-mode';
-            else if (invalidSections.includes('apigee')) {
+            if (demoProblem) collectorOff = 'demo-mode';
+            else if (!loaded.organizations.length) {
+              collectorOff = 'no-organization';
+            } else if (invalidSections.includes('apigee')) {
               collectorOff = 'invalid-apigee-section';
-            } else collectorOff = undefined;
+            } else collectorOff = overrides.collectorOff;
             // What is stored is served whether or not the collector runs.
             if (loaded.organizations.length) {
               // A database that cannot be reached or migrated stops the collector, not the Backstage backend.
@@ -139,6 +197,7 @@ export function createApigeeExplorerPlugin(
                 if (!knex) collectorOff ??= 'storage-unavailable';
                 else {
                   storage.store = new SnapshotStore(knex);
+                  storage.usage = new UsageStore(knex);
                   const reports = new DriftStore(knex);
                   desired = await createDesiredStateSource({
                     config: loaded,
@@ -189,6 +248,48 @@ export function createApigeeExplorerPlugin(
                       fn: () => service.run(),
                     });
                   }
+                  if (!collectorOff && loaded.usage.enabled) {
+                    const snapshots = storage.store;
+                    await scheduleUsage(scheduler, loaded.schedules.usage, {
+                      knex,
+                      store: storage.usage,
+                      source: usageFactory({
+                        baseUrl: loaded.apigee.baseUrl,
+                        analyticsPerMinute:
+                          loaded.apigee.rateLimits.analyticsPerMinute,
+                        logger,
+                      }),
+                      organizations: loaded.organizations,
+                      environmentsOf: async organization => {
+                        if (organization.environments !== 'all') {
+                          return organization.environments;
+                        }
+                        const { snapshot } = await snapshots.getStored(
+                          organization.name,
+                        );
+                        return (
+                          snapshot?.environments.map(e => e.environment) ?? []
+                        );
+                      },
+                      windows: windowsOf(loaded),
+                      proxiesOf: async organization => {
+                        const stored = await snapshots.getStored(
+                          organization.name,
+                        );
+                        const { snapshot } = stored;
+                        if (!snapshot) return [];
+                        return [
+                          ...snapshot.proxies.map(x => x.name),
+                          ...snapshot.unlisted,
+                          ...snapshot.deployments.map(d => d.name),
+                          ...(snapshot.notCheckedDeployments ?? []).map(
+                            d => d.name,
+                          ),
+                        ];
+                      },
+                      logger,
+                    });
+                  }
                   if (!collectorOff) {
                     await scheduleInventory(
                       scheduler,
@@ -196,7 +297,7 @@ export function createApigeeExplorerPlugin(
                       {
                         knex,
                         store: storage.store,
-                        client: apigeeClient({
+                        client: clientFactory({
                           baseUrl: loaded.apigee.baseUrl,
                           managementPerMinute:
                             loaded.apigee.rateLimits.managementPerMinute,
@@ -273,6 +374,7 @@ export function createApigeeExplorerPlugin(
               permissions,
               storage,
               collectorOff,
+              demoProblem,
               spaces: spacesState,
               annotations: annotationsState,
             }),

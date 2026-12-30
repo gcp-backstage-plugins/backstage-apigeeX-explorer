@@ -30,7 +30,15 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
     allowedScopes: ['inventory', 'spaces', 'desired-state'] as RefreshScope[],
   },
   // Windows only: no rule and no exception class is built in (ADR 0004 §6).
+  usage: { enabled: false, toleranceHours: 36, inventoryMaxAgeHours: 36 },
   dormancy: { windows: [7, 30, 90] },
+  // Off: it writes entities into the catalog (ADR 0005 §3).
+  catalogProvider: {
+    enabled: false,
+    frequencyMinutes: 30,
+    emitUnassigned: false,
+    maxRemovalPercent: 20,
+  },
   // Off: whoever writes a catalog entity would otherwise set one (ADR 0005).
   annotations: { lifecycleExceptions: false },
 } as const;

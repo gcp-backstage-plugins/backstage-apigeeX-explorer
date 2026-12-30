@@ -83,9 +83,10 @@ function CellText(props: {
   old?: Old;
   drift?: Kind;
   reason?: string;
+  traffic?: string;
 }) {
-  const { cell, outside, old, drift, reason } = props;
-  if (cell.status === 'absent' && !drift) {
+  const { cell, outside, old, drift, reason, traffic } = props;
+  if (cell.status === 'absent' && !drift && !traffic) {
     return <Text color="secondary">Absent</Text>;
   }
   return (
@@ -97,6 +98,7 @@ function CellText(props: {
         />
       ) : null}
       <Deployed cell={cell} />
+      {traffic ? <Text color="secondary">{traffic}</Text> : null}
       {old ? (
         <Text color="secondary">
           Old data of {day(old.collectedAt)}: revision{' '}
@@ -154,9 +156,19 @@ export function MatrixTable(props: {
   drift?: ReturnType<typeof driftMarks>;
   organization?: string;
   links: LinkTemplates;
+  /** What the traffic says, by row and environment. */
+  traffic?: Map<string, string>;
 }) {
-  const { environments, rows, allowed, old, drift, organization, links } =
-    props;
+  const {
+    environments,
+    rows,
+    allowed,
+    old,
+    drift,
+    organization,
+    links,
+    traffic,
+  } = props;
   return (
     // Reachable and scrollable by keyboard when the columns do not fit.
     <div
@@ -227,6 +239,9 @@ export function MatrixTable(props: {
                         `${rowKey(row)}\n${cell.environment}`,
                       )}
                       old={old.get(`${rowKey(row)}\n${cell.environment}`)}
+                      traffic={traffic?.get(
+                        `${rowKey(row)}\n${cell.environment}`,
+                      )}
                     />
                     {row.kind === 'proxy' && cell.status === 'deployed'
                       ? cell.revisions.map(r => (

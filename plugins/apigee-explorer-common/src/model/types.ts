@@ -124,6 +124,11 @@ export interface ObservedSnapshot {
    * there is none.
    */
   notCheckedEnvironments?: string[];
+  /**
+   * The proxies the organisation listing names in an environment that was not read (not configured, refused or
+   * failed): nothing is known of them there. Absent when there is none, and in a snapshot of an earlier release.
+   */
+  notCheckedDeployments?: Array<{ name: string; environment: string }>;
   proxies: ProxyInfo[];
   sharedFlows: SharedFlowInfo[];
   deployments: Deployment[];
