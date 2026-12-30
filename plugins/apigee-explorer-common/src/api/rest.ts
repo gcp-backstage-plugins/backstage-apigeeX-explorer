@@ -546,6 +546,8 @@ export const statusResponseSchema = z.object({
       ])
       .optional(),
   }),
+  /** Whether the traffic is read: the pages ask for it only then. */
+  usage: z.object({ enabled: z.boolean() }).optional(),
   organizations: z.array(
     z.object({
       name: z.string(),
@@ -745,6 +747,8 @@ const usageVerdict = z.object({
   severity: z.enum(['info', 'low', 'medium', 'high']).optional(),
   silencedRule: z.string().optional(),
   /** The last day with a call that is known; null when none is. */
+  /** For `exempt`, or an exception applied: its class. */
+  exceptionClass: z.string().optional(),
   lastCallDate: z.string().nullable(),
   /** Days covered, ending at `to`; 0 when nothing can be said. */
   dataCoverageDays: count,

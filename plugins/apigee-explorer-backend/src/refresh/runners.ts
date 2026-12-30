@@ -53,6 +53,6 @@ export function buildRunners(reads: {
       },
     };
   }
-  // `usage` joins here with the traffic collection (#34).
+  // No runner for `usage` yet: the traffic cannot be asked for.
   return runners;
 }

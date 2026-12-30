@@ -301,8 +301,16 @@ export async function usageReport(options: {
       else if (mine.some(a => undefinedNow(config, a, now))) {
         why = 'exception-class-undefined';
       }
+      const classes = mine
+        .filter(a =>
+          Object.hasOwn(config.dormancy.exceptions, a.lifecycleException),
+        )
+        .map(a => a.lifecycleException);
       of.get(proxy)!.push({
         ...rest,
+        ...(verdict.status === 'exempt'
+          ? { exceptionClass: [...new Set(classes)].join(', ') }
+          : {}),
         windows: figures,
         ...(why
           ? {

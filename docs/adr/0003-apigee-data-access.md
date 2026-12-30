@@ -533,17 +533,21 @@ role and the Terraform example to the allow-list. Each of the eleven permissions
 roles ([support level](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support), read 2026-12-26),
 which closes the open question of §Open. That the role is enough has not been tried on a real organization.
 
-## Amendment, issue #30 (2026-12-28, accepted 2026-12-30): the backend checks the CI token itself
+## Amendment, issue #30 (2026-12-28): the backend checks the CI token itself
 
-Accepted by the owner: "yes" (`docs/DECISIONS.md` › `refresh.verifier`).
+**Accepted** by the owner on 2026-12-30, on this question only (`docs/DECISIONS.md` › `refresh.verifier`: "yes"): the
+plugin checks the CI token itself.
 
 Section 11 had the CI token checked by a `backend.auth.externalAccess` entry of `type: jwks` plus a subject allow-list.
 That entry checks issuer and audience, not the claims that say the branch is protected, how the run started or which
 workflow runs. So the plugin verifies the token itself, GitLab first and GitHub second, on one route of its own
 (`POST /api/apigee-explorer/v1/refresh/ci`) opened in the backend's authentication policy only when a caller is
 configured. `apigeeExplorer.refresh.callers` therefore holds an issuer and an audience, which section 11 kept out of
-the plugin's configuration; they are the adopter's values and no secret. `allowedSubjects` is read by nothing. The Google
-ID token and static token alternatives of section 11 are not accepted by this route. A request names a scope only:
-`environment` is not taken, the collector reading all of them. A token serves once per scope and is told the same run
-again. A request during a run gets the next one, which starts after the minimum interval.
+the plugin's configuration; they are the adopter's values and no secret. `allowedSubjects` is read by nothing. A
+request during a run gets the next one, which starts after the minimum interval.
 
+**Proposed**, our choices, not yet put to the owner:
+
+- the Google ID token and static token alternatives of section 11 are not accepted by this route;
+- a request names a scope only: `environment` is not taken, the collector reading all of them;
+- a token serves once per scope, and is told the same run again.

@@ -104,7 +104,7 @@ apigeeExplorer:
     enabled: false
     # Minimum seconds between two refreshes of the same scope and environment.
     minIntervalSeconds: 300
-    # inventory | spaces | desired-state | usage. `usage` spends Analytics quota: off unless you list it.
+    # inventory | spaces | desired-state. `usage` is taken here and cannot be asked for yet.
     allowedScopes:
       - inventory
       - spaces

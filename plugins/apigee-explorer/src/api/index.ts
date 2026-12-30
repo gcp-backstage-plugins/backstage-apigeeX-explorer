@@ -17,6 +17,7 @@ import {
   SpaceMatrixResponse,
   SpacesResponse,
   StatusResponse,
+  UsageResponse,
 } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
 
 /** @public */
@@ -40,6 +41,12 @@ export interface ApigeeExplorerApi {
   ): Promise<SpaceDriftResponse>;
   getUnplacedDrift(query: ApigeeListQuery): Promise<DriftUnplacedResponse>;
   getProxy(name: string, query: ApigeeListQuery): Promise<ProxyResponse>;
+  /** The traffic of the proxies of a Space and what the dormancy rules say of it. */
+  getSpaceUsage(
+    spaceId: string,
+    query: ApigeeListQuery,
+  ): Promise<UsageResponse>;
+  getProxyUsage(name: string, query: ApigeeListQuery): Promise<UsageResponse>;
 }
 
 /** @public */
@@ -105,6 +112,18 @@ export class ApigeeExplorerClient implements ApigeeExplorerApi {
   getProxy(name: string, query: ApigeeListQuery) {
     return this.get<ProxyResponse>(
       `/v1/proxies/${encodeURIComponent(name)}${search(query)}`,
+    );
+  }
+
+  getSpaceUsage(spaceId: string, query: ApigeeListQuery) {
+    return this.get<UsageResponse>(
+      `/v1/spaces/${encodeURIComponent(spaceId)}/usage${search(query)}`,
+    );
+  }
+
+  getProxyUsage(name: string, query: ApigeeListQuery) {
+    return this.get<UsageResponse>(
+      `/v1/usage/proxies/${encodeURIComponent(name)}${search(query)}`,
     );
   }
 

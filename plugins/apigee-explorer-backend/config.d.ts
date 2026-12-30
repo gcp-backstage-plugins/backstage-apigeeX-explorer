@@ -147,7 +147,7 @@ export interface Config {
        */
       minIntervalSeconds?: number;
       /**
-       * Scopes a request may name: inventory, spaces, desired-state, usage (`usage` spends Analytics quota).
+       * Scopes a request may name: inventory, spaces, desired-state. `usage` is taken here and cannot be asked for yet.
        * @default ["inventory","spaces","desired-state"]
        */
       allowedScopes?: string[];
