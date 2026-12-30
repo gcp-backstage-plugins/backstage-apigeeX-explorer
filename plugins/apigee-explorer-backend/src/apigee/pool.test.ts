@@ -62,6 +62,25 @@ describe('Pool', () => {
     expect(started).toEqual([1, 2, 3, 4]);
   });
 
+  it('takes the next task by its place, without moving the whole queue', async () => {
+    // `shift` moves every entry left: slow on a long queue (#193).
+    const shift = jest.spyOn(Array.prototype, 'shift');
+    const pool = new Pool(1);
+    const all = Promise.all([1, 2, 3, 4].map(n => pool.run(async () => n)));
+    await expect(all).resolves.toEqual([1, 2, 3, 4]);
+    const moved = shift.mock.calls.length;
+    shift.mockRestore();
+    expect(moved).toBe(0);
+  });
+
+  it('runs what is submitted after the queue was emptied', async () => {
+    const pool = new Pool(2);
+    const batch = (from: number) =>
+      Promise.all([0, 1, 2, 3, 4].map(n => pool.run(async () => from + n)));
+    await expect(batch(0)).resolves.toEqual([0, 1, 2, 3, 4]);
+    await expect(batch(10)).resolves.toEqual([10, 11, 12, 13, 14]);
+  });
+
   it('after a task fails, starts no waiting task and rejects them with the same error', async () => {
     const pool = new Pool(1);
     const started: string[] = [];

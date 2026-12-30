@@ -13,6 +13,7 @@ answers that are not standing rules.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-30 | `dormancy.traffic` | Which calls count as traffic? "everything counts". #33. | Owner, orchestrator relay of 2026-12-30 | in force |
 | 2026-12-26 | `drift.tls-lists` | Does the order of a TLS list count? "Order ignored for the protocols, kept for the ciphers." Settles the two lists `drift.same-value` left open; that row stays in force; #127. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/127#issuecomment-8097172885) | in force |
 | 2026-12-26 | `drift.products-not-compared` | "All clear" when declared API products were not compared? "No, with the reason shown. Products bound through operation groups only get a note."; #28. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/28#issuecomment-8097173099) | in force |
 | 2026-12-26 | `drift.unusable-export` | What about an export that is empty or dated in the future? "Keep the last good file and tell."; #26. | Owner, decision sheet, [2026-12-26](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer/issues/26#issuecomment-8097173265) | in force |
@@ -90,9 +91,6 @@ Choices a lot had to make. None is a decision until the operator accepts it and 
   `minDeployedDays` is shorter. A later rule whose period it has lived through still holds.
 - `dormancy.read-date` (2026-12-28, #33): windows are counted back from the day the environment was read, not from the
   day the page is looked at; a read in part gives no rule.
-- `dormancy.traffic` (2026-12-28, #33): every call Apigee counts is traffic (`message_count`): errors, health checks
-  and robots included. Nothing is filtered, so that no proxy is called unused while something calls it; the errors are
-  shown beside the calls.
 - `usage.total-check` (2026-12-28, #32): each read is compared, day by day, with the total of the environment asked
   without a dimension. A difference is "not read whole". A listing that reaches the page limit, or is cut below it, is
   concluded from only when the total proves it, and then for the days that were over; this is what lets an environment
