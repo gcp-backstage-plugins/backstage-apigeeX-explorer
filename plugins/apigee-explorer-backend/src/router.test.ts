@@ -272,7 +272,7 @@ describePostgres('the REST API of the started plugin', () => {
     seed?: ObservedSnapshot[];
     features?: any[];
     client?: typeof createApigeeInventoryClient;
-    /** Leave the collector on (by default the demo switch keeps it off, so that only the seed is served). */
+    /** Leave the collector on (by default it is kept off, so that only the seed is served). */
     collect?: boolean;
     /** Instead of the database of the test. */
     getClient?: () => Promise<any>;
@@ -315,7 +315,6 @@ describePostgres('the REST API of the started plugin', () => {
         ? {}
         : {
             apigeeExplorer: {
-              ...(options.collect ? {} : { demo: true }),
               organizations: [ORG],
               ...(options.spaces
                 ? { sources: spacesFile(options.spaces) }
@@ -326,6 +325,8 @@ describePostgres('the REST API of the started plugin', () => {
     const { server } = await startTestBackend({
       features: [
         createApigeeExplorerPlugin({
+          // As with an `apigee` section that has an error: nothing is collected, the seed is served.
+          collectorOff: options.collect ? undefined : 'invalid-apigee-section',
           ...options.plugin,
           apigeeClient:
             options.client ??
@@ -569,7 +570,7 @@ describePostgres('the REST API of the started plugin', () => {
       const status = await get('/v1/status');
       expect(status.body.collector).toEqual({
         enabled: false,
-        reason: 'demo-mode',
+        reason: 'invalid-apigee-section',
       });
       const res = await get('/v1/spaces/payments/matrix');
       expect(res.body.status).toBe('ok');
@@ -1277,7 +1278,7 @@ describePostgres('the REST API of the started plugin', () => {
       const { body } = await get('/v1/status');
       expect(body).toMatchObject({
         status: 'ok',
-        demo: true,
+        demo: false,
         invalidSections: ['dormancy'],
       });
       expect(body.help).toBeUndefined();

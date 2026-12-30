@@ -257,6 +257,8 @@ export function csv(
   windows: number[],
   rules: UsageResponse['rules'],
   inventoryReadAt?: string,
+  /** Said in a column of every row: a spreadsheet keeps it, whatever becomes of the file's name. */
+  demo?: boolean,
 ): string {
   const head = [
     'proxy',
@@ -310,5 +312,8 @@ export function csv(
       ]),
     ]),
   );
-  return [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
+  const marked = demo
+    ? [['data', ...head], ...rows.map(r => ['invented (demo)', ...r])]
+    : [head, ...rows];
+  return marked.map(r => r.map(cell).join(',')).join('\r\n');
 }

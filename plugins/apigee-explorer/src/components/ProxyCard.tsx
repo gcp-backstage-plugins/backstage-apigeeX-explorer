@@ -13,6 +13,7 @@ import {
 } from '@backstage/ui';
 import { useCallback } from 'react';
 import { ApigeeApiError, apigeeExplorerApiRef } from '../api';
+import { DemoNotice } from './DemoNotice';
 import { CardDrift } from './Drift/CardDrift';
 import { LoadError } from './LoadError';
 import { UsageCard } from './Usage/UsageCard';
@@ -73,6 +74,7 @@ export function ProxyCard(props: {
       </CardHeader>
       <CardBody>
         <Flex direction="column" gap="2">
+          <DemoNotice />
           {loading ? <Skeleton width="100%" height={24} /> : null}
           {error ? <LoadError error={error} onRetry={reload} /> : null}
           {data?.some(
