@@ -8,6 +8,8 @@ import {
   inventoryResponseSchema,
   MAX_PAGE_LIMIT,
   proxyResponseSchema,
+  refreshAcceptedSchema,
+  refreshRunSchema,
   spaceDriftResponseSchema,
   usageResponseSchema,
   spaceMatrixResponseSchema,
@@ -83,6 +85,29 @@ function operation(
   };
 }
 
+const refresh = (summary: string, security?: object[]) => ({
+  post: {
+    summary,
+    ...(security ? { security } : {}),
+    parameters: [
+      {
+        ...query('scope', 'What to read again.', {
+          type: 'string',
+          enum: ['inventory', 'spaces', 'desired-state', 'usage'],
+        }),
+        required: true,
+      },
+    ],
+    responses: {
+      '202': {
+        description: 'Asked for. No body is accepted.',
+        content: content(refreshAcceptedSchema),
+      },
+      ...Object.assign({}, ...['400', '401', '403', '429', '500'].map(error)),
+    },
+  },
+});
+
 /** The content of `openapi.json`. */
 export function generateOpenApi(): string {
   const errorResponse = (description: string) => ({
@@ -95,9 +120,22 @@ export function generateOpenApi(): string {
       title: 'Apigee explorer API',
       version: '1',
       description:
-        'Read-only API over the stored snapshot, served under /api/apigee-explorer. Every route but /v1/health needs the permission apigee-explorer.read. No request calls Google.',
+        'API over the stored snapshot, served under /api/apigee-explorer. The reading routes need the permission apigee-explorer.read; /v1/health is public; the refresh routes are off unless apigeeExplorer.refresh.enabled and only ask for a reading. No request carries data or writes to Google.',
     },
     paths: {
+      '/v1/refresh': refresh(
+        'Read a source again now. A signed-in user with the permission apigee-explorer.refresh.',
+      ),
+      '/v1/refresh/ci': refresh(
+        'The same for a CI job, with its own ID token as the Bearer token. Every refusal of the caller is the same 401.',
+        [],
+      ),
+      '/v1/runs/{id}': operation(
+        'The run of a refresh.',
+        refreshRunSchema,
+        [pathParameter('id', 'Run id.')],
+        ['404'],
+      ),
       '/v1/health': {
         get: {
           summary: 'The plugin is up. Public.',

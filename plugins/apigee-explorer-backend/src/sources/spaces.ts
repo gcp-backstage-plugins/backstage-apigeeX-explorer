@@ -17,6 +17,8 @@ export interface SpacesSource {
   getSpaces(): DocumentState<SpacesDocument>;
   /** Resolves after the first attempt to read the document (at once when none is configured). */
   firstAttempt: Promise<void>;
+  /** Reads now; absent when no source is configured. */
+  refresh?: (signal?: AbortSignal) => Promise<DocumentState<SpacesDocument>>;
 }
 
 function report(logger: LoggerService, state: DocumentState<SpacesDocument>) {
@@ -67,6 +69,14 @@ export async function createSpacesSource(options: {
   });
   if (!config.sources.spaces) attempted();
 
+  const read = async (signal?: AbortSignal) => {
+    const state = await source.refresh(signal);
+    report(logger, state);
+    attempted();
+    onRefresh?.();
+    return state;
+  };
+
   if (config.sources.spaces) {
     await scheduler.scheduleTask({
       id: SPACES_TASK_ID,
@@ -74,12 +84,14 @@ export async function createSpacesSource(options: {
       frequency: { minutes: frequencyMinutes },
       timeout: { minutes: timeoutMinutes },
       fn: async signal => {
-        report(logger, await source.refresh(signal));
-        attempted();
-        onRefresh?.();
+        await read(signal);
       },
     });
   }
 
-  return { getSpaces: () => source.getState(), firstAttempt };
+  return {
+    getSpaces: () => source.getState(),
+    firstAttempt,
+    ...(config.sources.spaces ? { refresh: read } : {}),
+  };
 }

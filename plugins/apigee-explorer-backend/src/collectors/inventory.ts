@@ -163,7 +163,8 @@ async function collectOne(
 }
 
 /** One run over every organisation, one instance at a time. A failing organisation does not stop the others. */
-export async function runInventory(run: InventoryRun): Promise<void> {
+/** Says whether this instance did the run: another one may be collecting. */
+export async function runInventory(run: InventoryRun): Promise<boolean> {
   const { knex, store, organizations, logger } = run;
   const now = run.now ?? (() => new Date());
   const acquired = await withAdvisoryLock(knex, LOCK_NAME, async lost => {
@@ -181,6 +182,7 @@ export async function runInventory(run: InventoryRun): Promise<void> {
       'Inventory: another instance is collecting, this run is skipped',
     );
   }
+  return acquired;
 }
 
 /** Puts the task on the scheduler: one instance at a time (`global`), each run bounded. */
@@ -197,6 +199,8 @@ export async function scheduleInventory(
     timeout: {
       minutes: schedule.timeoutMinutes * run.organizations.length + 1,
     },
-    fn: signal => runInventory({ ...run, signal }),
+    fn: async signal => {
+      await runInventory({ ...run, signal });
+    },
   });
 }

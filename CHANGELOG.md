@@ -15,6 +15,10 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
 - Templates for GitLab CI that export, check and publish `spaces.json` and `desired-state.json`, to a bucket or by a
   commit, without a key ([templates/gitlab-ci](templates/gitlab-ci/README.md), #68). Not run on a real runner.
 - The same for GitHub Actions ([templates/github-actions](templates/github-actions/README.md), #37).
+- "Refresh now", **off by default** (`apigeeExplorer.refresh.enabled`): a CI job with its own ID token (GitLab,
+  GitHub), or a user with the new permission `apigee-explorer.refresh`, asks the backend to read the inventory,
+  `spaces.json` or the desired state again ([how](HOW_TO_INTEGRATE.md#refresh-now-optional), #30). Two tables are
+  added. If your permission policy allows everything, every signed-in user may ask once you switch it on.
 - The traffic of the proxies, **off by default** (`apigeeExplorer.usage.enabled`): read from Apigee Analytics, kept
   per day, judged by your dormancy rules, served by two read routes. Its permission, `apigee.environments.getStats`,
   joins the Terraform example only with `collect_usage` ([analytics](docs/analytics.md), #32, #33, #34). Not tried on a

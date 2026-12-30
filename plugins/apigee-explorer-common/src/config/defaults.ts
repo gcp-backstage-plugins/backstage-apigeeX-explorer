@@ -28,6 +28,8 @@ export const APIGEE_EXPLORER_CONFIG_DEFAULTS = {
     minIntervalSeconds: 300,
     // `usage` spends Analytics quota: off unless listed (ADR 0003 §11).
     allowedScopes: ['inventory', 'spaces', 'desired-state'] as RefreshScope[],
+    // Per calling address, before anything is looked at.
+    maxRequestsPerMinute: 30,
   },
   // Windows only: no rule and no exception class is built in (ADR 0004 §6).
   usage: { enabled: false, toleranceHours: 36, inventoryMaxAgeHours: 36 },

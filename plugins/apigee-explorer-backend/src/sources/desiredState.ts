@@ -103,6 +103,8 @@ function unusable(
 
 export interface DesiredStateSource {
   get(organization: string, now: Date): DesiredStateOfOrganization;
+  /** Reads every document now, and says the status of the first that was not read; absent when none is configured. */
+  refresh?: () => Promise<string | undefined>;
 }
 
 export async function createDesiredStateSource(options: {
@@ -264,6 +266,16 @@ export async function createDesiredStateSource(options: {
     }
   }
 
+  const readAll = async (signal: AbortSignal) => {
+    await Promise.all(
+      [...sources].map(async ([organization, source]) => {
+        await refresh(organization, source, signal);
+        report(organization);
+      }),
+    );
+    onRefresh?.();
+  };
+
   if (sources.size) {
     await scheduler.scheduleTask({
       id: DESIRED_STATE_TASK_ID,
@@ -272,17 +284,21 @@ export async function createDesiredStateSource(options: {
       frequency: { minutes: frequencyMinutes },
       // The reads run side by side, each under `timeoutMinutes`: one minute more holds them all, however many.
       timeout: { minutes: timeoutMinutes + 1 },
-      fn: async signal => {
-        await Promise.all(
-          [...sources].map(async ([organization, source]) => {
-            await refresh(organization, source, signal);
-            report(organization);
-          }),
-        );
-        onRefresh?.();
-      },
+      fn: readAll,
     });
   }
 
-  return { get };
+  return {
+    get,
+    ...(sources.size
+      ? {
+          async refresh() {
+            await readAll(new AbortController().signal);
+            return [...sources.values()]
+              .map(s => s.getState().status)
+              .find(status => status !== 'ok');
+          },
+        }
+      : {}),
+  };
 }
