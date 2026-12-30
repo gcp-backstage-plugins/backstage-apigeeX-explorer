@@ -133,7 +133,6 @@ export class ApigeeExplorerClient implements ApigeeExplorerApi {
     );
   }
 
-
   requestRefresh(scope: RefreshScope) {
     return this.get<RefreshAccepted>(
       `/v1/refresh?scope=${encodeURIComponent(scope)}`,

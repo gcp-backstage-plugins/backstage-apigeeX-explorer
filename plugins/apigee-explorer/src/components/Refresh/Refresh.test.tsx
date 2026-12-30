@@ -1,7 +1,13 @@
 /** "Refresh now" in the Space tab (#31): what is offered, what is said while it runs, and nothing that is not known. */
 import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import type { RefreshRun } from '@gcp-backstage/backstage-plugin-apigee-explorer-common';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import axe from 'axe-core';
 import {
   ApigeeApiError,
@@ -14,6 +20,7 @@ import {
   matrixAnswer,
   matrixDrift,
   statusAnswer,
+  usageAnswer,
 } from '../../testData';
 import { SpaceView } from '../SpaceView';
 import { refreshTiming } from './RefreshAction';
@@ -522,5 +529,98 @@ describe('the states nothing held', () => {
       getStatus: async () => ({ ...statusAnswer(), refresh: { scopes: [] } }),
     });
     expect(screen.queryByRole('region', { name: 'Refresh' })).toBeNull();
+  });
+});
+
+describe('the traffic follows the data of the Space', () => {
+  const listing = (name: string) =>
+    usageAnswer({
+      status: 'ok',
+      rules: [{ id: 'dead', windowDays: 90, severity: 'high' }],
+      environments: [],
+      proxies: [
+        {
+          name,
+          candidate: true,
+          unusedIn: ['prod'],
+          usedIn: [],
+          environments: [
+            {
+              environment: 'prod',
+              status: 'dead',
+              severity: 'high',
+              lastCallDate: null,
+              dataCoverageDays: 90,
+              windows: { '90': { requests: 0, errors: 0 } },
+            },
+          ],
+        },
+      ],
+      page: { limit: 200, offset: 0, total: 1 },
+    });
+
+  async function followed(scope: string, second: () => Promise<any>) {
+    let revision = 'one';
+    let reads = 0;
+    const s = scripted(run());
+    const rendered = await render({
+      getStatus: async () => ({ ...offered(), usage: { enabled: true } }),
+      getRefreshRun: s.getRefreshRun,
+      getSpaceMatrix: async () => ({ ...matrixAnswer(), revision }),
+      getSpaceUsage: async () => {
+        reads++;
+        return reads === 1 ? listing('old-api') : second();
+      },
+    });
+    const panel = await screen.findByRole('region', {
+      name: 'Traffic and unused proxies',
+    });
+    await within(panel).findAllByText(/old-api/);
+    fireEvent.click(screen.getByRole('button', { name: /What to read again/ }));
+    fireEvent.click(await screen.findByRole('option', { name: scope }));
+    await press();
+    await said(/Reading/);
+    expect(rendered.api.getSpaceUsage).toHaveBeenCalledTimes(1);
+    revision = 'two';
+    s.now.run = run({ state: 'succeeded' });
+    await waitFor(() =>
+      expect(rendered.api.getSpaceUsage).toHaveBeenCalledTimes(2),
+    );
+    return { ...rendered, panel };
+  }
+
+  it.each(['spaces.json', 'Apigee inventory'])(
+    'reads it again once after %s, the former list kept and said so',
+    async scope => {
+      let answer!: (value: unknown) => void;
+      const t = await followed(
+        scope,
+        () =>
+          new Promise(resolve => {
+            answer = resolve;
+          }),
+      );
+      expect(within(t.panel).getAllByText(/old-api/)[0]).toBeVisible();
+      expect(t.panel).toHaveTextContent(
+        /of the data read before; it is being read again/,
+      );
+      await act(async () => answer(listing('new-api')));
+      await within(t.panel).findAllByText(/new-api/);
+      expect(within(t.panel).queryByText(/old-api/)).toBeNull();
+      expect(t.panel).not.toHaveTextContent(/of the data read before/);
+      expect(t.api.getSpaceUsage).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('keeps the former list, and says so, when it cannot be read again', async () => {
+    const t = await followed('spaces.json', async () => {
+      throw new ApigeeApiError('NETWORK', 'no');
+    });
+    await waitFor(() =>
+      expect(t.panel).toHaveTextContent(
+        /of the data read before: it could not be read again/,
+      ),
+    );
+    expect(within(t.panel).getAllByText(/old-api/)[0]).toBeVisible();
   });
 });

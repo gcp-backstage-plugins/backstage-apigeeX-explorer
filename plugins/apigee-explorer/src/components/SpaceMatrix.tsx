@@ -72,7 +72,7 @@ export function SpaceMatrix({ loaded }: { loaded: LoadedSpace }) {
   const drift = differences.loading ? last : differences.data;
   const matrix = answer.matrix!;
   const space = answer.space!;
-  const usage = useSpaceUsage(space.id, answer.organization);
+  const usage = useSpaceUsage(space.id, answer.organization, answer.revision);
   const traffic = useMemo(
     () =>
       new Map(
