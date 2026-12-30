@@ -19,6 +19,8 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   per day, judged by your dormancy rules, served by two read routes. Its permission, `apigee.environments.getStats`,
   joins the Terraform example only with `collect_usage` ([analytics](docs/analytics.md), #32, #33, #34). Not tried on a
   real organization.
+- The page shows it: a line in each cell of a Space matrix, the proxies a rule names with their figures, what they
+  stand on and why some cannot be told, a CSV, and the card of an entity (#35). Nothing changes while usage is off.
 - The catalog module, **off by default** (`apigeeExplorer.catalogProvider.enabled`), now emits a `System` per Space of
   `spaces.json` and a `Resource` per proxy of it ([what it emits](plugins/catalog-backend-module-apigee-explorer/README.md),
   #25). Only a complete, recent reading removes an entity, never most of them at once, and a mistake in its settings

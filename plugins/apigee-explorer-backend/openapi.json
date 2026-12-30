@@ -119,6 +119,18 @@
                       ],
                       "additionalProperties": false
                     },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "enabled"
+                      ],
+                      "additionalProperties": false
+                    },
                     "organizations": {
                       "type": "array",
                       "items": {
@@ -4265,6 +4277,9 @@
                                 "silencedRule": {
                                   "type": "string"
                                 },
+                                "exceptionClass": {
+                                  "type": "string"
+                                },
                                 "lastCallDate": {
                                   "type": [
                                     "string",
@@ -4624,6 +4639,9 @@
                                   ]
                                 },
                                 "silencedRule": {
+                                  "type": "string"
+                                },
+                                "exceptionClass": {
                                   "type": "string"
                                 },
                                 "lastCallDate": {
@@ -5009,6 +5027,9 @@
                                   ]
                                 },
                                 "silencedRule": {
+                                  "type": "string"
+                                },
+                                "exceptionClass": {
                                   "type": "string"
                                 },
                                 "lastCallDate": {

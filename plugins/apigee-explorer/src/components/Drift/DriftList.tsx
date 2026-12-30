@@ -24,8 +24,10 @@ export function Pager(props: {
   first: number;
   total: number;
   onFirst: (first: number) => void;
+  /** What is paged, on the buttons. */
+  what?: string;
 }) {
-  const { first, total, onFirst } = props;
+  const { first, total, onFirst, what = 'differences' } = props;
   if (total <= PAGE) return null;
   return (
     <Flex gap="2" align="center" style={{ flexWrap: 'wrap' }}>
@@ -35,7 +37,7 @@ export function Pager(props: {
         isDisabled={first === 0}
         onPress={() => onFirst(first - PAGE)}
       >
-        Previous differences
+        Previous {what}
       </Button>
       <Button
         size="small"
@@ -43,7 +45,7 @@ export function Pager(props: {
         isDisabled={first + PAGE >= total}
         onPress={() => onFirst(first + PAGE)}
       >
-        Next differences
+        Next {what}
       </Button>
       <Text>{`${first + 1}–${Math.min(first + PAGE, total)} of ${total}`}</Text>
     </Flex>
