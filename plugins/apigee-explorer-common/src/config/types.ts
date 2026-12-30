@@ -96,6 +96,31 @@ export interface DriftExclusion {
 export type RefreshScope = 'inventory' | 'spaces' | 'desired-state' | 'usage';
 
 /**
+ * A CI job that may ask for a refresh with its own ID token (#30): the platform that signs it, what it is meant for, and
+ * the one project and branch it comes from.
+ *
+ * @public
+ */
+export interface RefreshCaller {
+  provider: 'gitlab' | 'github';
+  issuer: string;
+  audience: string;
+  /** Where the signing keys are; by default, what the issuer's OpenID discovery says. */
+  jwksUrl?: string;
+  branch: string;
+  /** GitLab: the numeric id of the project. */
+  projectId?: string;
+  /** GitHub: the numeric id of the repository. */
+  repositoryId?: string;
+  /** GitHub: the `workflow_ref` values accepted, the workflow file at its branch. */
+  workflows: string[];
+  /** The environment the job must declare, when set. */
+  environment?: string;
+  /** How the run may have started: `pipeline_source` (GitLab) or `event_name` (GitHub). */
+  events: string[];
+}
+
+/**
  * Severity of a dormancy rule (ADR 0004 §6).
  *
  * @public
@@ -164,7 +189,10 @@ export interface ApigeeExplorerConfig {
     enabled: boolean;
     minIntervalSeconds: number;
     allowedScopes: RefreshScope[];
+    /** Read by no release: the exact claims of `callers` say who may call. */
     allowedSubjects: string[];
+    maxRequestsPerMinute: number;
+    callers: RefreshCaller[];
   };
   /** The traffic of the proxies (Apigee Analytics). Off unless `enabled`: it needs a permission of its own. */
   usage: {

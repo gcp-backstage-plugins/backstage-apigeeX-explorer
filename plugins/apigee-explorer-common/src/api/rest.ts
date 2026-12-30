@@ -716,6 +716,27 @@ export const errorResponseSchema = z.object({
 /** @public */
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 
+/** `POST /v1/refresh` and `POST /v1/refresh/ci`: the run that will read, and whether it was already asked for. @public */
+export const refreshAcceptedSchema = z.object({
+  runId: z.string(),
+  coalesced: z.boolean(),
+});
+/** @public */
+export type RefreshAccepted = z.infer<typeof refreshAcceptedSchema>;
+
+/** `GET /v1/runs/{id}`. @public */
+export const refreshRunSchema = z.object({
+  id: z.string(),
+  scope: z.enum(['inventory', 'spaces', 'desired-state', 'usage']),
+  state: z.enum(['queued', 'running', 'succeeded', 'failed']),
+  requestedAt: z.string(),
+  startedAt: z.string().optional(),
+  endedAt: z.string().optional(),
+  errorClass: z.string().optional(),
+});
+/** @public */
+export type RefreshRun = z.infer<typeof refreshRunSchema>;
+
 const usageWindow = z.object({ requests: count, errors: count });
 
 const usageVerdict = z.object({

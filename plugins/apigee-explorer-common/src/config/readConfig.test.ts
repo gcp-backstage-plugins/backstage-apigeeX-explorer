@@ -61,6 +61,8 @@ describe('readApigeeExplorerConfig', () => {
         minIntervalSeconds: 300,
         allowedScopes: ['inventory', 'spaces', 'desired-state'],
         allowedSubjects: [],
+        maxRequestsPerMinute: 30,
+        callers: [],
       },
       usage: { enabled: false, toleranceHours: 36, inventoryMaxAgeHours: 36 },
       dormancy: { windows: [7, 30, 90], rules: [], exceptions: {} },
@@ -149,6 +151,75 @@ describe('readApigeeExplorerConfig', () => {
     expect(config.dormancy.exceptions['class-b']).toEqual({ skipRules: 'all' });
     expect(config.sources.spaces).toEqual({ path: '/data/spaces.json' });
     expect(config.links['link-a']).toContain('{proxy}');
+  });
+
+  describe('CI callers of a refresh', () => {
+    const gitlab = {
+      provider: 'gitlab',
+      issuer: 'https://scm.example.com',
+      audience: 'https://backstage.example.com',
+      projectId: 42,
+      branch: 'main',
+    };
+    const github = {
+      provider: 'github',
+      issuer: 'https://tokens.example.com',
+      audience: 'backstage',
+      repositoryId: '7',
+      branch: 'main',
+      workflows: ['o/r/.github/workflows/w.yml@refs/heads/main'],
+    };
+
+    it('reads both platforms, with the events that may start a run', () => {
+      const config = read(
+        valid({ refresh: { callers: [gitlab, github] } }),
+      ).config;
+      expect(config.refresh.callers).toEqual([
+        {
+          ...gitlab,
+          projectId: '42',
+          workflows: [],
+          events: ['push', 'schedule', 'web'],
+        },
+        { ...github, events: ['push', 'schedule', 'workflow_dispatch'] },
+      ]);
+    });
+
+    it.each([
+      [
+        'an issuer that is not https',
+        { issuer: 'http://scm.example.com' },
+        'issuer',
+      ],
+      [
+        'a keys address that is not https',
+        { jwksUrl: 'http://x.example.com' },
+        'jwksUrl',
+      ],
+      ['no audience', { audience: undefined }, 'audience'],
+      ['no branch', { branch: '' }, 'branch'],
+      [
+        'a project that is not an id',
+        { projectId: 'group/project' },
+        'projectId',
+      ],
+      ['a key of the other platform', { repositoryId: '7' }, 'repositoryId'],
+      ['an unknown platform', { provider: 'other' }, 'provider'],
+    ])('refuses %s', (_name, change, key) => {
+      expectIssue(
+        valid({ refresh: { callers: [{ ...gitlab, ...change }] } }),
+        `apigeeExplorer.refresh.callers[0].${key}`,
+        '',
+      );
+    });
+
+    it('asks a GitHub caller for its workflows', () => {
+      expectIssue(
+        valid({ refresh: { callers: [{ ...github, workflows: [] }] } }),
+        'apigeeExplorer.refresh.callers[0].workflows',
+        'at least one',
+      );
+    });
   });
 
   describe('required adopter values', () => {
