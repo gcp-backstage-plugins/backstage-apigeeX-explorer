@@ -533,7 +533,9 @@ role and the Terraform example to the allow-list. Each of the eleven permissions
 roles ([support level](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support), read 2026-12-26),
 which closes the open question of §Open. That the role is enough has not been tried on a real organization.
 
-## Amendment, issue #30 (2026-12-28, proposed): the backend checks the CI token itself
+## Amendment, issue #30 (2026-12-28, accepted 2026-12-30): the backend checks the CI token itself
+
+Accepted by the owner: "yes" (`docs/DECISIONS.md` › `refresh.verifier`).
 
 Section 11 had the CI token checked by a `backend.auth.externalAccess` entry of `type: jwks` plus a subject allow-list.
 That entry checks issuer and audience, not the claims that say the branch is protected, how the run started or which

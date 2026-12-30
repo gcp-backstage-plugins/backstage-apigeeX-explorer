@@ -23,6 +23,11 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   `apigee.environments.getStats`, joins the Terraform example only with `collect_usage`, off by default
   ([analytics](docs/analytics.md), #32).
 
+- The catalog module, **off by default** (`apigeeExplorer.catalogProvider.enabled`), now emits a `System` per Space of
+  `spaces.json` and a `Resource` per proxy of it ([what it emits](plugins/catalog-backend-module-apigee-explorer/README.md),
+  #25). Only a complete, recent reading removes an entity, never most of them at once, and a mistake in its settings
+  removes none.
+
 ### Changed
 
 - The examples of [the CI identity](docs/iam-permissions.md#the-ci-identity) are tighter: the identity that publishes is
@@ -32,6 +37,12 @@ return to an older commit, read [To go back](HOW_TO_INTEGRATE.md#to-go-back).
   conditions; grant the bucket role to the new principals; point the variable `INVENTORY_WIF_PROVIDER` to the new
   provider; run each publication once; then remove the previous grant. To go back before that removal, restore the
   variable. Leave the previous provider as it is for whatever else uses it.
+
+### Fixed
+
+- Catalog module: only `catalogProvider.enabled: false` unregisters the providers; a section without `enabled` or
+  misspelt leaves them idle, with an error, and the catalog keeps the entities (#196).
+- The collector no longer slows down on a very long queue of calls (#193).
 
 ## 2026-12-26
 

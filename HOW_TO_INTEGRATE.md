@@ -149,7 +149,9 @@ to existing groups or systems.
 Also record how the proxies already appear in the catalog: the entity kind (`API`, `Component`, `Resource`), the
 namespace, the owner, and the **annotation key** that carries the proxy name, if any. If an entity per proxy already
 exists, do not enable the optional catalog module: the card attaches to those entities, and the annotation key it
-reads is a setting (default `apigee.googleapis.com/proxy-name`).
+reads is a setting (default `apigee.googleapis.com/proxy-name`). Without one,
+[the module](plugins/catalog-backend-module-apigee-explorer/README.md) can create the `System` and `Resource` entities
+from `spaces.json`; it is optional and off by default.
 
 **Outputs**: the naming and ownership conventions to reuse in `spaces.json`, and the annotation key in use.
 
@@ -532,7 +534,8 @@ Yarn clones the repository, installs it and builds each package, once per commit
 [annotated entities of your catalog](#spaces-from-catalog-annotations) when `organizations` is set, and, once `organizations` is configured, **reads those Apigee organisations
 on a schedule** (`GET` only, never a key value map entry) and stores what runs where in its database
 ([inventory](#what-the-inventory-collector-needs)). The frontend plugin gives
-the [screens](#the-screens); the catalog module is empty and adds no entity;
+the [screens](#the-screens); the optional catalog module adds entities only when installed and
+[enabled](plugins/catalog-backend-module-apigee-explorer/README.md);
 `demo: true` serves no synthetic data and collects nothing. It writes nothing to Google Cloud. Without
 `organizations` it needs no cloud access, no IAM grant and no database of its own.
 
@@ -589,7 +592,7 @@ to `github.com` from the machines that install; `<sha>`, the full commit of this
 
 ```ts
 backend.add(import('@gcp-backstage/backstage-plugin-apigee-explorer-backend'));
-// optional, empty today:
+// optional, off until apigeeExplorer.catalogProvider.enabled:
 backend.add(import('@gcp-backstage/backstage-plugin-catalog-backend-module-apigee-explorer'));
 ```
 
