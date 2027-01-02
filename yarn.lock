@@ -3753,7 +3753,7 @@ __metadata:
     ajv-formats: "npm:3.0.1"
     express: "npm:^4.22.1"
     google-auth-library: "npm:^11.4.1"
-    jose: "npm:^6.1.0"
+    jose: "npm:^6.3.1"
     pg: "npm:^8.11.3"
     supertest: "npm:^7.3.2"
     typescript: "npm:~5.9.0"
@@ -15523,6 +15523,13 @@ __metadata:
   version: 6.2.18
   resolution: "jose@npm:6.2.18"
   checksum: 10c0/95144c43dfa0c8206f13f8133ed74ba9106785df81c864d6399af06616ad8fdbdc18937109aac099f560f6159aaf2fe2fca3984a6629c899af396a1e9986008d
+  languageName: node
+  linkType: hard
+
+"jose@npm:^6.3.1":
+  version: 6.3.1
+  resolution: "jose@npm:6.3.1"
+  checksum: 10c0/3d5389b9de826b1ec2a51677ba41b986f2c034ee5505c39290ba8d5f925c46cd23e563c1fee39891b129060aeea99102ffabb0ad37ab3510d48cdd28479c15df
   languageName: node
   linkType: hard
 
